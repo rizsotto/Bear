@@ -201,6 +201,20 @@ fn cases() -> Vec<Case> {
             &["cl", "/c", "/Fo:x.obj", "a.cpp", "/link", "foo.lib"],
             vec![entry("a.cpp", &["cl", "/c", "/Fo:x.obj", "a.cpp"], Some("x.obj"))],
         ),
+        // Requirements: output-compilation-entries
+        case(
+            "msvc dash options are the slash options",
+            "cl",
+            &["cl", "-c", "-O2", "-Iinc", "a.c"],
+            vec![entry("a.c", &["cl", "-c", "-O2", "-Iinc", "a.c"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "clang-cl dash options with a separate value",
+            "clang-cl",
+            &["clang-cl", "-c", "-I", "inc", "-DX", "-Fo:a.obj", "a.c"],
+            vec![entry("a.c", &["clang-cl", "-c", "-I", "inc", "-DX", "-Fo:a.obj", "a.c"], Some("a.obj"))],
+        ),
         case("msvc preprocess output names no entry", "cl", &["cl", "/P", "/Fia.i", "a.c"], vec![]),
         case(
             "msvc glued source flag",

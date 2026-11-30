@@ -50,7 +50,9 @@ recognize:
     cross_compilation: true     # match with cross-compilation prefix (e.g., arm-linux-gnu-gcc)
 
 # Optional: treat '/'-prefixed arguments as flags (default: false)
-# When true, arguments like /Fo, /c, /I are treated as compiler flags.
+# When true, arguments like /Fo, /c, /I are treated as compiler flags,
+# and a single-dash spelling (-Fo, -c, -I) matches a '/' rule too when no
+# rule matches it as written (cl and clang-cl accept both prefixes).
 # When false (default), only '-'-prefixed arguments are treated as flags.
 # Inherited from base file via `extends` if not specified.
 slash_prefix: false

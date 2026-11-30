@@ -346,7 +346,12 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             continue;
         }
 
-        if let Some(match_result) = flag_analyzer.match_flag(&args[i..]) {
+        let matched = if slash_prefix {
+            flag_analyzer.match_flag_dash_or_slash(&args[i..])
+        } else {
+            flag_analyzer.match_flag(&args[i..])
+        };
+        if let Some(match_result) = matched {
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
@@ -828,6 +833,37 @@ mod slash_prefix_tests {
         let separate = classify(&analyzer, &args, true);
         assert!(matches!(&separate[1].class, Class::Source(path) if path == "foo.c"));
         assert_eq!(separate[1].tokens, ["/Tc", "foo.c"]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn dash_tokens_match_slash_rules_only_with_slash_support() {
+        use crate::interpreters::matchers::FlagPattern;
+        use std::sync::LazyLock;
+
+        static FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            vec![
+                FlagRule::new(
+                    FlagPattern::Exactly("/c", 0),
+                    RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling)),
+                ),
+                FlagRule::new(FlagPattern::ExactlyWithColon("/Fo"), RuleKind::Output(None)),
+                FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/I"), RuleKind::Input(None)),
+            ]
+        });
+        let analyzer = FlagAnalyzer::new(&FLAGS);
+        let args = ["cl", "-c", "-I", "inc", "-Fo:a.obj"].map(String::from);
+
+        let sut = classify(&analyzer, &args, true);
+        let gcc_like = classify(&analyzer, &args, false);
+
+        assert!(matches!(sut[1].class, Class::Flag(PassEffect::StopsAt(CompilerPass::Assembling))));
+        assert_eq!(sut[1].tokens, ["-c"]);
+        assert!(matches!(&sut[2].class, Class::Source(path) if path == "inc"));
+        assert_eq!(sut[2].tokens, ["-I", "inc"]);
+        assert!(matches!(&sut[3].class, Class::Output { path, .. } if path == "a.obj"));
+        assert_eq!(sut[3].tokens, ["-Fo:a.obj"]);
+        assert!(matches!(gcc_like[1].class, Class::Flag(PassEffect::Unknown)));
     }
 
     #[test]

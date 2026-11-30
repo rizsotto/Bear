@@ -135,9 +135,30 @@ impl FlagAnalyzer {
         if args.is_empty() {
             return None;
         }
+        self.match_first_as(&args[0], args)
+    }
 
+    /// Like `match_flag`, for tables that spell options with `/`. Cl and
+    /// clang-cl take `-` for `/` ("-c" is "/c"), so a single-dash token that
+    /// matches no rule as written is matched again with its dash replaced by
+    /// a slash. A `--` token is not retried. The consumed tokens stay as
+    /// written.
+    pub fn match_flag_dash_or_slash(&self, args: &[String]) -> Option<FlagMatch> {
+        let first = args.first()?;
+        if let Some(found) = self.match_first_as(first, args) {
+            return Some(found);
+        }
+        let rest = first.strip_prefix('-')?;
+        if rest.starts_with('-') {
+            return None;
+        }
+        self.match_first_as(&format!("/{rest}"), args)
+    }
+
+    /// Match the rules against `args`, reading its first token as `first`.
+    fn match_first_as(&self, first: &str, args: &[String]) -> Option<FlagMatch> {
         for definition in self.rules {
-            if let Some(result) = self.try_match_definition(definition, args) {
+            if let Some(result) = self.try_match_definition(definition, first, args) {
                 return Some(result);
             }
         }
@@ -146,8 +167,12 @@ impl FlagAnalyzer {
     }
 
     /// Try to match a specific flag definition against the arguments
-    fn try_match_definition(&self, definition: &FlagRule, args: &[String]) -> Option<FlagMatch> {
-        let current_arg = &args[0];
+    fn try_match_definition(
+        &self,
+        definition: &FlagRule,
+        current_arg: &str,
+        args: &[String],
+    ) -> Option<FlagMatch> {
         let flag = definition.pattern.flag();
 
         match &definition.pattern {
@@ -445,5 +470,58 @@ mod tests {
         let args = vec!["--unknown".to_string()];
         let result = matcher.match_flag(&args);
         assert!(result.is_none());
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn dash_or_slash_retries_a_single_dash_token_as_a_slash() {
+        static SLASH_FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            let mut flags = vec![
+                FlagRule::new(
+                    FlagPattern::Exactly("/c", 0),
+                    RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling)),
+                ),
+                FlagRule::new(
+                    FlagPattern::ExactlyWithGluedOrSep("/I"),
+                    RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing)),
+                ),
+                FlagRule::new(FlagPattern::ExactlyWithColon("/Fo"), RuleKind::Output(None)),
+                FlagRule::new(FlagPattern::Exactly("/Zx", 0), RuleKind::Effect(PassEffect::None)),
+                FlagRule::new(
+                    FlagPattern::Exactly("-Zx", 0),
+                    RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling)),
+                ),
+                FlagRule::new(FlagPattern::Exactly("--long", 0), RuleKind::Effect(PassEffect::None)),
+                FlagRule::new(FlagPattern::Exactly("/-long", 0), RuleKind::Effect(PassEffect::None)),
+                FlagRule::new(
+                    FlagPattern::Rest("/link"),
+                    RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking)),
+                ),
+            ];
+            flags.sort_by_key(|b| std::cmp::Reverse(b.pattern.flag().len()));
+            flags
+        });
+        let matcher = FlagAnalyzer::new(&SLASH_FLAGS);
+        let cases = [
+            (&["-c"][..], Some(("/c", 1))),
+            (&["-Iinc"], Some(("/I", 1))),
+            (&["-I", "inc"], Some(("/I", 2))),
+            (&["-Fo:a.obj"], Some(("/Fo", 1))),
+            (&["-Zx"], Some(("-Zx", 1))),
+            (&["/Zx"], Some(("/Zx", 1))),
+            (&["-long"], None),
+            (&["--long"], Some(("--long", 1))),
+            (&["-link", "user32.lib", "/DEBUG"], Some(("/link", 3))),
+        ];
+
+        for (args, expected) in cases {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+
+            let sut =
+                matcher.match_flag_dash_or_slash(&args).map(|m| (m.rule.pattern.flag(), m.consumed_count));
+
+            assert_eq!(sut, expected, "case {args:?}");
+        }
+        assert!(matcher.match_flag(&["-c".to_string()]).is_none());
     }
 }

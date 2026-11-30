@@ -2690,6 +2690,19 @@ mod tests {
                         (source(), vec!["a.c"]),
                     ],
                 ),
+                (
+                    vec!["cl", "-c", "-O2", "-I", "inc", "-Iinc2", "-DX", "-Fo:x.obj", "a.c"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-I", "inc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc2"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (Output, vec!["-Fo:x.obj"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
                 (vec!["cl", "/?"], vec![(Compiler, vec!["cl"]), (info(), vec!["/?"])]),
             ]);
         }
@@ -2740,6 +2753,29 @@ mod tests {
                         (Compiler, vec!["clang-cl"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
                         (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec![
+                        "clang-cl",
+                        "-c",
+                        "-I",
+                        "inc",
+                        "-DX",
+                        "-Fo:x.obj",
+                        "-fms-extensions",
+                        "-m64",
+                        "a.cpp",
+                    ],
+                    vec![
+                        (Compiler, vec!["clang-cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-I", "inc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (Output, vec!["-Fo:x.obj"]),
+                        (configures(CompilerPass::Compiling), vec!["-fms-extensions"]),
+                        (configures(CompilerPass::Compiling), vec!["-m64"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (
