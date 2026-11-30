@@ -2949,6 +2949,11 @@ mod tests {
         #[test]
         fn classifies_typical_calls() {
             assert_calls(vec![
+                (vec!["armclang", "--vsn"], vec![(Compiler, vec!["armclang"]), (info(), vec!["--vsn"])]),
+                (
+                    vec!["armclang", "--version_number"],
+                    vec![(Compiler, vec!["armclang"]), (info(), vec!["--version_number"])],
+                ),
                 (
                     vec![
                         "armclang",

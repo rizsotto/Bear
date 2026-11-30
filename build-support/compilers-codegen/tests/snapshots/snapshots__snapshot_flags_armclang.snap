@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: generated
 ---
 // Generated from compilers/armclang.yaml -- DO NOT EDIT
-static ARMCLANG_FLAGS: [FlagRule; 208] = [
+static ARMCLANG_FLAGS: [FlagRule; 210] = [
     FlagRule::new(FlagPattern::Exactly("--no_depend_system_headers", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--depend_system_headers", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--depend_single_line", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -14,6 +14,7 @@ static ARMCLANG_FLAGS: [FlagRule; 208] = [
     FlagRule::new(FlagPattern::Prefix("-multiply_defined", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--gcc-install-dir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-ffile-prefix-map"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("--version_number", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Prefix("-Xopenmp-target=", 1), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("--profile-blocks", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--cuda-host-only", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -142,6 +143,7 @@ static ARMCLANG_FLAGS: [FlagRule; 208] = [
     FlagRule::new(FlagPattern::Exactly("-undef", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-remap", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-entry"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
+    FlagRule::new(FlagPattern::Exactly("--vsn", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-ObjC", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("-arch", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-cuid"), RuleKind::Effect(PassEffect::None)),

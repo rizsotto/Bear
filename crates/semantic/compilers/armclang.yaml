@@ -11,6 +11,13 @@ recognize:
     cross_compilation: false
 slash_prefix: false
 flags:
+  # The armclang Reference Guide (DUI0774) says --vsn "Displays the version
+  # information and the license details", --version shows the same, and
+  # --version_number "Displays the version of armclang you are using".
+  - match: {pattern: "--version_number"}
+    result: info_and_exit
+  - match: {pattern: "--vsn"}
+    result: info_and_exit
   - match: {pattern: "--library_type{=}*"}
     result: configures_linking
   - match: {pattern: "--depend{ }*"}
