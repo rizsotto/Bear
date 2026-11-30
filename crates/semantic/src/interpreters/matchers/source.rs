@@ -79,7 +79,7 @@ pub(crate) fn file_type_of(argument: &str) -> FileType {
 }
 
 /// The type of an input in the language a flag names. The names are gcc's
-/// `-x` languages, clang's additions and nvcc's `cu`. `Some(None)` is `none`:
+/// `-x` languages, clang's (its `Types.def`) and nvcc's `cu`. `Some(None)` is `none`:
 /// the extension rule applies again. `None` is a name not listed here (a
 /// glued `-xHost` is not a language): the flag changes nothing.
 pub(crate) fn file_type_of_language(language: &str) -> Option<Option<FileType>> {
@@ -90,16 +90,34 @@ pub(crate) fn file_type_of_language(language: &str) -> Option<Option<FileType>> 
         "assembler-with-cpp" => known(FileType::AssemblyWithCpp),
         "c" | "c++" | "objective-c" | "objective-c++" | "ada" | "d" | "f77" | "f77-cpp-input" | "f95"
         | "f95-cpp-input" | "go" | "brig" | "modula-2" | "cobol" | "rust" | "lto" | "cuda" | "hip" | "cl"
-        | "clcpp" | "cu" | "c++-module" => known(FileType::Source),
+        | "clcpp" | "cu" | "hlsl" => known(FileType::Source),
+        "c++-module" => known(FileType::SourceModule),
         _ => match language.strip_suffix("-header") {
-            Some("c" | "c++" | "objective-c" | "objective-c++" | "cuda" | "hip") => {
-                known(FileType::SourceHeader)
-            }
+            Some(
+                "c" | "c++" | "objective-c" | "objective-c++" | "cuda" | "hip" | "cl" | "c++-system"
+                | "c++-user" | "c++-header-unit",
+            ) => known(FileType::SourceHeader),
             Some(_) => None,
             None => match language.strip_suffix("cpp-output") {
-                Some("" | "c-" | "c++-" | "objective-c-" | "objective-c++-") => {
-                    known(FileType::PreprocessedSource)
-                }
+                Some(
+                    ""
+                    | "c-"
+                    | "c++-"
+                    | "objective-c-"
+                    | "objective-c++-"
+                    | "objc-"
+                    | "objc++-"
+                    | "cl-"
+                    | "clcpp-"
+                    | "cuda-"
+                    | "hip-"
+                    | "c-header-"
+                    | "c++-header-"
+                    | "objective-c-header-"
+                    | "objective-c++-header-"
+                    | "c++-header-unit-"
+                    | "c++-module-",
+                ) => known(FileType::PreprocessedSource),
                 _ => None,
             },
         },
@@ -149,6 +167,15 @@ mod test {
             ("objective-c-header", Some(Some(FileType::SourceHeader))),
             ("objective-c++-cpp-output", Some(Some(FileType::PreprocessedSource))),
             ("cu", Some(Some(FileType::Source))),
+            ("hlsl", Some(Some(FileType::Source))),
+            ("c++-module", Some(Some(FileType::SourceModule))),
+            ("c++-system-header", Some(Some(FileType::SourceHeader))),
+            ("c++-user-header", Some(Some(FileType::SourceHeader))),
+            ("c++-header-unit-header", Some(Some(FileType::SourceHeader))),
+            ("cl-header", Some(Some(FileType::SourceHeader))),
+            ("objc-cpp-output", Some(Some(FileType::PreprocessedSource))),
+            ("cuda-cpp-output", Some(Some(FileType::PreprocessedSource))),
+            ("c++-module-cpp-output", Some(Some(FileType::PreprocessedSource))),
             ("Host", None),
             ("CORE-AVX2", None),
             ("foo", None),
