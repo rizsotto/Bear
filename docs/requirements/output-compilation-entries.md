@@ -1,6 +1,6 @@
 ---
 title: Compilation entries from an intercepted invocation
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -79,6 +79,13 @@ every compiler family.
   build that runs `cc -o a.out src1.c src2.c`, **when** Bear finishes,
   **then** every entry's `output` is `a.out`. The `output` field is off
   by default. Its path spelling is owned by `output-path-format`.
+- **Given** the `output` field is turned on and a build that runs
+  `cl /Feapp.exe /Foa.obj a.c`, which names both the object it compiles
+  to and the program it links, **when** Bear finishes, **then** the
+  entry's `output` is `a.obj`, in whichever order the two flags appear.
+  Each compiler family defines which of its output flags name an object
+  and which name a program. A call that names only the program keeps it
+  as the `output`, as `cc -o a.out` above does.
 - **Given** the `output` field is turned on and a build that runs
   `cc -c src.c` with no output flag, **when** Bear finishes, **then**
   the entry has no `output` key.
