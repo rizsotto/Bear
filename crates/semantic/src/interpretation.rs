@@ -10,12 +10,8 @@
 //! family that read it, live on [`Tool`](crate::Tool).
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-
-const PIPELINE: [CompilerPass; 4] =
-    [CompilerPass::Preprocessing, CompilerPass::Compiling, CompilerPass::Assembling, CompilerPass::Linking];
 
 /// A recognized call, read as a list of classified arguments.
 #[derive(Debug)]
@@ -310,14 +306,6 @@ impl Interpretation {
         let last = self.last_pass()?;
         let first = input.first_pass();
         (first <= last).then_some(first..=last)
-    }
-
-    /// The passes that run for at least one input.
-    pub fn runs(&self) -> BTreeSet<CompilerPass> {
-        self.inputs()
-            .filter_map(|input| self.passes(input))
-            .flat_map(|range| PIPELINE.into_iter().filter(move |pass| range.contains(pass)))
-            .collect()
     }
 
     /// The compile steps first, then one link step when an input reaches linking.
@@ -637,14 +625,6 @@ mod tests {
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
-    }
-
-    #[test]
-    fn runs_is_the_union_over_inputs() {
-        let sut = interpret("/usr/bin/gcc", &["gcc", "-c", "a.c", "b.s"]);
-
-        assert_eq!(sut.runs(), BTreeSet::from([Preprocessing, Compiling, Assembling]));
-        assert_eq!(interpret("/usr/bin/gcc", &["gcc", "--version"]).runs(), BTreeSet::new());
     }
 
     #[test]

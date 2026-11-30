@@ -30,7 +30,7 @@
 //! - `arguments()` - the items in output order, each with where it came
 //!   from ([`Provenance`])
 //! - `inputs()` and `outputs()` - the files the call reads and writes
-//! - `passes()` and `runs()` - the [`CompilerPass`]es each input goes through
+//! - `passes()` - the [`CompilerPass`]es each input goes through
 //!
 //! [`Recognized::steps`] gives the [`Step`]s: one compile step per
 //! translation unit, and a link step when an input reaches linking. Each
