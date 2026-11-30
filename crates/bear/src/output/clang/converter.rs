@@ -167,24 +167,26 @@ impl CommandConverter {
     /// Builds the command arguments of an entry from the items of a compile step.
     ///
     /// The launcher is dropped and the compiler is written as its path. Every
-    /// other item spells itself, with its paths going through the resolver.
+    /// other item is written as its tokens, with its paths going through the
+    /// resolver.
     fn build_command_args(&self, arguments: &[&Argument], formatted_directory: &Path) -> Vec<String> {
         // Every path goes through the resolver, the same one the `output` field
         // uses, so an entry cannot disagree with itself about a path.
         let format_path: &dyn Fn(&Path) -> Cow<Path> =
             &|path: &Path| Cow::Owned(self.format_source_file(formatted_directory, path));
 
-        arguments
-            .iter()
-            .flat_map(|item| match &item.role {
-                Role::Launcher => Vec::new(),
+        let mut result = Vec::with_capacity(arguments.len());
+        for item in arguments {
+            match &item.role {
+                Role::Launcher => {}
                 Role::Compiler { path } => match path.to_str() {
-                    Some(path) => vec![path.to_string()],
-                    None => item.tokens.clone(),
+                    Some(path) => result.push(path.to_string()),
+                    None => result.extend(item.tokens.iter().cloned()),
                 },
-                _ => item.as_arguments(format_path),
-            })
-            .collect()
+                _ => item.push_arguments(format_path, &mut result),
+            }
+        }
+        result
     }
 }
 

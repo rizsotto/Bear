@@ -53,8 +53,7 @@ mod interpretation;
 pub mod testing;
 
 pub use interpretation::{
-    Argument, CompilerPass, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Provenance, Role,
-    SourceMode, Step,
+    Argument, CompilerPass, FileRef, FileType, Interpretation, PassEffect, Provenance, Role, SourceMode, Step,
 };
 pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer};
 pub use interpreters::compilers::identity::SpellingError;

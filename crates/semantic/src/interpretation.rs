@@ -53,12 +53,10 @@ pub enum Role {
         path: PathBuf,
     },
     Input(FileRef),
-    /// An output flag with its path. `args` holds the tokens as written, and
-    /// `spelling` how to write them back.
+    /// An output flag with its path. The `tokens` hold the flag and the path as
+    /// written, and the path is its last match in them.
     Output {
-        flag: String,
         path: PathBuf,
-        spelling: OutputSpelling,
     },
     Flag(PassEffect),
 }
@@ -114,38 +112,6 @@ pub enum Step<'a> {
         inputs: Vec<&'a FileRef>,
         output: Option<&'a Path>,
     },
-}
-
-/// How an output flag and its value were written on the observed command line.
-///
-/// Compilers do not all accept the same spelling: `cl.exe` documents that
-/// `/Fo` takes no space before its value, and TI's long options glue their
-/// value after `=`. Re-spelling one form as another produces a database entry
-/// the compiler would reject, so the observed form is kept.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OutputSpelling {
-    /// Two tokens: `-o main.o`.
-    Separate,
-    /// One token, value glued straight onto the flag: `-omain.o`, `/FoX.obj`.
-    Glued,
-    /// One token, flag and value joined by `=`: `--output_file=x.obj`.
-    Equals,
-    /// One token, flag and value joined by `:`: `/Fo:X.obj`.
-    Colon,
-}
-
-impl OutputSpelling {
-    /// Writes `flag` and `path` back as the command line tokens this spelling
-    /// stands for: one joined token, or the two the build passed separately.
-    pub(crate) fn as_arguments(self, flag: &str, path: &Path) -> Vec<String> {
-        let path = path.to_string_lossy();
-        match self {
-            Self::Separate => vec![flag.to_string(), path.to_string()],
-            Self::Glued => vec![format!("{flag}{path}")],
-            Self::Equals => vec![format!("{flag}={path}")],
-            Self::Colon => vec![format!("{flag}:{path}")],
-        }
-    }
 }
 
 /// Represents how an argument affects the compilation pipeline.
@@ -219,16 +185,57 @@ impl FileRef {
 }
 
 impl Argument {
-    /// The tokens to write for this item. Input and output paths go through
-    /// `path_updater`, an output is spelled the way the build wrote it. The
-    /// rest is written as it came.
+    /// An output argument. `path` must appear in `tokens` as written, so it can
+    /// be swapped when the tokens are written back.
+    pub fn output(tokens: Vec<String>, path: PathBuf, provenance: Provenance) -> Self {
+        debug_assert!(
+            tokens.iter().any(|token| token.contains(&*path.to_string_lossy())),
+            "the output path {path:?} is not in the tokens {tokens:?}"
+        );
+        Self { tokens, role: Role::Output { path }, provenance }
+    }
+
+    /// The tokens to write for this item.
     pub fn as_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>) -> Vec<String> {
-        match &self.role {
-            Role::Input(FileRef::Resolved { path, .. }) => {
-                vec![path_updater(path).to_string_lossy().to_string()]
+        let mut result = Vec::with_capacity(self.tokens.len());
+        self.push_arguments(path_updater, &mut result);
+        result
+    }
+
+    /// Appends the tokens to write for this item to `out`. Input and output
+    /// paths go through `path_updater`: the path is its last match in the
+    /// tokens, and that span is swapped for the new path, so a glued or `=`
+    /// joined flag keeps the form the build wrote. The rest is written as it
+    /// came.
+    pub fn push_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>, out: &mut Vec<String>) {
+        let path = match &self.role {
+            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path } => path,
+            _ => {
+                out.extend(self.tokens.iter().cloned());
+                return;
             }
-            Role::Output { flag, path, spelling } => spelling.as_arguments(flag, &path_updater(path)),
-            _ => self.tokens.clone(),
+        };
+        let old = path.to_string_lossy();
+        // From the end: in `-o o` the path is also a part of the flag.
+        let found = self
+            .tokens
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, token)| token.rfind(&*old).map(|at| (index, at)));
+        let Some((index, at)) = found else {
+            log::warn!("the path {path:?} is not in the tokens {:?}, writing them as they are", self.tokens);
+            out.extend(self.tokens.iter().cloned());
+            return;
+        };
+        let new = path_updater(path);
+        let new = new.to_string_lossy();
+        for (i, token) in self.tokens.iter().enumerate() {
+            if i == index {
+                out.push(format!("{}{}{}", &token[..at], new, &token[at + old.len()..]));
+            } else {
+                out.push(token.clone());
+            }
         }
     }
 }
@@ -262,7 +269,7 @@ impl Interpretation {
 
     pub fn outputs(&self) -> impl Iterator<Item = &Path> {
         self.arguments().filter_map(|item| match &item.role {
-            Role::Output { path, .. } => Some(path.as_path()),
+            Role::Output { path } => Some(path.as_path()),
             _ => None,
         })
     }
@@ -557,25 +564,24 @@ mod tests {
         assert_eq!(sut.passes(&lib).map(|r| (*r.start(), *r.end())), Some((Linking, Linking)));
     }
 
-    fn output(flag: &str, spelling: OutputSpelling, args: &[&str]) -> Argument {
-        Argument {
-            tokens: args.iter().map(|s| s.to_string()).collect(),
-            role: Role::Output { flag: flag.to_string(), path: PathBuf::from("main.o"), spelling },
-            provenance: Provenance::CommandLine,
-        }
+    fn output(path: &str, tokens: &[&str]) -> Argument {
+        Argument::output(
+            tokens.iter().map(|s| s.to_string()).collect(),
+            PathBuf::from(path),
+            Provenance::CommandLine,
+        )
     }
 
     // Requirements: output-compilation-entries
     #[test]
-    fn as_arguments_spells_outputs_back_through_the_path_updater() {
+    fn as_arguments_writes_outputs_back_through_the_path_updater() {
         let cases = [
-            (output("-o", OutputSpelling::Separate, &["-o", "main.o"]), vec!["-o", "/b/main.o"]),
-            (output("-o", OutputSpelling::Glued, &["-omain.o"]), vec!["-o/b/main.o"]),
-            (
-                output("--output_file", OutputSpelling::Equals, &["--output_file=main.o"]),
-                vec!["--output_file=/b/main.o"],
-            ),
-            (output("/Fo", OutputSpelling::Colon, &["/Fo:main.o"]), vec!["/Fo:/b/main.o"]),
+            (output("main.o", &["-o", "main.o"]), vec!["-o", "/b/main.o"]),
+            (output("main.o", &["-omain.o"]), vec!["-o/b/main.o"]),
+            (output("x.obj", &["--output_file=x.obj"]), vec!["--output_file=/b/x.obj"]),
+            (output("X.obj", &["/Fo:X.obj"]), vec!["/Fo:/b/X.obj"]),
+            (output("o", &["-o", "o"]), vec!["-o", "/b/o"]),
+            (output("o", &["-oo"]), vec!["-o/b/o"]),
         ];
         // Joined by hand so the expected strings hold on every platform;
         // `Path::join` would put a `\` between them on Windows.

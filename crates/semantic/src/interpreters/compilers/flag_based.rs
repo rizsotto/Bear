@@ -14,8 +14,8 @@ use super::super::matchers::{
 use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
-    Argument, CompilerPass, Execution, FileRef, Interpretation, OutputSpelling, PassEffect, RecognizeResult,
-    Recognized, Role, SourceMode,
+    Argument, CompilerPass, Execution, FileRef, Interpretation, PassEffect, RecognizeResult, Recognized,
+    Role, SourceMode,
 };
 use std::path::{Path, PathBuf};
 
@@ -202,9 +202,7 @@ enum Class {
     /// A file named on the command line, with its path as written.
     Source(String),
     Output {
-        flag: String,
         path: String,
-        spelling: OutputSpelling,
     },
     Flag(PassEffect),
     /// A `@file` token, with the path as written after the `@`.
@@ -225,9 +223,7 @@ impl Parsed {
                 let file_type = file_type_of(&path);
                 Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
             }
-            Class::Output { flag, path, spelling } => {
-                Role::Output { flag, path: PathBuf::from(path), spelling }
-            }
+            Class::Output { path } => return Argument::output(self.tokens, PathBuf::from(path), provenance),
             Class::Flag(effect) => Role::Flag(effect),
             Class::ArgumentsFile(path) => Role::ArgumentsFile { path: PathBuf::from(path) },
         };
@@ -278,23 +274,13 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
                     1 => {
                         let flag_str = match_result.rule.pattern.flag();
                         let after_flag = &token[flag_str.len()..];
-                        // Remember how the build joined the flag and its
-                        // value, so the entry can spell it back the way this
-                        // compiler accepts.
-                        let (spelling, path) = match after_flag.strip_prefix('=') {
-                            Some(rest) => (OutputSpelling::Equals, rest),
-                            None => match after_flag.strip_prefix(':') {
-                                Some(rest) => (OutputSpelling::Colon, rest),
-                                None => (OutputSpelling::Glued, after_flag),
-                            },
-                        };
-                        Class::Output { flag: flag_str.to_string(), path: path.to_string(), spelling }
+                        let path = after_flag
+                            .strip_prefix('=')
+                            .or_else(|| after_flag.strip_prefix(':'))
+                            .unwrap_or(after_flag);
+                        Class::Output { path: path.to_string() }
                     }
-                    2 => Class::Output {
-                        flag: token.clone(),
-                        path: args[i + 1].clone(),
-                        spelling: OutputSpelling::Separate,
-                    },
+                    2 => Class::Output { path: args[i + 1].clone() },
                     _ => {
                         unreachable!("Output file should be specified with glued or separate value")
                     }
@@ -711,8 +697,7 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-o=foo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref flag, ref path, spelling }
-                if flag == "-o" && path == "foo.o" && spelling == OutputSpelling::Equals));
+        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
     }
 
     #[test]
@@ -726,8 +711,7 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["cl".to_string(), "/Fo:foo.obj".to_string()];
         let result = classify(&analyzer, &args, true);
-        assert!(matches!(result[1].class, Class::Output { ref flag, ref path, spelling }
-                if flag == "/Fo" && path == "foo.obj" && spelling == OutputSpelling::Colon));
+        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.obj"));
     }
 
     #[test]
@@ -741,13 +725,11 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-ofoo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref flag, ref path, spelling }
-                if flag == "-o" && path == "foo.o" && spelling == OutputSpelling::Glued));
+        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
     }
 
-    /// The separate spelling is the only one that may re-emit as two tokens.
     #[test]
-    fn output_extraction_records_the_separate_form() {
+    fn output_extraction_works_with_separate_value() {
         use crate::interpreters::matchers::FlagPattern;
         use std::sync::LazyLock;
 
@@ -757,8 +739,7 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-o".to_string(), "foo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref flag, ref path, spelling }
-                if flag == "-o" && path == "foo.o" && spelling == OutputSpelling::Separate));
+        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
     }
 }
 

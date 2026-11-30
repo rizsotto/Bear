@@ -2,9 +2,7 @@
 
 use super::interpretation::Provenance;
 use super::interpreters::matchers::source::file_type_of;
-use super::{
-    Argument, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Recognized, Role, SourceMode,
-};
+use super::{Argument, FileRef, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode};
 use intercept::Execution;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,8 +17,7 @@ pub enum Item {
     Source {
         binary: bool,
     },
-    /// An output flag. Two tokens (`["-o", "a.o"]`) are the separate form, one
-    /// token is the glued form.
+    /// An output flag and its path as two tokens: `["-o", "a.o"]`.
     Output,
     /// An `@file` token that was not read.
     ArgumentsFile,
@@ -60,9 +57,11 @@ impl Interpretation {
         let items = arguments
             .iter()
             .map(|(kind, args)| {
+                let tokens: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
                 let role = match kind {
                     Item::Compiler => Role::Compiler { path: PathBuf::from(executable) },
                     Item::Source { binary } => {
+                        assert_eq!(args.len(), 1, "an input is one token: {args:?}");
                         let file_type = file_type_of(args[0]);
                         assert_eq!(
                             *binary,
@@ -72,25 +71,16 @@ impl Interpretation {
                         );
                         Role::Input(FileRef::Resolved { path: PathBuf::from(args[0]), file_type })
                     }
-                    Item::Output => Role::Output {
-                        flag: args[0].to_string(),
-                        path: PathBuf::from(args.get(1).unwrap_or(&"")),
-                        spelling: if args.len() > 1 {
-                            OutputSpelling::Separate
-                        } else {
-                            OutputSpelling::Glued
-                        },
-                    },
+                    Item::Output => {
+                        assert_eq!(args.len(), 2, "an output is a flag and its path: {args:?}");
+                        return Argument::output(tokens, PathBuf::from(args[1]), Provenance::CommandLine);
+                    }
                     Item::ArgumentsFile => Role::ArgumentsFile {
                         path: PathBuf::from(args[0].strip_prefix('@').unwrap_or(args[0])),
                     },
                     Item::Flag(effect) => Role::Flag(*effect),
                 };
-                Argument {
-                    tokens: args.iter().map(|arg| arg.to_string()).collect(),
-                    role,
-                    provenance: Provenance::CommandLine,
-                }
+                Argument { tokens, role, provenance: Provenance::CommandLine }
             })
             .collect();
         Interpretation::new("test", SourceMode::PerSourceStripped, items)
@@ -119,56 +109,16 @@ impl Recognized {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::borrow::Cow;
-    use std::path::Path;
 
-    /// Each spelling writes back the tokens it stands for: re-joining a glued
-    /// or `=`/`:` written value as two tokens would produce a command line the
-    /// originating compiler rejects.
     #[test]
-    fn output_spelling_writes_the_tokens_it_stands_for() {
-        // arrange
-        let cases = [
-            (OutputSpelling::Separate, "-o", vec!["-o", "main.o"]),
-            (OutputSpelling::Glued, "-o", vec!["-omain.o"]),
-            (OutputSpelling::Equals, "--output_file", vec!["--output_file=main.o"]),
-            (OutputSpelling::Colon, "/Fo", vec!["/Fo:main.o"]),
-        ];
-
-        for (spelling, flag, expected) in cases {
-            // act
-            let sut = spelling.as_arguments(flag, Path::new("main.o"));
-
-            // assert
-            assert_eq!(sut, expected, "case {:?}", spelling);
-        }
+    #[should_panic(expected = "an input is one token")]
+    fn an_input_of_two_tokens_is_rejected() {
+        Recognized::from_strings("/w", "gcc", vec![(Item::Source { binary: false }, vec!["a.c", "b.c"])]);
     }
 
-    /// The path stays individually addressable inside a glued token: the
-    /// updater rewrites the path and the flag is left alone.
     #[test]
-    fn output_argument_path_updater_reaches_a_glued_path() {
-        // arrange
-        let sut = Argument {
-            tokens: vec!["-omain.o".to_string()],
-            role: Role::Output {
-                flag: "-o".to_string(),
-                path: PathBuf::from("main.o"),
-                spelling: OutputSpelling::Glued,
-            },
-            provenance: Provenance::CommandLine,
-        };
-        let path_updater: &dyn Fn(&Path) -> Cow<Path> =
-            &|path: &Path| Cow::Owned(Path::new("/build").join(path));
-        // Spelled with the platform's own separator: `Path::join` writes a
-        // backslash on Windows, and the point of the test is where the path
-        // lands, not how the platform spells it.
-        let rewritten = Path::new("/build").join("main.o");
-
-        // act
-        let actual = sut.as_arguments(path_updater);
-
-        // assert
-        assert_eq!(actual, vec![format!("-o{}", rewritten.display())]);
+    #[should_panic(expected = "an output is a flag and its path")]
+    fn an_output_of_one_token_is_rejected() {
+        Recognized::from_strings("/w", "gcc", vec![(Item::Output, vec!["-omain.o"])]);
     }
 }
