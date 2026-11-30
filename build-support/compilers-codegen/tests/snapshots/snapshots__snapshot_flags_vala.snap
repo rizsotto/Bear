@@ -3,12 +3,13 @@ source: bear-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"vala\")"
 ---
 // Generated from compilers/vala.yaml -- DO NOT EDIT
-static VALA_FLAGS: [FlagRule; 42] = [
+static VALA_FLAGS: [FlagRule; 46] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--internal-header"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--shared-library"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--gresourcesdir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--internal-vapi"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--use-fast-vapi"), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Exactly("--api-version", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--metadatadir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--target-glib"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--gresources"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -18,6 +19,7 @@ static VALA_FLAGS: [FlagRule; 42] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--fast-vapi"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--dump-tree"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--run-args"), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Exactly("--version", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("--compile", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--vapidir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--basedir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -29,6 +31,7 @@ static VALA_FLAGS: [FlagRule; 42] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--girdir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--header"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("--ccode", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("--help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--main"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--vapi"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--deps"), RuleKind::Effect(PassEffect::None)),
@@ -37,6 +40,7 @@ static VALA_FLAGS: [FlagRule; 42] = [
     FlagRule::new(FlagPattern::ExactlyWithEq("--Xcc"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--gir"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--cc"), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Exactly("-?", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("-C", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),

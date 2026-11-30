@@ -3193,6 +3193,13 @@ mod tests {
         #[test]
         fn classifies_typical_calls() {
             assert_calls(vec![
+                (vec!["valac", "--version"], vec![(Compiler, vec!["valac"]), (info(), vec!["--version"])]),
+                (vec!["valac", "--help"], vec![(Compiler, vec!["valac"]), (info(), vec!["--help"])]),
+                (vec!["valac", "-?"], vec![(Compiler, vec!["valac"]), (info(), vec!["-?"])]),
+                (
+                    vec!["valac", "--api-version"],
+                    vec![(Compiler, vec!["valac"]), (info(), vec!["--api-version"])],
+                ),
                 (
                     vec!["valac", "-C", "--pkg", "gtk4", "-d", "out", "a.vala"],
                     vec![

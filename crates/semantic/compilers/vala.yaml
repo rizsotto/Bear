@@ -25,6 +25,16 @@ slash_prefix: false
 # valac compiles all sources into one combined translation unit / output.
 source_mode: combined
 flags:
+  # Information-only options: print and exit, no compilation happens.
+  - match: {pattern: "--help"}
+    result: info_and_exit
+  - match: {pattern: "-?"}
+    result: info_and_exit
+  - match: {pattern: "--version"}
+    result: info_and_exit
+  - match: {pattern: "--api-version"}
+    result: info_and_exit
+
   # Output and driver stop points
   - match: {pattern: "-o{ }*"}
     result: output

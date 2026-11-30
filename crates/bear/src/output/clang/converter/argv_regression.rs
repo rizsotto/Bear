@@ -380,6 +380,7 @@ fn cases() -> Vec<Case> {
                 ),
             ],
         ),
+        case("valac version", "/usr/bin/valac", &["valac", "--version", "a.vala"], vec![]),
         case(
             "valac combined",
             "/usr/bin/valac",
