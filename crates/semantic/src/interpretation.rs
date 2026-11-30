@@ -639,6 +639,36 @@ mod tests {
         }
     }
 
+    // Requirements: output-compilation-entries
+    #[test]
+    fn passes_follow_stop_flags_in_other_families() {
+        type Case<'a> = (&'a str, &'a [&'a str], &'a str, Option<(CompilerPass, CompilerPass)>);
+        let cases: &[Case] = &[
+            ("cl", &["cl", "/c", "a.c"], "a.c", Some((Preprocessing, Assembling))),
+            ("cl", &["cl", "/E", "a.c"], "a.c", Some((Preprocessing, Preprocessing))),
+            ("cl", &["cl", "/P", "a.c"], "a.c", Some((Preprocessing, Preprocessing))),
+            ("cl", &["cl", "/c", "a.obj"], "a.obj", None),
+            ("cl", &["cl", "a.c"], "a.c", Some((Preprocessing, Linking))),
+            ("nvc", &["nvc", "-c", "a.c"], "a.c", Some((Preprocessing, Assembling))),
+            ("nvc", &["nvc", "-S", "a.c"], "a.c", Some((Preprocessing, Compiling))),
+            ("nvc", &["nvc", "-E", "a.c"], "a.c", Some((Preprocessing, Preprocessing))),
+            ("nvc", &["nvc", "-c", "a.o"], "a.o", None),
+            ("nvc", &["nvc", "a.c"], "a.c", Some((Preprocessing, Linking))),
+        ];
+
+        for (executable, argv, file, expected) in cases {
+            let sut = interpret(executable, argv);
+            let input = sut
+                .inputs()
+                .find(|input| matches!(input, FileRef::Resolved { path, .. } if path == Path::new(file)))
+                .expect("the file is an input");
+
+            let passes = sut.passes(input).map(|range| (*range.start(), *range.end()));
+
+            assert_eq!(passes, *expected, "case {argv:?}");
+        }
+    }
+
     #[test]
     fn file_type_follows_the_extension() {
         let cases = [

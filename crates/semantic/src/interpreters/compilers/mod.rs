@@ -183,6 +183,26 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
+    /// Check a table of calls. Each row is an argv and its expected items;
+    /// the executable is `argv[0]`. A failure names the row.
+    /// One table row: a command line and the items it should classify into.
+    type Row<'a> = (Vec<&'a str>, Vec<(Item, Vec<&'a str>)>);
+
+    fn assert_calls(rows: Vec<Row<'_>>) {
+        let sut = CompilerInterpreter::default();
+        for (argv, expected) in rows {
+            let execution = create_execution(argv[0], argv.clone(), "/project");
+            let RecognizeResult::Recognized(recognized) = sut.recognize(execution) else {
+                panic!("Expected Recognized for {argv:?}");
+            };
+            let expected: Vec<(Item, Vec<String>)> = expected
+                .into_iter()
+                .map(|(k, args)| (k, args.into_iter().map(String::from).collect()))
+                .collect();
+            assert_eq!(recognized.interpretation.items(), expected, "case {argv:?}");
+        }
+    }
+
     fn assert_ignored(result: RecognizeResult, expected_reason: &str) {
         let RecognizeResult::Ignored { reason, .. } = result else {
             panic!("Expected Ignored, got {:?}", result);
@@ -2585,6 +2605,619 @@ mod tests {
                     vec!["-import-objc-header".to_string(), "Bridging.h".to_string()]
                 );
             }
+        }
+    }
+
+    mod msvc {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["cl", "/c", "/Fo:x.obj", "/I", "inc", "/DX=1", "/O2", "/W4", "/EHsc", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["/c"]),
+                        (Output, vec!["/Fo:x.obj"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/I", "inc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/DX=1"]),
+                        (configures(CompilerPass::Compiling), vec!["/O2"]),
+                        (none(), vec!["/W4"]),
+                        (configures(CompilerPass::Compiling), vec!["/EHsc"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (
+                    vec![
+                        "cl",
+                        "/nologo",
+                        "/Foa.obj",
+                        "/Iinc",
+                        "/DX",
+                        "a.c",
+                        "b.c",
+                        "/link",
+                        "/OUT:a.exe",
+                        "user32.lib",
+                    ],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (driver(), vec!["/nologo"]),
+                        (Output, vec!["/Foa.obj"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/DX"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (Source { binary: false }, vec!["b.c"]),
+                        (configures(CompilerPass::Linking), vec!["/link", "/OUT:a.exe", "user32.lib"]),
+                    ],
+                ),
+                (
+                    vec!["cl", "/nologo", "/Fe:a.exe", "a.c", "/MD"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (driver(), vec!["/nologo"]),
+                        (Output, vec!["/Fe:a.exe"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Compiling), vec!["/MD"]),
+                    ],
+                ),
+                (
+                    vec!["cl", "/E", "/Iinc", "a.c"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (vec!["cl", "/?"], vec![(Compiler, vec!["cl"]), (info(), vec!["/?"])]),
+            ]);
+        }
+    }
+
+    mod clang_cl {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec![
+                        "clang-cl",
+                        "/c",
+                        "/Fo:x.obj",
+                        "/I",
+                        "inc",
+                        "/DX",
+                        "/O2",
+                        "--target=x86_64-pc-windows-msvc",
+                        "a.cpp",
+                    ],
+                    vec![
+                        (Compiler, vec!["clang-cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["/c"]),
+                        (Output, vec!["/Fo:x.obj"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/I", "inc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/DX"]),
+                        (configures(CompilerPass::Compiling), vec!["/O2"]),
+                        (configures(CompilerPass::Compiling), vec!["--target=x86_64-pc-windows-msvc"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (
+                    vec!["clang-cl", "/Fe:a.exe", "a.cpp", "/link", "/DEBUG"],
+                    vec![
+                        (Compiler, vec!["clang-cl"]),
+                        (Output, vec!["/Fe:a.exe"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                        (configures(CompilerPass::Linking), vec!["/link", "/DEBUG"]),
+                    ],
+                ),
+                (
+                    vec!["clang-cl", "/E", "a.c"],
+                    vec![
+                        (Compiler, vec!["clang-cl"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["clang-cl", "--version"],
+                    vec![(Compiler, vec!["clang-cl"]), (info(), vec!["--version"])],
+                ),
+            ]);
+        }
+    }
+
+    mod intel_cl {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["icx-cl", "/c", "/Fo:x.obj", "/Iinc", "/DX", "/O2", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["icx-cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["/c"]),
+                        (Output, vec!["/Fo:x.obj"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["/DX"]),
+                        (configures(CompilerPass::Compiling), vec!["/O2"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (
+                    vec!["icx-cl", "/E", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["icx-cl"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (vec!["icx-cl", "--version"], vec![(Compiler, vec!["icx-cl"]), (info(), vec!["--version"])]),
+            ]);
+        }
+    }
+
+    mod intel_cc {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["icx", "-c", "-Iinc", "-DX", "-O2", "-fiopenmp", "-o", "a.o", "a.c"],
+                    vec![
+                        (Compiler, vec!["icx"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (configures(CompilerPass::Compiling), vec!["-fiopenmp"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["icx", "-o", "a", "a.c", "-lm"],
+                    vec![
+                        (Compiler, vec!["icx"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["icx", "-MD", "-MF", "a.d", "-c", "a.c"],
+                    vec![
+                        (Compiler, vec!["icx"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-MD"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-MF", "a.d"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["icpc", "-c", "-xHost", "-qopenmp", "-Iinc", "-o", "a.o", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["icpc"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Compiling), vec!["-xHost"]),
+                        (configures(CompilerPass::Compiling), vec!["-qopenmp"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (vec!["icx", "--version"], vec![(Compiler, vec!["icx"]), (info(), vec!["--version"])]),
+            ]);
+        }
+    }
+
+    mod nvidia_hpc {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["nvc", "-c", "-Iinc", "-DX", "-O2", "-acc=gpu", "-gpu=cc80", "-o", "a.o", "a.c"],
+                    vec![
+                        (Compiler, vec!["nvc"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (configures(CompilerPass::Compiling), vec!["-acc=gpu"]),
+                        (configures(CompilerPass::Compiling), vec!["-gpu=cc80"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["nvc", "-o", "a", "a.c", "-lm"],
+                    vec![
+                        (Compiler, vec!["nvc"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["nvc", "-E", "a.c"],
+                    vec![
+                        (Compiler, vec!["nvc"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (vec!["nvc", "--version"], vec![(Compiler, vec!["nvc"]), (info(), vec!["--version"])]),
+            ]);
+        }
+    }
+
+    mod armclang {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec![
+                        "armclang",
+                        "--target=arm-arm-none-eabi",
+                        "-mcpu=cortex-m4",
+                        "-c",
+                        "-Iinc",
+                        "-DX",
+                        "-O2",
+                        "-o",
+                        "a.o",
+                        "a.c",
+                    ],
+                    vec![
+                        (Compiler, vec!["armclang"]),
+                        (configures(CompilerPass::Compiling), vec!["--target=arm-arm-none-eabi"]),
+                        (configures(CompilerPass::Compiling), vec!["-mcpu=cortex-m4"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec![
+                        "armclang",
+                        "--target=arm-arm-none-eabi",
+                        "-o",
+                        "a.axf",
+                        "a.c",
+                        "-Wl,--library_type=microlib",
+                    ],
+                    vec![
+                        (Compiler, vec!["armclang"]),
+                        (configures(CompilerPass::Compiling), vec!["--target=arm-arm-none-eabi"]),
+                        (Output, vec!["-o", "a.axf"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-Wl,--library_type=microlib"]),
+                    ],
+                ),
+                (
+                    vec!["armclang", "-E", "a.c"],
+                    vec![
+                        (Compiler, vec!["armclang"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["armclang", "--target=arm-arm-none-eabi", "-MD", "-MF", "a.d", "-c", "a.c"],
+                    vec![
+                        (Compiler, vec!["armclang"]),
+                        (configures(CompilerPass::Compiling), vec!["--target=arm-arm-none-eabi"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-MD"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-MF", "a.d"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+            ]);
+        }
+    }
+
+    mod arm_flang {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["armflang", "-c", "-Iinc", "-O3", "-o", "a.o", "a.f90"],
+                    vec![
+                        (Compiler, vec!["armflang"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Compiling), vec!["-O3"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.f90"]),
+                    ],
+                ),
+                (
+                    vec!["armflang", "-o", "a", "a.f90", "-lm"],
+                    vec![
+                        (Compiler, vec!["armflang"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.f90"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["armflang", "-E", "a.F90"],
+                    vec![
+                        (Compiler, vec!["armflang"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.F90"]),
+                    ],
+                ),
+                (
+                    vec!["armflang", "--version"],
+                    vec![(Compiler, vec!["armflang"]), (info(), vec!["--version"])],
+                ),
+            ]);
+        }
+    }
+
+    mod cray_cc {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["craycc", "-c", "-Iinc", "-DX", "-O2", "-o", "a.o", "a.c"],
+                    vec![
+                        (Compiler, vec!["craycc"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["craycc", "-o", "a", "a.c", "-lm"],
+                    vec![
+                        (Compiler, vec!["craycc"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["craycc", "-E", "a.c"],
+                    vec![
+                        (Compiler, vec!["craycc"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (vec!["craycc", "--version"], vec![(Compiler, vec!["craycc"]), (info(), vec!["--version"])]),
+            ]);
+        }
+    }
+
+    mod ibm_xl {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["ibm-clang", "-c", "-Iinc", "-DX", "-O2", "-mcpu=pwr9", "-o", "a.o", "a.c"],
+                    vec![
+                        (Compiler, vec!["ibm-clang"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (configures(CompilerPass::Compiling), vec!["-mcpu=pwr9"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["xlclang", "-qaltivec", "-c", "-O3", "-o", "a.o", "a.c"],
+                    vec![
+                        (Compiler, vec!["xlclang"]),
+                        (configures(CompilerPass::Compiling), vec!["-qaltivec"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Compiling), vec!["-O3"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["xlclang", "-o", "a", "a.c", "-lm"],
+                    vec![
+                        (Compiler, vec!["xlclang"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["xlclang", "-E", "a.c"],
+                    vec![
+                        (Compiler, vec!["xlclang"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["ibm-clang", "--version"],
+                    vec![(Compiler, vec!["ibm-clang"]), (info(), vec!["--version"])],
+                ),
+            ]);
+        }
+    }
+
+    mod embarcadero {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["bcc64x", "-c", "-Iinc", "-DX", "-O2", "-o", "a.o", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["bcc64x"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (
+                    vec!["bcc64x", "-o", "a", "a.cpp", "-lm"],
+                    vec![
+                        (Compiler, vec!["bcc64x"]),
+                        (Output, vec!["-o", "a"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                        (configures(CompilerPass::Linking), vec!["-lm"]),
+                    ],
+                ),
+                (
+                    vec!["bcc64x", "-E", "a.cpp"],
+                    vec![
+                        (Compiler, vec!["bcc64x"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
+                        (Source { binary: false }, vec!["a.cpp"]),
+                    ],
+                ),
+                (vec!["bcc64x", "--version"], vec![(Compiler, vec!["bcc64x"]), (info(), vec!["--version"])]),
+            ]);
+        }
+    }
+
+    mod ti_cgt {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec![
+                        "armcl",
+                        "--compile_only",
+                        "--include_path=inc",
+                        "--define=X",
+                        "-O2",
+                        "--output_file=a.obj",
+                        "a.c",
+                    ],
+                    vec![
+                        (Compiler, vec!["armcl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["--compile_only"]),
+                        (configures(CompilerPass::Preprocessing), vec!["--include_path=inc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["--define=X"]),
+                        (configures(CompilerPass::Compiling), vec!["-O2"]),
+                        (Output, vec!["--output_file=a.obj"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["armcl", "-mv7M4", "-c", "-Iinc", "-DX", "--output_file=a.obj", "a.c"],
+                    vec![
+                        (Compiler, vec!["armcl"]),
+                        (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
+                        (configures(CompilerPass::Preprocessing), vec!["-DX"]),
+                        (Output, vec!["--output_file=a.obj"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["armcl", "-mv7M4", "a.c", "-z", "-o", "a.out", "lnk.cmd"],
+                    vec![
+                        (Compiler, vec!["armcl"]),
+                        (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                        (configures(CompilerPass::Linking), vec!["-z", "-o", "a.out", "lnk.cmd"]),
+                    ],
+                ),
+                (
+                    vec!["armcl", "-mv7M4", "--preproc_only", "a.c"],
+                    vec![
+                        (Compiler, vec!["armcl"]),
+                        (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["--preproc_only"]),
+                        (Source { binary: false }, vec!["a.c"]),
+                    ],
+                ),
+                (vec!["armcl", "--help"], vec![(Compiler, vec!["armcl"]), (info(), vec!["--help"])]),
+            ]);
+        }
+    }
+
+    mod vala {
+        use super::*;
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn classifies_typical_calls() {
+            assert_calls(vec![
+                (
+                    vec!["valac", "-C", "--pkg", "gtk4", "-d", "out", "a.vala"],
+                    vec![
+                        (Compiler, vec!["valac"]),
+                        (stops_at(CompilerPass::Compiling), vec!["-C"]),
+                        (configures(CompilerPass::Compiling), vec!["--pkg", "gtk4"]),
+                        (none(), vec!["-d", "out"]),
+                        (Source { binary: false }, vec!["a.vala"]),
+                    ],
+                ),
+                (
+                    vec!["valac", "-c", "--pkg=gio-2.0", "-o", "a.o", "a.vala", "b.vala"],
+                    vec![
+                        (Compiler, vec!["valac"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (configures(CompilerPass::Compiling), vec!["--pkg=gio-2.0"]),
+                        (Output, vec!["-o", "a.o"]),
+                        (Source { binary: false }, vec!["a.vala"]),
+                        (Source { binary: false }, vec!["b.vala"]),
+                    ],
+                ),
+                (
+                    vec!["valac", "--pkg", "gtk4", "-o", "app", "a.vala", "--vapidir", "vapi", "-X", "-O2"],
+                    vec![
+                        (Compiler, vec!["valac"]),
+                        (configures(CompilerPass::Compiling), vec!["--pkg", "gtk4"]),
+                        (Output, vec!["-o", "app"]),
+                        (Source { binary: false }, vec!["a.vala"]),
+                        (configures(CompilerPass::Compiling), vec!["--vapidir", "vapi"]),
+                        (configures(CompilerPass::Compiling), vec!["-X", "-O2"]),
+                    ],
+                ),
+            ]);
         }
     }
 }
