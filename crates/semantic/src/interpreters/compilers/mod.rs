@@ -2850,6 +2850,15 @@ mod tests {
                     ],
                 ),
                 (
+                    vec!["nvc", "-acc", "-o", "a", "a.c"],
+                    vec![
+                        (Compiler, vec!["nvc"]),
+                        (configures(CompilerPass::Compiling), vec!["-acc"]),
+                        (Output, vec!["-o", "a"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
                     vec!["nvc", "-E", "a.c"],
                     vec![
                         (Compiler, vec!["nvc"]),

@@ -398,6 +398,31 @@ fn cases() -> Vec<Case> {
             &["distcc", "-j", "4", "gcc", "-c", "a.c"],
             vec![entry("a.c", &["gcc", "-c", "a.c"], None)],
         ),
+        // Requirements: output-compilation-entries
+        case(
+            "nvc bare -acc keeps the output",
+            "/usr/bin/nvc",
+            &["nvc", "-acc", "-o", "a", "a.c"],
+            vec![entry("a.c", &["/usr/bin/nvc", "-acc", "-o", "a", "a.c"], Some("a"))],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "nvfortran bare -Minfo in NVIDIA's own example",
+            "/usr/bin/nvfortran",
+            &["nvfortran", "-fast", "-Minfo", "vadd.f", "-Mfree", "-o", "vadd"],
+            vec![entry(
+                "vadd.f",
+                &["/usr/bin/nvfortran", "-fast", "-Minfo", "vadd.f", "-Mfree", "-o", "vadd"],
+                Some("vadd"),
+            )],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "nvc -acc=gpu with a value",
+            "/usr/bin/nvc",
+            &["nvc", "-acc=gpu", "-c", "a.c"],
+            vec![entry("a.c", &["/usr/bin/nvc", "-acc=gpu", "-c", "a.c"], None)],
+        ),
     ]
 }
 

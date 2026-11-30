@@ -49,11 +49,15 @@ flags:
     result: configures_compiling
   - match: {pattern: "-Mnounroll"}
     result: configures_compiling
-  - match: {pattern: "-Mvect{=}*"}
+  - match: {pattern: "-Mvect"}
+    result: configures_compiling
+  - match: {pattern: "-Mvect=*"}
     result: configures_compiling
   - match: {pattern: "-Mnovect"}
     result: configures_compiling
-  - match: {pattern: "-Mconcur{=}*"}
+  - match: {pattern: "-Mconcur"}
+    result: configures_compiling
+  - match: {pattern: "-Mconcur=*"}
     result: configures_compiling
   - match: {pattern: "-Mnoconcur"}
     result: configures_compiling
@@ -74,25 +78,35 @@ flags:
   - match: {pattern: "-Mnoautoinline"}
     result: configures_compiling
   # GPU/Accelerator
-  - match: {pattern: "-acc{=}*"}
+  - match: {pattern: "-acc"}
+    result: configures_compiling
+  - match: {pattern: "-acc=*"}
     result: configures_compiling
   - match: {pattern: "-noacc"}
     result: configures_compiling
-  - match: {pattern: "-gpu{=}*"}
+  - match: {pattern: "-gpu"}
+    result: configures_compiling
+  - match: {pattern: "-gpu=*"}
     result: configures_compiling
   - match: {pattern: "-cuda"}
     result: configures_compiling
   - match: {pattern: "-nocuda"}
     result: configures_compiling
-  - match: {pattern: "-mp{=}*"}
+  - match: {pattern: "-mp"}
+    result: configures_compiling
+  - match: {pattern: "-mp=*"}
     result: configures_compiling
   - match: {pattern: "-nomp"}
     result: configures_compiling
   - match: {pattern: "-Mcuda{=}*"}
     result: configures_compiling
-  - match: {pattern: "-Minfo{=}*"}
+  - match: {pattern: "-Minfo"}
     result: none
-  - match: {pattern: "-Mneginfo{=}*"}
+  - match: {pattern: "-Minfo=*"}
+    result: none
+  - match: {pattern: "-Mneginfo"}
+    result: none
+  - match: {pattern: "-Mneginfo=*"}
     result: none
   # Target
   - match: {pattern: "-tp{=}*"}
