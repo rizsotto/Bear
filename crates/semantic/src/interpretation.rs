@@ -943,7 +943,9 @@ mod tests {
     // Requirements: output-env-derived-flags
     #[test]
     fn a_path_variable_makes_one_include_flag_per_directory() {
-        let env = HashMap::from([("CPATH", "/a:/b")]);
+        // The list separator is the platform's (`:`, or `;` on Windows).
+        let value = std::env::join_paths(["/a", "/b"]).unwrap().into_string().unwrap();
+        let env = HashMap::from([("CPATH", value.as_str())]);
         let execution = Execution::from_strings("/usr/bin/gcc", vec!["gcc", "-c", "a.c"], "/work", env);
 
         let sut = recognize(&CompilerInterpreter::default(), execution);
