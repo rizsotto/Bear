@@ -72,11 +72,11 @@ impl CommandConverter {
     pub fn try_convert(&self, recognized: &Recognized) -> Result<Vec<Entry>, UnresolvedDirectory> {
         let working_dir = &recognized.execution.working_dir;
         let steps = recognized.steps();
-        let compiles: Vec<(&Path, &[&Argument])> = steps
+        let compiles: Vec<(&Path, &[&Argument], Option<&Path>)> = steps
             .iter()
             .filter_map(|step| match step {
-                Step::Compile { source: FileRef::Resolved { path, .. }, arguments } => {
-                    Some((path.as_path(), arguments.as_slice()))
+                Step::Compile { source: FileRef::Resolved { path, .. }, arguments, output } => {
+                    Some((path.as_path(), arguments.as_slice(), *output))
                 }
                 _ => None,
             })
@@ -90,15 +90,15 @@ impl CommandConverter {
             Err(e) => {
                 return Err(UnresolvedDirectory {
                     directory: working_dir.clone(),
-                    files: compiles.iter().map(|(source, _)| source.to_path_buf()).collect(),
+                    files: compiles.iter().map(|(source, ..)| source.to_path_buf()).collect(),
                     reason: e.to_string(),
                 });
             }
         };
-        let output_file = self.create_output_file(&formatted_directory, recognized);
+        let output_file = self.create_output_file(&formatted_directory, compiles[0].2);
         Ok(compiles
             .into_iter()
-            .map(|(source, arguments)| {
+            .map(|(source, arguments, _)| {
                 self.build_entry(source, arguments, &formatted_directory, &output_file)
             })
             .collect())
@@ -134,14 +134,14 @@ impl CommandConverter {
 
     /// Creates the output file path if the format includes output fields.
     ///
-    /// Returns the first output of the call, or `None` when the output field
-    /// is off or the call names no output.
-    fn create_output_file(&self, formatted_directory: &Path, recognized: &Recognized) -> Option<PathBuf> {
+    /// Returns the step's output, or `None` when the output field is off or
+    /// the step has no output.
+    fn create_output_file(&self, formatted_directory: &Path, output: Option<&Path>) -> Option<PathBuf> {
         if !self.format.include_output_field {
             return None;
         }
 
-        let output_path = recognized.interpretation.outputs().next()?;
+        let output_path = output?;
         match (self.file_resolver)(formatted_directory, output_path) {
             Ok(formatted_path) => Some(formatted_path),
             Err(e) => {

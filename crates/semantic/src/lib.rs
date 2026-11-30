@@ -33,8 +33,9 @@
 //! - `passes()` and `runs()` - the [`CompilerPass`]es each input goes through
 //!
 //! [`Recognized::steps`] gives the [`Step`]s: one compile step per
-//! translation unit, and a link step when an input reaches linking. It
-//! needs the [`Tool`]'s source mode, so it lives on [`Recognized`].
+//! translation unit, and a link step when an input reaches linking. Each
+//! step has its inputs, its arguments, and its output (the first output of
+//! the call). It needs the [`Tool`]'s source mode, so it lives on [`Recognized`].
 //!
 //! # Core types
 //!

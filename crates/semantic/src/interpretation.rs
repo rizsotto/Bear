@@ -98,18 +98,22 @@ pub enum FileType {
     Object,
 }
 
-/// A thing the call does.
+/// A thing the call does. The `output` of a step is the first output of the
+/// call.
 #[derive(Debug)]
 pub enum Step<'a> {
     /// One compilation of `source`, with the arguments that belong to it.
-    Compile {
-        source: &'a FileRef,
-        arguments: Vec<&'a Argument>,
-    },
-    Link {
-        inputs: Vec<&'a FileRef>,
-        output: Option<&'a Path>,
-    },
+    Compile { source: &'a FileRef, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
+    /// The link of `inputs`, with the arguments that belong to it.
+    Link { inputs: Vec<&'a FileRef>, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
+}
+
+/// The steps an argument belongs to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PassScope {
+    Compile,
+    Link,
+    Both,
 }
 
 /// Represents how an argument affects the compilation pipeline.
@@ -169,6 +173,17 @@ impl FileType {
             Self::PreprocessedSource => CompilerPass::Compiling,
             Self::Assembly => CompilerPass::Assembling,
             Self::Object => CompilerPass::Linking,
+        }
+    }
+}
+
+impl PassEffect {
+    /// The steps this flag belongs to.
+    fn pass_scope(self) -> PassScope {
+        match self {
+            Self::Configures(CompilerPass::Linking) => PassScope::Link,
+            Self::Configures(_) | Self::StopsAt(_) => PassScope::Compile,
+            _ => PassScope::Both,
         }
     }
 }
@@ -295,52 +310,63 @@ impl Interpretation {
     /// (`PerSourceStripped`), keeps every input (`PerSourceFull`), or the
     /// whole call is one step for the first source (`Combined`).
     pub(crate) fn steps(&self, mode: SourceMode) -> Vec<Step<'_>> {
-        let compiled: Vec<&FileRef> = self
-            .inputs()
-            .filter(|input| input.first_pass() < CompilerPass::Linking)
-            .filter(|input| {
+        let compiled: Vec<(usize, &FileRef)> = self
+            .arguments
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match &item.role {
+                Role::Input(file) => Some((index, file)),
+                _ => None,
+            })
+            .filter(|(_, input)| input.first_pass() < CompilerPass::Linking)
+            .filter(|(_, input)| {
                 self.passes(input).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })
             .collect();
-        let mut steps: Vec<Step<'_>> = match mode {
-            SourceMode::PerSourceStripped => compiled
-                .into_iter()
-                .map(|source| Step::Compile { source, arguments: self.compile_arguments(Some(source)) })
-                .collect(),
-            SourceMode::PerSourceFull => compiled
-                .into_iter()
-                .map(|source| Step::Compile { source, arguments: self.compile_arguments(None) })
-                .collect(),
-            SourceMode::Combined => compiled
-                .into_iter()
-                .take(1)
-                .map(|source| Step::Compile { source, arguments: self.compile_arguments(None) })
-                .collect(),
-        };
-        let linked: Vec<&FileRef> = self
-            .inputs()
-            .filter(|input| self.passes(input).is_some_and(|range| range.contains(&CompilerPass::Linking)))
+        let output = self.outputs().next();
+        let take = if matches!(mode, SourceMode::Combined) { 1 } else { usize::MAX };
+        let mut steps: Vec<Step<'_>> = compiled
+            .into_iter()
+            .take(take)
+            .map(|(index, source)| {
+                let only = matches!(mode, SourceMode::PerSourceStripped).then_some(index);
+                Step::Compile { source, arguments: self.compile_arguments(only), output }
+            })
             .collect();
+        let reaches_linking =
+            |input: &FileRef| self.passes(input).is_some_and(|range| range.contains(&CompilerPass::Linking));
+        let linked: Vec<&FileRef> = self.inputs().filter(|input| reaches_linking(input)).collect();
         if !linked.is_empty() {
-            steps.push(Step::Link { inputs: linked, output: self.outputs().next() });
+            let arguments = self.link_arguments(reaches_linking);
+            steps.push(Step::Link { inputs: linked, arguments, output });
         }
         steps
     }
 
     /// The arguments of a compile step. Link-only items and libraries are
-    /// left out. With `only`, the other inputs are left out too.
-    fn compile_arguments<'a>(&'a self, only: Option<&'a FileRef>) -> Vec<&'a Argument> {
-        self.arguments()
-            .filter(|item| {
-                !matches!(
-                    item.role,
-                    Role::Flag(PassEffect::Configures(CompilerPass::Linking))
-                        | Role::Flag(PassEffect::StopsAt(CompilerPass::Linking))
-                )
-            })
-            .filter(|item| match &item.role {
+    /// left out. With `only`, the other inputs, given by position, are left
+    /// out too.
+    fn compile_arguments(&self, only: Option<usize>) -> Vec<&Argument> {
+        self.arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, item)| match &item.role {
                 Role::Input(FileRef::UnresolvedLibrary { .. }) => false,
-                Role::Input(file) => only.is_none_or(|keep| std::ptr::eq(file, keep)),
+                Role::Input(_) => only.is_none_or(|keep| keep == *index),
+                Role::Flag(effect) => effect.pass_scope() != PassScope::Link,
+                _ => true,
+            })
+            .map(|(_, item)| item)
+            .collect()
+    }
+
+    /// The arguments of the link step: the inputs that reach linking, and the
+    /// items that belong to linking.
+    fn link_arguments(&self, reaches_linking: impl Fn(&FileRef) -> bool) -> Vec<&Argument> {
+        self.arguments()
+            .filter(|item| match &item.role {
+                Role::Input(file) => reaches_linking(file),
+                Role::Flag(effect) => effect.pass_scope() != PassScope::Compile,
                 _ => true,
             })
             .collect()
@@ -413,9 +439,66 @@ mod tests {
 
         let steps = sut.steps(SourceMode::PerSourceStripped);
 
-        let [Step::Link { inputs, output }] = steps.as_slice() else { panic!("expected one link step") };
+        let [Step::Link { inputs, output, .. }] = steps.as_slice() else { panic!("expected one link step") };
         assert_eq!(inputs.len(), 2);
         assert_eq!(*output, Some(Path::new("app")));
+    }
+
+    fn link_tokens(sut: &Interpretation) -> Vec<String> {
+        let steps = sut.steps(SourceMode::PerSourceStripped);
+        let Some(Step::Link { arguments, .. }) = steps.last() else { panic!("expected a link step") };
+        arguments.iter().flat_map(|item| item.tokens.iter().cloned()).collect()
+    }
+
+    #[test]
+    fn link_step_keeps_link_and_shared_arguments() {
+        let cases: &[(&str, &[&str], &[&str])] = &[
+            (
+                "/usr/bin/gcc",
+                &["gcc", "-O2", "-pipe", "-Wl,-z,now", "a.c", "b.o", "-L/opt", "-lm", "-o", "app"],
+                &["gcc", "-pipe", "-Wl,-z,now", "a.c", "b.o", "-L/opt", "-lm", "-o", "app"],
+            ),
+            (
+                "/usr/bin/gcc",
+                &["gcc", "-DX", "a.c", "-Zunknown", "-o", "a.out", "b.o"],
+                &["gcc", "a.c", "-Zunknown", "-o", "a.out", "b.o"],
+            ),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Fofoo.obj", "a.c", "/link", "/OUT:x.exe", "user32.lib"],
+                &["cl", "/Fofoo.obj", "a.c", "/link", "/OUT:x.exe", "user32.lib"],
+            ),
+        ];
+
+        for (executable, argv, expected) in cases {
+            let sut = interpret(executable, argv);
+
+            assert_eq!(link_tokens(&sut), *expected, "case {argv:?}");
+        }
+    }
+
+    #[test]
+    fn step_output_is_the_first_output_of_the_call() {
+        let modes = [SourceMode::PerSourceStripped, SourceMode::PerSourceFull, SourceMode::Combined];
+        let cases: &[(&[&str], Option<&str>)] = &[
+            (&["gcc", "-c", "a.c", "b.c", "-o", "a.o", "-o", "b.o"], Some("a.o")),
+            (&["gcc", "a.c", "b.o", "-o", "app"], Some("app")),
+            (&["gcc", "-c", "a.c"], None),
+        ];
+
+        for mode in modes {
+            for (argv, expected) in cases {
+                let sut = interpret("/usr/bin/gcc", argv);
+
+                let steps = sut.steps(mode);
+
+                assert!(!steps.is_empty(), "case {argv:?}");
+                for step in &steps {
+                    let (Step::Compile { output, .. } | Step::Link { output, .. }) = step;
+                    assert_eq!(*output, expected.map(Path::new), "case {argv:?} {mode:?}");
+                }
+            }
+        }
     }
 
     // The rules of the entry list, written as the files that get a compile step.
