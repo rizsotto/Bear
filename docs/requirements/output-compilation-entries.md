@@ -81,6 +81,11 @@ the linker and gets no entry.
 - **Given** a build that runs `cl /c /TC gen.inc`, **when** Bear
   finishes, **then** the database holds one entry for `gen.inc`. `/TC`
   covers every file of the call.
+- **Given** a build that runs `cc -x c -c /dev/null -o /dev/null`, a
+  common compiler-option probe, **when** Bear finishes, **then** the
+  database holds no entry for it. The null device (`/dev/null`, or `NUL`
+  as Windows names it) is never a source, whatever the language flags
+  say. `cc -c a.c -o /dev/null` still gets its entry for `a.c`.
 - **Given** a build that runs `cc -MD -c src.c`, **when** Bear finishes,
   **then** the database holds one entry for `src.c`. `-MD`, `-MMD`, and
   `-fsyntax-only` do compile the source, so they produce an entry.
