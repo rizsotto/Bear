@@ -325,6 +325,12 @@ fn cases() -> Vec<Case> {
         ),
         case("msvc option probe on the null device", "cl", &["cl", "/c", "/TC", "NUL"], vec![]),
         case(
+            "intel fortran source flag names a file",
+            "ifx",
+            &["ifx", "-c", "-Tf", "gen.inc"],
+            vec![entry("gen.inc", &["ifx", "-c", "-Tf", "gen.inc"], None)],
+        ),
+        case(
             "msvc source flag names a file",
             "cl",
             &["cl", "/c", "/Tcgen.inc"],

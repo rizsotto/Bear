@@ -3,7 +3,7 @@ source: bear-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"intel_fortran\")"
 ---
 // Generated from compilers/intel_fortran.yaml -- DO NOT EDIT
-static INTEL_FORTRAN_FLAGS: [FlagRule; 70] = [
+static INTEL_FORTRAN_FLAGS: [FlagRule; 71] = [
     FlagRule::new(FlagPattern::Exactly("-debug-parameters", 1), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-nogen-interfaces", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("-preprocess-only", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
@@ -50,6 +50,7 @@ static INTEL_FORTRAN_FLAGS: [FlagRule; 70] = [
     FlagRule::new(FlagPattern::Prefix("-Wl", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("-Wp", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-no", 0), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Exactly("-Tf", 1), RuleKind::Input(Some("f95"))),
     FlagRule::new(FlagPattern::Exactly("-T", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-C", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-u", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),

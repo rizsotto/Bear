@@ -156,5 +156,12 @@ flags:
     result: configures_compiling
   - match: {pattern: "-v*"}
     result: driver_option
+  # `-x<code>` is code generation only, glued (Intel Fortran guide, "x, Qx");
+  # there is no separate `-x <type>` like gcc's.
   - match: {pattern: "-x*"}
     result: configures_compiling
+  # Compiles the named file as Fortran whatever its extension (Intel Fortran
+  # guide, "Tf"). The language picks the file type, not the source form.
+  - match: {pattern: "-Tf", count: 1}
+    result: input
+    language: f95
