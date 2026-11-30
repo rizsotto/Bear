@@ -4,7 +4,7 @@
 # ignored.
 #
 # fasm has its own CLI dialect, so this family has no `extends:`.
-type: compiler
+type: assembler
 compiler:
   id: fasm
 recognize:

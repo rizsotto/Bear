@@ -15,7 +15,7 @@ use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
     Argument, CompilerPass, Execution, FileType, Interpretation, PassEffect, RecognizeResult, Recognized,
-    Role, SourceMode, Tool,
+    Role, SourceMode, Tool, ToolKind,
 };
 use std::path::{Path, PathBuf};
 
@@ -43,6 +43,7 @@ pub(super) struct FlagBasedInterpreter {
     /// generated [`FamilyDef`]); it is a per-family datum, consumed by
     /// [`Recognized::steps`].
     source_mode: SourceMode,
+    kind: ToolKind,
 }
 
 /// One call handed to a family interpreter.
@@ -68,6 +69,7 @@ impl FlagBasedInterpreter {
             from_environment,
             syntax: def.response_file_syntax,
             source_mode: def.source_mode,
+            kind: def.kind,
         }
     }
 
@@ -130,7 +132,7 @@ impl FlagBasedInterpreter {
         }
 
         let interpretation = self.interpretation(&execution, launcher_len, &executable, compiler, items);
-        let tool = Tool { id: self.id, source_mode: self.source_mode };
+        let tool = Tool { id: self.id, kind: self.kind, source_mode: self.source_mode };
         RecognizeResult::Recognized(Recognized { execution, interpretation, tool })
     }
 
@@ -517,6 +519,7 @@ pub(super) struct FamilyDef {
     pub(super) slash_prefix: bool,
     pub(super) env_rules: &'static [EnvRule],
     pub(super) source_mode: SourceMode,
+    pub(super) kind: ToolKind,
     pub(super) response_file_syntax: Syntax,
 }
 

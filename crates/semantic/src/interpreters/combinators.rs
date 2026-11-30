@@ -80,6 +80,7 @@ mod test {
     use crate::Recognized;
     use crate::SourceMode;
     use crate::Tool;
+    use crate::ToolKind;
     use std::collections::HashMap;
     use std::path::PathBuf;
 
@@ -128,7 +129,7 @@ mod test {
         RecognizeResult::Recognized(Recognized {
             execution: execution_fixture(),
             interpretation: Interpretation::new(Vec::new()),
-            tool: Tool { id: "test", source_mode: SourceMode::PerSourceStripped },
+            tool: Tool { id: "test", kind: ToolKind::Compiler, source_mode: SourceMode::PerSourceStripped },
         })
     }
 

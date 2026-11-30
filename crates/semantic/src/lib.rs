@@ -30,13 +30,13 @@
 //! - `arguments()` - the items in output order, each with where it came
 //!   from ([`Provenance`])
 //! - `inputs()` and `outputs()` - the files the call reads and writes
-//! - `passes()` - the [`CompilerPass`]es each input goes through
 //!
-//! [`Recognized::steps`] gives the [`Step`]s: one compile step per
+//! [`Recognized::passes`] gives the [`CompilerPass`]es each input goes
+//! through, and [`Recognized::steps`] gives the [`Step`]s: one compile step per
 //! translation unit, and a link step when an input reaches linking. Each
 //! step has its inputs, its arguments, and its output (the rule is on
-//! [`Step`]). It needs the [`Tool`]'s source mode, so it lives on
-//! [`Recognized`].
+//! [`Step`]). Both need the [`Tool`] (its source mode and kind), so they
+//! live on [`Recognized`].
 //!
 //! # Core types
 //!
@@ -68,6 +68,8 @@ pub use interpreters::compilers::print_compilers;
 pub use interpreters::matchers::{is_c_family_source, is_header_file, looks_like_a_source_file};
 
 use intercept::Execution;
+use std::ops::RangeInclusive;
+use std::path::Path;
 
 /// Responsible for recognizing the semantic meaning of an executed command.
 ///
@@ -111,13 +113,28 @@ pub struct Recognized {
 pub struct Tool {
     /// The id of the compiler family that read the flags.
     pub id: &'static str,
+    pub kind: ToolKind,
     pub source_mode: SourceMode,
+}
+
+/// What kind of program a family describes. It sets the last pass the
+/// program can run: an assembler stops at assembling, so it never links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolKind {
+    Compiler,
+    Assembler,
 }
 
 impl Recognized {
     /// The steps the call performs, per the tool's source mode. See
     /// [`Step`].
     pub fn steps(&self) -> Vec<Step<'_>> {
-        self.interpretation.steps(self.tool.source_mode)
+        self.interpretation.steps(self.tool.source_mode, self.tool.kind)
+    }
+
+    /// The passes `input` goes through, per the tool's kind. `None` when it
+    /// goes through none, or when no input has that path.
+    pub fn passes(&self, input: &Path) -> Option<RangeInclusive<CompilerPass>> {
+        self.interpretation.passes(input, self.tool.kind)
     }
 }

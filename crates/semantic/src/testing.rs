@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::interpretation::Provenance;
-use super::{Argument, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool};
+use super::{Argument, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool, ToolKind};
 use intercept::Execution;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -85,7 +85,7 @@ impl Recognized {
         Self {
             execution,
             interpretation,
-            tool: Tool { id: "test", source_mode: SourceMode::PerSourceStripped },
+            tool: Tool { id: "test", kind: ToolKind::Compiler, source_mode: SourceMode::PerSourceStripped },
         }
     }
 

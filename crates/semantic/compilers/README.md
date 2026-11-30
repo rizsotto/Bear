@@ -11,11 +11,16 @@ code is included in the interpreter and recognition modules via `include!()`.
 ## File structure
 
 Every file in this directory declares two things up front: `type:`, a
-closed kind enum naming which of the two schemas the rest of the file
-follows (`compiler` or `wrapper`), and, for `type: compiler`, a nested
-`compiler:` block holding the family's identity. `type: wrapper` files
-(compiler launchers such as ccache) are a different, simpler schema --
-see "Compiler-launcher (wrapper) files" below.
+closed kind enum naming which of the schemas the rest of the file
+follows (`compiler`, `assembler`, or `wrapper`), and, for `type: compiler`
+and `type: assembler`, a nested `compiler:` block holding the family's
+identity. `type: assembler` files (nasm, yasm, fasm) have exactly the
+compiler schema; only the kind differs. An assembler never links, so its
+last pass is assembling: `nasm -f elf64 -o a.o a.asm` is one compile step
+and no link step. See
+[assemblers are a YAML kind](../../../docs/rationale/assemblers-are-a-yaml-kind.md).
+`type: wrapper` files (compiler launchers such as ccache) are a different,
+simpler schema -- see "Compiler-launcher (wrapper) files" below.
 
 ```yaml
 # Required: closed kind enum. This file follows the compiler schema.
@@ -357,7 +362,7 @@ emits the recognition row, the `KNOWN_IDS` entry (so `as: <id>` is
 accepted), and the family's interpreter registration automatically.
 
 1. Create a new YAML file in this directory (e.g., `mycompiler.yaml`).
-2. Add `type: compiler`, a `compiler:` block (`id:`, and optionally
+2. Add `type: compiler` (`type: assembler` for an assembler), a `compiler:` block (`id:`, and optionally
    `extends:`), `recognize:`, and `flags:` entries; optionally
    `ignore_when:`, `environment:`, `slash_prefix:`, `source_mode:`,
    `response_file_syntax:`. `id:` must be unique across every YAML file in

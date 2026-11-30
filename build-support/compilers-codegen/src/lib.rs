@@ -249,7 +249,7 @@ fn is_ident(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Discover and load every compiler-kind YAML file in `flags_dir`, keyed by
+/// Discover and load every compiler-kind and assembler-kind YAML file in `flags_dir`, keyed by
 /// id, validated, and ordered for recognition.
 ///
 /// Files are found by scanning the directory and peeking each file's `type:`
@@ -288,7 +288,7 @@ fn load_and_index(flags_dir: &Path, print_rerun: bool) -> Result<LoadedTables> {
         let peek: KindPeek =
             serde_saphyr::from_str(&content).with_context(|| format!("parsing {}", yaml_file))?;
         // Wrapper-kind files are loaded by load_wrapper_tables, not here.
-        if peek.type_ != Kind::Compiler {
+        if peek.type_ == Kind::Wrapper {
             continue;
         }
 
@@ -417,8 +417,8 @@ pub fn load_wrapper_tables(flags_dir: &Path, print_rerun: bool) -> Result<Vec<(S
                 table.validate(&yaml_file)?;
                 wrapper_tables.push((yaml_file, table));
             }
-            // Compiler-kind files are loaded by load_and_index.
-            Kind::Compiler => continue,
+            // Compiler-kind and assembler-kind files are loaded by load_and_index.
+            Kind::Compiler | Kind::Assembler => continue,
         }
     }
     Ok(wrapper_tables)
@@ -1190,6 +1190,20 @@ mod tests {
             "compiler-kind file should be skipped, got {} rows",
             wrapper_tables.len()
         );
+    }
+
+    #[test]
+    fn assembler_kind_file_is_a_family_not_a_wrapper() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("asm.yaml"), "type: assembler\ncompiler:\n  id: asm\nflags: []\n")
+            .unwrap();
+
+        let (tables, files) = load_and_index(dir.path(), false).unwrap();
+        let wrapper_tables = load_wrapper_tables(dir.path(), false).unwrap();
+
+        assert_eq!(tables["asm"].type_, Kind::Assembler);
+        assert_eq!(files.len(), 1);
+        assert!(wrapper_tables.is_empty());
     }
 
     // -- helpers --

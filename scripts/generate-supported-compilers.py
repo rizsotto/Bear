@@ -128,8 +128,11 @@ def parse_compiler_yaml(path: Path) -> dict:
             elif stripped.startswith("flags:"):
                 ignore_when["flags"] = parse_bracket_list(stripped)
 
-    if kind not in ("compiler", "wrapper"):
+    if kind not in ("compiler", "assembler", "wrapper"):
         raise ValueError(f"{path}: no recognized 'type:' (got {kind!r})")
+    # An assembler has the compiler schema and is listed with the compilers.
+    if kind == "assembler":
+        kind = "compiler"
     if not recognize:
         raise ValueError(f"{path}: no 'recognize:' entries found")
     for entry in recognize:

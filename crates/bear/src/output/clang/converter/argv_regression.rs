@@ -131,6 +131,12 @@ fn cases() -> Vec<Case> {
                 entry("b.c", &[gcc, "-O2", "-o", "app", "b.c"], Some("app")),
             ],
         ),
+        case(
+            "nasm assemble",
+            "/usr/bin/nasm",
+            &["nasm", "-f", "elf64", "-o", "a.o", "a.asm"],
+            vec![entry("a.asm", &["/usr/bin/nasm", "-f", "elf64", "-o", "a.o", "a.asm"], Some("a.o"))],
+        ),
         case("gcc link only", gcc, &["gcc", "-o", "app", "a.o", "b.o", "-lm"], vec![]),
         case("gcc preprocess only", gcc, &["gcc", "-E", "a.c"], vec![]),
         case("gcc version", gcc, &["gcc", "--version"], vec![]),

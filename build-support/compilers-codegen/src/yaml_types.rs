@@ -4,14 +4,28 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 /// Which schema a YAML file follows. Closed: `compiler` is a compiler
-/// family (`FlagTable`); `wrapper` is a compiler launcher (`WrapperTable`).
-/// Both kinds are discovered by scanning the directory and peeking this
+/// family (`FlagTable`); `assembler` is an assembler family, the same
+/// schema with a different kind (`FlagTable`); `wrapper` is a compiler
+/// launcher (`WrapperTable`). All kinds are discovered by scanning the directory and peeking this
 /// field; neither needs a hand-maintained file list.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Compiler,
+    Assembler,
     Wrapper,
+}
+
+impl Kind {
+    /// The Rust expression for this kind of a family, as the semantic crate
+    /// names it. A wrapper is no family, so it has none.
+    pub fn family_to_rust(self) -> &'static str {
+        match self {
+            Kind::Compiler => "crate::ToolKind::Compiler",
+            Kind::Assembler => "crate::ToolKind::Assembler",
+            Kind::Wrapper => unreachable!("a wrapper file defines no family"),
+        }
+    }
 }
 
 /// The family identity of a compiler table: a unique `id` (the `extends:`

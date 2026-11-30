@@ -32,7 +32,7 @@ pub fn generate_families(compiler_files: &[CompilerFile], raw_tables: &HashMap<S
         let table = &raw_tables[&compiler_file.id];
         let names = compiler_file.names();
         out.push_str(&format!(
-            "    FamilyDef {{ id: \"{}\", flags: &{}, ignore_executables: &{}, ignore_flags: &{}, slash_prefix: {}, env_rules: &{}, source_mode: {}, response_file_syntax: {} }},\n",
+            "    FamilyDef {{ id: \"{}\", flags: &{}, ignore_executables: &{}, ignore_flags: &{}, slash_prefix: {}, env_rules: &{}, source_mode: {}, response_file_syntax: {}, kind: {} }},\n",
             compiler_file.id,
             names.static_name,
             names.ignore_executables_name,
@@ -41,6 +41,7 @@ pub fn generate_families(compiler_files: &[CompilerFile], raw_tables: &HashMap<S
             names.env_rules_name,
             table.source_mode.to_rust(),
             table.response_file_syntax.to_rust(),
+            table.type_.family_to_rust(),
         ));
     }
     out.push_str("];\n");

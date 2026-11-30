@@ -8,6 +8,7 @@
 use compilers_codegen::codegen::{pattern_to_rust, rule_to_rust};
 use compilers_codegen::resolve::resolve_environment;
 use compilers_codegen::tables::CompilerFile;
+use compilers_codegen::yaml_types::Kind;
 use compilers_codegen::{
     insert_by_id, load_compiler_files, load_tables, parse_table, parse_wrapper_table, validate_extends,
 };
@@ -134,7 +135,7 @@ fn no_circular_extends() {
 ///
 /// `type:` is mandatory now, so every loaded table is typed by construction;
 /// this asserts the invariant unconditionally instead of gating on
-/// `Kind::Compiler` (the only kind any table uses today).
+/// `Kind::Compiler` (a compiler or an assembler).
 #[test]
 fn typed_tables_have_recognition_entries() {
     let tables = load_tables().unwrap();
@@ -218,6 +219,14 @@ fn unknown_type_value_fails() {
     let yaml = format!("type: bogus\ncompiler:\n  id: x\n{}", MINIMAL_FLAGS);
     let err = parse_table("bad_type.yaml", &yaml).err().unwrap();
     assert!(err.to_string().contains("bad_type.yaml"), "{}", err);
+}
+
+/// An assembler file has the compiler schema; only `type:` differs.
+#[test]
+fn assembler_type_is_accepted() {
+    let yaml = format!("type: assembler\ncompiler:\n  id: x\n{}", MINIMAL_FLAGS);
+    let table = parse_table("asm.yaml", &yaml).unwrap();
+    assert_eq!(table.type_, Kind::Assembler);
 }
 
 /// An unrecognized `source_mode:` value fails to parse (closed enum), and the

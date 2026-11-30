@@ -13,6 +13,8 @@ use std::borrow::Cow;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+use crate::ToolKind;
+
 /// A recognized call, read as a list of classified arguments.
 #[derive(Debug)]
 pub struct Interpretation {
@@ -277,10 +279,14 @@ impl Interpretation {
         })
     }
 
-    /// The last pass that runs: the earliest `StopsAt`, else linking. `None`
-    /// when a flag asks for information only, so nothing runs.
-    fn last_pass(&self) -> Option<CompilerPass> {
-        let mut last = CompilerPass::Linking;
+    /// The last pass that runs: the earliest `StopsAt`, else linking (assembling
+    /// for an assembler). `None` when a flag asks for information only, so
+    /// nothing runs.
+    fn last_pass(&self, kind: ToolKind) -> Option<CompilerPass> {
+        let mut last = match kind {
+            ToolKind::Compiler => CompilerPass::Linking,
+            ToolKind::Assembler => CompilerPass::Assembling,
+        };
         for item in self.arguments() {
             match item.role {
                 Role::Flag(PassEffect::InfoAndExit) => return None,
@@ -294,16 +300,16 @@ impl Interpretation {
     /// The passes `input` goes through. `None` when it goes through none.
     /// It is found by its path, the first input with that path. `None` as
     /// well when no input has that path.
-    pub fn passes(&self, input: &Path) -> Option<RangeInclusive<CompilerPass>> {
+    pub(crate) fn passes(&self, input: &Path, kind: ToolKind) -> Option<RangeInclusive<CompilerPass>> {
         let file_type = self.arguments().find_map(|item| match &item.role {
             Role::Input { path, file_type } if path == input => Some(*file_type),
             _ => None,
         })?;
-        self.passes_from(file_type.first_pass())
+        self.passes_from(file_type.first_pass(), kind)
     }
 
-    fn passes_from(&self, first: CompilerPass) -> Option<RangeInclusive<CompilerPass>> {
-        let last = self.last_pass()?;
+    fn passes_from(&self, first: CompilerPass, kind: ToolKind) -> Option<RangeInclusive<CompilerPass>> {
+        let last = self.last_pass(kind)?;
         (first <= last).then_some(first..=last)
     }
 
@@ -324,7 +330,7 @@ impl Interpretation {
     /// call's other inputs: each step keeps only its own input
     /// (`PerSourceStripped`), keeps every input (`PerSourceFull`), or the
     /// whole call is one step for the first source (`Combined`).
-    pub(crate) fn steps(&self, mode: SourceMode) -> Vec<Step<'_>> {
+    pub(crate) fn steps(&self, mode: SourceMode, kind: ToolKind) -> Vec<Step<'_>> {
         let compiled: Vec<(usize, &Path)> = self
             .arguments
             .iter()
@@ -336,7 +342,7 @@ impl Interpretation {
             .filter(|(_, _, first)| *first < CompilerPass::Linking)
             .filter(|(_, path, _)| !is_null_device(path))
             .filter(|(_, _, first)| {
-                self.passes_from(*first).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
+                self.passes_from(*first, kind).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })
             .map(|(index, path, _)| (index, path))
             .collect();
@@ -352,7 +358,7 @@ impl Interpretation {
             })
             .collect();
         let reaches_linking = |first: CompilerPass| {
-            self.passes_from(first).is_some_and(|range| range.contains(&CompilerPass::Linking))
+            self.passes_from(first, kind).is_some_and(|range| range.contains(&CompilerPass::Linking))
         };
         let linked: Vec<&Path> = self
             .arguments()
@@ -422,7 +428,7 @@ mod tests {
     }
 
     fn kinds(sut: &Interpretation) -> Vec<&'static str> {
-        sut.steps(SourceMode::PerSourceStripped)
+        sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
             .iter()
             .map(|step| match step {
                 Step::Compile { .. } => "compile",
@@ -432,7 +438,7 @@ mod tests {
     }
 
     fn compiled_files(sut: &Interpretation) -> Vec<String> {
-        sut.steps(SourceMode::PerSourceStripped)
+        sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
             .iter()
             .filter_map(|step| match step {
                 Step::Compile { source, .. } => Some(source.display().to_string()),
@@ -459,6 +465,36 @@ mod tests {
 
     // Requirements: output-compilation-entries
     #[test]
+    fn an_assembler_assembles_and_never_links() {
+        let cases: &[(&str, &[&str], &[&str])] = &[
+            ("/usr/bin/nasm", &["nasm", "-f", "elf64", "-o", "a.o", "a.asm"], &["compile"]),
+            ("/usr/bin/yasm", &["yasm", "-f", "elf64", "-o", "a.o", "a.asm"], &["compile"]),
+            ("/usr/bin/nasm", &["nasm", "-E", "a.asm"], &[]),
+            ("/usr/bin/fasm", &["fasm", "a.asm", "a.bin"], &["compile"]),
+            ("/usr/bin/gcc", &["gcc", "a.c", "-o", "app"], &["compile", "link"]),
+        ];
+
+        for (executable, argv, expected) in cases {
+            let execution = Execution::from_strings(executable, argv.to_vec(), "/work", HashMap::new());
+            let recognized = match CompilerInterpreter::default().recognize(execution) {
+                RecognizeResult::Recognized(recognized) => recognized,
+                other => panic!("expected Recognized, got {other:?}"),
+            };
+            let steps: Vec<&str> = recognized
+                .steps()
+                .iter()
+                .map(|step| match step {
+                    Step::Compile { .. } => "compile",
+                    Step::Link { .. } => "link",
+                })
+                .collect();
+
+            assert_eq!(steps, *expected, "case {argv:?}");
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
     fn nvcc_device_code_output_compiles_and_links_nothing() {
         for flag in ["--ptx", "-ptx", "--cubin", "-cubin", "--fatbin", "-fatbin"] {
             let sut = interpret("/usr/local/cuda/bin/nvcc", &["nvcc", flag, "a.cu"]);
@@ -471,7 +507,7 @@ mod tests {
     fn link_step_names_inputs_and_first_output() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-o", "app", "a.o", "b.o"]);
 
-        let steps = sut.steps(SourceMode::PerSourceStripped);
+        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
 
         let [Step::Link { inputs, output, .. }] = steps.as_slice() else { panic!("expected one link step") };
         assert_eq!(inputs.len(), 2);
@@ -479,7 +515,7 @@ mod tests {
     }
 
     fn link_tokens(sut: &Interpretation) -> Vec<String> {
-        let steps = sut.steps(SourceMode::PerSourceStripped);
+        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
         let Some(Step::Link { arguments, .. }) = steps.last() else { panic!("expected a link step") };
         arguments.iter().flat_map(|item| item.tokens.iter().cloned()).collect()
     }
@@ -524,7 +560,7 @@ mod tests {
             for (argv, expected) in cases {
                 let sut = interpret("/usr/bin/gcc", argv);
 
-                let steps = sut.steps(mode);
+                let steps = sut.steps(mode, ToolKind::Compiler);
 
                 assert!(!steps.is_empty(), "case {argv:?}");
                 for step in &steps {
@@ -578,7 +614,7 @@ mod tests {
             let sut = interpret(executable, argv);
 
             let steps: Vec<(&str, Option<&str>)> = sut
-                .steps(SourceMode::PerSourceStripped)
+                .steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
                 .iter()
                 .map(|step| match step {
                     Step::Compile { output, .. } => ("compile", output.and_then(Path::to_str)),
@@ -633,7 +669,8 @@ mod tests {
 
         for (argv, file, expected) in cases {
             let sut = interpret("/usr/bin/gcc", argv);
-            let passes = sut.passes(Path::new(file)).map(|range| (*range.start(), *range.end()));
+            let passes =
+                sut.passes(Path::new(file), ToolKind::Compiler).map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -658,7 +695,8 @@ mod tests {
 
         for (executable, argv, file, expected) in cases {
             let sut = interpret(executable, argv);
-            let passes = sut.passes(Path::new(file)).map(|range| (*range.start(), *range.end()));
+            let passes =
+                sut.passes(Path::new(file), ToolKind::Compiler).map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -700,7 +738,7 @@ mod tests {
     fn libraries_and_siblings_stay_out_of_a_stripped_compile_step() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-O2", "-lm", "a.c", "b.c", "c.o", "-o", "app"]);
 
-        let steps = sut.steps(SourceMode::PerSourceStripped);
+        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
 
         let Step::Compile { arguments, .. } = &steps[0] else { panic!("expected a compile step") };
         let tokens: Vec<&str> = arguments.iter().flat_map(|a| a.tokens.iter().map(String::as_str)).collect();
@@ -711,7 +749,7 @@ mod tests {
     fn a_path_that_is_no_input_has_no_passes() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-c", "a.c"]);
 
-        assert_eq!(sut.passes(Path::new("b.c")), None);
+        assert_eq!(sut.passes(Path::new("b.c"), ToolKind::Compiler), None);
     }
 
     fn output(path: &str, tokens: &[&str]) -> Argument {

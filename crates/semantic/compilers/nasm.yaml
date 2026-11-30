@@ -1,6 +1,6 @@
 # NASM/YASM have their own CLI dialect (not derived from gcc/clang), so this
 # family has no `extends:`.
-type: compiler
+type: assembler
 compiler:
   id: nasm
 recognize:
