@@ -224,7 +224,7 @@ mod tests {
     use super::*;
     use crate::config;
     use semantic::testing::Item;
-    use semantic::{CompilerPass, PassEffect, Recognized};
+    use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::sync::atomic::Ordering;
 
     fn make_compile_command(file: &str) -> semantic::Recognized {
@@ -234,7 +234,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec![file]),
+                (Item::Input(FileType::Source), vec![file]),
             ],
         )
     }

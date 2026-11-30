@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::interpretation::Provenance;
-use super::interpreters::matchers::source::file_type_of;
 use super::{Argument, FileRef, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool};
 use intercept::Execution;
 use std::collections::HashMap;
@@ -12,11 +11,10 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Item {
     Compiler,
-    /// A file named on the command line. `binary: true` needs a name that is
-    /// an object file.
-    Source {
-        binary: bool,
-    },
+    /// A file named on the command line, with the type the call gives it.
+    Input(FileType),
+    /// A library named, not found by path (`-lfoo`).
+    Library,
     /// An output flag and its path as two tokens: `["-o", "a.o"]`.
     Output,
     /// An `@file` token that was not read.
@@ -34,12 +32,8 @@ impl Interpretation {
                 let item = match &argument.role {
                     Role::Launcher => return None,
                     Role::Compiler { .. } => Item::Compiler,
-                    Role::Input(FileRef::Resolved { file_type, .. }) => {
-                        Item::Source { binary: *file_type == FileType::Object }
-                    }
-                    Role::Input(FileRef::UnresolvedLibrary { .. }) => {
-                        panic!("a library input has no test item: {:?}", argument)
-                    }
+                    Role::Input(FileRef::Resolved { file_type, .. }) => Item::Input(*file_type),
+                    Role::Input(FileRef::UnresolvedLibrary { .. }) => Item::Library,
                     Role::ArgumentsFile { .. } => Item::ArgumentsFile,
                     Role::Output { .. } => Item::Output,
                     Role::Flag(effect) => Item::Flag(*effect),
@@ -50,9 +44,6 @@ impl Interpretation {
     }
 
     /// Build an Interpretation from a list of test items.
-    ///
-    /// An input is typed by its extension, so a `Source { binary }` flag must
-    /// agree with it: `binary: true` needs a name that is an object.
     fn from_strings(executable: &str, arguments: &[(Item, Vec<&str>)]) -> Self {
         let items = arguments
             .iter()
@@ -60,16 +51,14 @@ impl Interpretation {
                 let tokens: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
                 let role = match kind {
                     Item::Compiler => Role::Compiler { path: PathBuf::from(executable) },
-                    Item::Source { binary } => {
+                    Item::Input(file_type) => {
                         assert_eq!(args.len(), 1, "an input is one token: {args:?}");
-                        let file_type = file_type_of(args[0]);
-                        assert_eq!(
-                            *binary,
-                            file_type == FileType::Object,
-                            "the binary flag disagrees with the extension of {:?}",
-                            args[0]
-                        );
-                        Role::Input(FileRef::Resolved { path: PathBuf::from(args[0]), file_type })
+                        Role::Input(FileRef::Resolved { path: PathBuf::from(args[0]), file_type: *file_type })
+                    }
+                    Item::Library => {
+                        assert_eq!(args.len(), 1, "a library is one token: {args:?}");
+                        let name = args[0].strip_prefix("-l").unwrap_or(args[0]);
+                        Role::Input(FileRef::UnresolvedLibrary { name: name.to_string() })
                     }
                     Item::Output => {
                         assert_eq!(args.len(), 2, "an output is a flag and its path: {args:?}");
@@ -122,7 +111,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "an input is one token")]
     fn an_input_of_two_tokens_is_rejected() {
-        Recognized::from_strings("/w", "gcc", vec![(Item::Source { binary: false }, vec!["a.c", "b.c"])]);
+        Recognized::from_strings("/w", "gcc", vec![(Item::Input(FileType::Source), vec!["a.c", "b.c"])]);
     }
 
     #[test]

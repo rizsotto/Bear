@@ -112,7 +112,7 @@ impl Interpreter for CompilerInterpreter {
 mod tests {
     use super::*;
     use crate::testing::Item;
-    use crate::{CompilerPass, PassEffect, Recognized};
+    use crate::{CompilerPass, FileType, PassEffect, Recognized};
     use std::borrow::Cow;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -126,6 +126,10 @@ mod tests {
     /// Short alias for `Flag(PassEffect::Configures(pass))`.
     fn configures(pass: CompilerPass) -> Item {
         Flag(PassEffect::Configures(pass))
+    }
+    /// Short alias for `Input(FileType::Source)`.
+    fn source() -> Item {
+        Input(FileType::Source)
     }
     /// Short alias for `Flag(PassEffect::None)`.
     fn none() -> Item {
@@ -425,9 +429,8 @@ mod tests {
                 // classification in FlagBasedInterpreter never inspects the
                 // file extension (verified empirically against vala, cuda,
                 // and the fortran families -- all still recognize a `.c`
-                // source; extension only affects the binary-vs-source flag on
-                // an already-classified Source argument, not the RecognizeResult
-                // variant). Wrapper rows are the one exception: `-c` is not a
+                // source; extension only sets the file type of an
+                // already-classified input, not the RecognizeResult variant). Wrapper rows are the one exception: `-c` is not a
                 // real compiler name, so a wrapper's own unwrap logic would
                 // resolve NotRecognized on that invocation; dispatch a full
                 // valid wrapper invocation instead (`<name> gcc -c hello.c`),
@@ -464,7 +467,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["gcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                     (Output, vec!["-o", "main.o"]),
                 ],
             );
@@ -484,7 +487,7 @@ mod tests {
                         (stops_at(CompilerPass::Assembling), vec!["-c"]),
                         (configures(CompilerPass::Compiling), vec!["-x", "ada"]),
                         (configures(CompilerPass::Compiling), vec!["-gnatA"]),
-                        (Source { binary: false }, vec![source]),
+                        (Input(FileType::Source), vec![source]),
                     ],
                 );
             }
@@ -505,7 +508,7 @@ mod tests {
                     (configures(CompilerPass::Preprocessing), vec!["-I/usr/include"]),
                     (configures(CompilerPass::Preprocessing), vec!["-DDEBUG=1"]),
                     (Output, vec!["-o", "main"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -524,7 +527,7 @@ mod tests {
                     (Compiler, vec!["gcc"]),
                     (configures(CompilerPass::Preprocessing), vec!["-I", "/usr/include"]),
                     (configures(CompilerPass::Preprocessing), vec!["-D", "DEBUG=1"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -538,7 +541,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["gcc"]),
                     (ArgumentsFile, vec!["@response.txt"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -553,7 +556,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["gcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                     (unknown(), vec!["@"]),
                 ],
             );
@@ -571,7 +574,7 @@ mod tests {
                     (none(), vec!["-Wall"]),
                     (none(), vec!["-Wextra"]),
                     (none(), vec!["-Wno-unused"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -625,7 +628,7 @@ mod tests {
             if let RecognizeResult::Recognized(recognized) = result {
                 let cmd = View::of(&recognized);
                 assert!(cmd.arguments.len() >= 10);
-                let source_count = cmd.arguments.iter().filter(|a| matches!(a.kind(), Source { .. })).count();
+                let source_count = cmd.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
                 let output_count = cmd.arguments.iter().filter(|a| a.kind() == Output).count();
                 assert_eq!(source_count, 2);
                 assert_eq!(output_count, 1);
@@ -763,7 +766,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["gcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                     (Output, vec!["-o", "main.o"]),
                 ],
             );
@@ -1040,8 +1043,8 @@ mod tests {
                 vec![
                     (Compiler, vec!["gcc"]),
                     (Output, vec!["-o", "a.out"]),
-                    (Source { binary: true }, vec!["source1.o"]),
-                    (Source { binary: true }, vec!["source2.o"]),
+                    (Input(FileType::Object), vec!["source1.o"]),
+                    (Input(FileType::Object), vec!["source2.o"]),
                     (configures(CompilerPass::Linking), vec!["-lx"]),
                     (configures(CompilerPass::Linking), vec!["-L/usr/local/lib"]),
                 ],
@@ -1116,7 +1119,7 @@ mod tests {
                     .collect();
                 assert_eq!(object_files.len(), 4);
                 for obj_file in object_files {
-                    assert_eq!(obj_file.kind(), Source { binary: true });
+                    assert_eq!(obj_file.kind(), Input(FileType::Object));
                 }
             }
         }
@@ -1164,7 +1167,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-std=c++20"]),
                     (configures(CompilerPass::Compiling), vec!["-fmodules-ts"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["mod.cppm"]),
+                    (Input(FileType::SourceModule), vec!["mod.cppm"]),
                 ],
             );
         }
@@ -1183,7 +1186,7 @@ mod tests {
                     (Compiler, vec!["clang"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
                     (configures(CompilerPass::Compiling), vec!["-O2"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -1212,7 +1215,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["--target", "x86_64-apple-darwin"]),
                     (configures(CompilerPass::Compiling), vec!["-fsanitize=address"]),
                     (configures(CompilerPass::Compiling), vec!["-std=c++20"]),
-                    (Source { binary: false }, vec!["main.cpp"]),
+                    (source(), vec!["main.cpp"]),
                 ],
             );
         }
@@ -1232,7 +1235,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-O3"]),
                     (configures(CompilerPass::Compiling), vec!["-flto"]),
                     (configures(CompilerPass::Compiling), vec!["-fsave-optimization-record"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -1285,7 +1288,7 @@ mod tests {
                         vec!["-fsanitize-recover=unsigned-integer-overflow"],
                     ),
                     (configures(CompilerPass::Compiling), vec!["-fsanitize-ignorelist=mylist.txt"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -1304,7 +1307,7 @@ mod tests {
                     (Compiler, vec!["clang"]),
                     (configures(CompilerPass::Compiling), vec!["-O2"]),
                     (configures(CompilerPass::Compiling), vec!["-mllvm", "-inline-threshold=100"]),
-                    (Source { binary: false }, vec!["myfile.c"]),
+                    (source(), vec!["myfile.c"]),
                 ],
             );
         }
@@ -1323,7 +1326,7 @@ mod tests {
                     (Compiler, vec!["clang"]),
                     (configures(CompilerPass::Compiling), vec!["-O2"]),
                     (configures(CompilerPass::Compiling), vec!["-mllvm=-inline-threshold=100"]),
-                    (Source { binary: false }, vec!["myfile.c"]),
+                    (source(), vec!["myfile.c"]),
                 ],
             );
         }
@@ -1361,7 +1364,7 @@ mod tests {
                         other => panic!("Unexpected argument kind at index {}: {:?}", i, other),
                     }
                 }
-                assert_eq!(items[12].0, Source { binary: false });
+                assert_eq!(items[12].0, Input(FileType::Source));
             } else {
                 panic!("Expected compiler command");
             }
@@ -1416,7 +1419,7 @@ mod tests {
                 for argument in &cmd.arguments[1..6] {
                     assert_eq!(argument.kind(), configures(CompilerPass::Compiling));
                 }
-                assert_eq!(cmd.arguments[6].kind(), Source { binary: false });
+                assert_eq!(cmd.arguments[6].kind(), Input(FileType::Source));
             } else {
                 panic!("Expected compiler command");
             }
@@ -1448,7 +1451,7 @@ mod tests {
                     (configures(CompilerPass::Linking), vec!["-framework", "Foundation"]),
                     (configures(CompilerPass::Compiling), vec!["-load", "/path/to/plugin.so"]),
                     (configures(CompilerPass::Compiling), vec!["-plugin", "my-plugin"]),
-                    (Source { binary: false }, vec!["main.m"]),
+                    (source(), vec!["main.m"]),
                 ],
             );
         }
@@ -1477,7 +1480,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-Xanalyzer", "-analyzer-output=text"]),
                     (configures(CompilerPass::Compiling), vec!["-emit-llvm"]),
                     (configures(CompilerPass::Compiling), vec!["-fprofile-instr-generate"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -1495,7 +1498,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["clang"]),
                     (configures(CompilerPass::Preprocessing), vec!["-MJ", "compile_commands.json"]),
-                    (Source { binary: false }, vec!["main.c"]),
+                    (source(), vec!["main.c"]),
                 ],
             );
         }
@@ -1789,7 +1792,7 @@ mod tests {
                     (Compiler, vec!["clang++"]),
                     (stops_at(CompilerPass::Compiling), vec!["--precompile"]),
                     (configures(CompilerPass::Compiling), vec!["-std=c++20"]),
-                    (Source { binary: false }, vec!["foo.cppm"]),
+                    (Input(FileType::SourceModule), vec!["foo.cppm"]),
                     (Output, vec!["-o", "foo.pcm"]),
                 ],
             );
@@ -1811,7 +1814,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-std=c++20"]),
                     (configures(CompilerPass::Compiling), vec!["-fmodule-file=foo=foo.pcm"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["main.cpp"]),
+                    (source(), vec!["main.cpp"]),
                 ],
             );
         }
@@ -1854,7 +1857,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["nvcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["kernel.cu"]),
+                    (source(), vec!["kernel.cu"]),
                     (Output, vec!["-o", "kernel.o"]),
                 ],
             );
@@ -1883,7 +1886,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-arch=sm_70"]),
                     (configures(CompilerPass::Compiling), vec!["--gpu-code=sm_80,compute_80"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                    (Source { binary: false }, vec!["kernel.cu"]),
+                    (source(), vec!["kernel.cu"]),
                 ],
             );
         }
@@ -1902,7 +1905,7 @@ mod tests {
                     (Compiler, vec!["nvcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["--device-c"]),
                     (configures(CompilerPass::Compiling), vec!["--relocatable-device-code=true"]),
-                    (Source { binary: false }, vec!["kernel.cu"]),
+                    (source(), vec!["kernel.cu"]),
                     (Output, vec!["-o", "kernel.o"]),
                 ],
             );
@@ -1924,7 +1927,7 @@ mod tests {
                     (none(), vec!["-Wall"]),
                     (configures(CompilerPass::Linking), vec!["-Xlinker"]),
                     (unknown(), vec!["-rpath=/usr/lib"]),
-                    (Source { binary: false }, vec!["main.cu"]),
+                    (source(), vec!["main.cu"]),
                 ],
             );
         }
@@ -1945,7 +1948,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["--generate-line-info"]),
                     (configures(CompilerPass::Compiling), vec!["-O2"]),
                     (configures(CompilerPass::Compiling), vec!["--use_fast_math"]),
-                    (Source { binary: false }, vec!["kernel.cu"]),
+                    (source(), vec!["kernel.cu"]),
                 ],
             );
         }
@@ -1977,7 +1980,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["nvcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["--compile"]),
-                    (Source { binary: false }, vec!["kernel.cu"]),
+                    (source(), vec!["kernel.cu"]),
                 ],
             );
         }
@@ -2136,7 +2139,7 @@ mod tests {
                 let parsed = View::of(&recognized);
                 assert_eq!(parsed.arguments.len(), 3);
                 assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Source { binary: false });
+                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
             }
         }
 
@@ -2159,7 +2162,7 @@ mod tests {
                     "-cc=gcc must be retained as a single token"
                 );
                 assert_eq!(parsed.arguments[2].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[3].kind(), Source { binary: false });
+                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Source));
                 assert_eq!(
                     parsed.arguments[3].as_arguments(&|p| Cow::Borrowed(p)),
                     vec!["hello.c".to_string()]
@@ -2179,8 +2182,7 @@ mod tests {
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
                 let parsed = View::of(&recognized);
-                let source_count =
-                    parsed.arguments.iter().filter(|a| matches!(a.kind(), Source { .. })).count();
+                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
                 assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed.arguments);
                 assert_eq!(parsed.arguments[1].kind(), driver());
                 assert_eq!(
@@ -2222,7 +2224,7 @@ mod tests {
                 let parsed = View::of(&recognized);
                 assert_eq!(parsed.arguments.len(), 3);
                 assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Source { binary: false });
+                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
             }
         }
 
@@ -2248,7 +2250,7 @@ mod tests {
                     "-Vgcc_ntoaarch64le must be retained as a single token"
                 );
                 assert_eq!(parsed.arguments[2].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[3].kind(), Source { binary: false });
+                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Source));
                 assert_eq!(
                     parsed.arguments[3].as_arguments(&|p| Cow::Borrowed(p)),
                     vec!["hello.c".to_string()]
@@ -2268,8 +2270,7 @@ mod tests {
             if let RecognizeResult::Recognized(recognized) = result {
                 let parsed = View::of(&recognized);
                 assert_eq!(parsed.arguments[1].kind(), driver());
-                let source_count =
-                    parsed.arguments.iter().filter(|a| matches!(a.kind(), Source { .. })).count();
+                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
                 assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed.arguments);
             }
         }
@@ -2297,7 +2298,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["nasm"]),
                     (configures(CompilerPass::Compiling), vec!["-f", "elf64"]),
-                    (Source { binary: false }, vec!["hello.asm"]),
+                    (Input(FileType::Assembly), vec!["hello.asm"]),
                     (Output, vec!["-o", "hello.o"]),
                 ],
             );
@@ -2323,7 +2324,7 @@ mod tests {
                     (Compiler, vec!["nasm"]),
                     (configures(CompilerPass::Preprocessing), vec!["-d", "CONFIG=release.asm"]),
                     (configures(CompilerPass::Compiling), vec!["-f", "elf64"]),
-                    (Source { binary: false }, vec!["hello.asm"]),
+                    (Input(FileType::Assembly), vec!["hello.asm"]),
                 ],
             );
         }
@@ -2341,7 +2342,7 @@ mod tests {
                 vec![
                     (Compiler, vec!["nasm"]),
                     (configures(CompilerPass::Compiling), vec!["-felf64"]),
-                    (Source { binary: false }, vec!["hello.asm"]),
+                    (Input(FileType::Assembly), vec!["hello.asm"]),
                 ],
             );
         }
@@ -2359,7 +2360,7 @@ mod tests {
                 let parsed = View::of(&recognized);
                 assert_eq!(parsed.arguments[1].kind(), info());
                 assert!(
-                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Source { .. })),
+                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
                     "got {:?}",
                     parsed.arguments
                 );
@@ -2379,7 +2380,7 @@ mod tests {
             if let RecognizeResult::Recognized(recognized) = result {
                 let parsed = View::of(&recognized);
                 assert!(
-                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Source { .. })),
+                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
                     "got {:?}",
                     parsed.arguments
                 );
@@ -2410,8 +2411,8 @@ mod tests {
                     parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
                     vec!["-m".to_string(), "65536".to_string()]
                 );
-                assert_eq!(parsed.arguments[2].kind(), Source { binary: false });
-                assert_eq!(parsed.arguments[3].kind(), Source { binary: true }, "got {:?}", parsed.arguments);
+                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Assembly));
+                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Object), "got {:?}", parsed.arguments);
             }
         }
     }
@@ -2430,7 +2431,7 @@ mod tests {
                 let parsed = View::of(&recognized);
                 assert_eq!(parsed.arguments.len(), 3);
                 assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Source { binary: false });
+                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
             }
         }
 
@@ -2455,8 +2456,8 @@ mod tests {
                     (Compiler, vec!["swiftc"]),
                     (configures(CompilerPass::Compiling), vec!["-module-name", "App"]),
                     (stops_at(CompilerPass::Assembling), vec!["-emit-object"]),
-                    (Source { binary: false }, vec!["a.swift"]),
-                    (Source { binary: false }, vec!["b.swift"]),
+                    (source(), vec!["a.swift"]),
+                    (source(), vec!["b.swift"]),
                 ],
             );
         }
@@ -2500,7 +2501,7 @@ mod tests {
                     let parsed = View::of(&recognized);
                     assert_eq!(parsed.arguments[1].kind(), info(), "args: {:?}", args);
                     assert!(
-                        !parsed.arguments.iter().any(|a| matches!(a.kind(), Source { .. })),
+                        !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
                         "got {:?}",
                         parsed.arguments
                     );
@@ -2534,8 +2535,7 @@ mod tests {
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
                 let parsed = View::of(&recognized);
-                let source_count =
-                    parsed.arguments.iter().filter(|a| matches!(a.kind(), Source { .. })).count();
+                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
                 assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed.arguments);
                 assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Linking));
                 assert_eq!(
@@ -2573,7 +2573,7 @@ mod tests {
                     (Compiler, vec!["swiftc"]),
                     (configures(CompilerPass::Preprocessing), vec!["-DDEBUG"]),
                     (configures(CompilerPass::Preprocessing), vec!["-I", "/usr/local/include"]),
-                    (Source { binary: false }, vec!["a.swift"]),
+                    (source(), vec!["a.swift"]),
                 ],
             );
         }
@@ -2596,8 +2596,7 @@ mod tests {
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
                 let parsed = View::of(&recognized);
-                let source_count =
-                    parsed.arguments.iter().filter(|a| matches!(a.kind(), Source { .. })).count();
+                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
                 assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed.arguments);
                 assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Compiling));
                 assert_eq!(
@@ -2626,7 +2625,7 @@ mod tests {
                         (configures(CompilerPass::Compiling), vec!["/O2"]),
                         (none(), vec!["/W4"]),
                         (configures(CompilerPass::Compiling), vec!["/EHsc"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (
@@ -2648,8 +2647,8 @@ mod tests {
                         (Output, vec!["/Foa.obj"]),
                         (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
                         (configures(CompilerPass::Preprocessing), vec!["/DX"]),
-                        (Source { binary: false }, vec!["a.c"]),
-                        (Source { binary: false }, vec!["b.c"]),
+                        (source(), vec!["a.c"]),
+                        (source(), vec!["b.c"]),
                         (configures(CompilerPass::Linking), vec!["/link", "/OUT:a.exe", "user32.lib"]),
                     ],
                 ),
@@ -2659,7 +2658,7 @@ mod tests {
                         (Compiler, vec!["cl"]),
                         (driver(), vec!["/nologo"]),
                         (Output, vec!["/Fe:a.exe"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Compiling), vec!["/MD"]),
                     ],
                 ),
@@ -2669,7 +2668,7 @@ mod tests {
                         (Compiler, vec!["cl"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
                         (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (vec!["cl", "/?"], vec![(Compiler, vec!["cl"]), (info(), vec!["/?"])]),
@@ -2704,7 +2703,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["/DX"]),
                         (configures(CompilerPass::Compiling), vec!["/O2"]),
                         (configures(CompilerPass::Compiling), vec!["--target=x86_64-pc-windows-msvc"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (
@@ -2712,7 +2711,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["clang-cl"]),
                         (Output, vec!["/Fe:a.exe"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                         (configures(CompilerPass::Linking), vec!["/link", "/DEBUG"]),
                     ],
                 ),
@@ -2721,7 +2720,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["clang-cl"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2748,7 +2747,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["/Iinc"]),
                         (configures(CompilerPass::Preprocessing), vec!["/DX"]),
                         (configures(CompilerPass::Compiling), vec!["/O2"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (
@@ -2756,7 +2755,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["icx-cl"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["/E"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (vec!["icx-cl", "--version"], vec![(Compiler, vec!["icx-cl"]), (info(), vec!["--version"])]),
@@ -2781,7 +2780,7 @@ mod tests {
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (configures(CompilerPass::Compiling), vec!["-fiopenmp"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2789,7 +2788,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["icx"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -2800,7 +2799,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-MD"]),
                         (configures(CompilerPass::Preprocessing), vec!["-MF", "a.d"]),
                         (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2812,7 +2811,7 @@ mod tests {
                         (configures(CompilerPass::Compiling), vec!["-qopenmp"]),
                         (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (vec!["icx", "--version"], vec![(Compiler, vec!["icx"]), (info(), vec!["--version"])]),
@@ -2838,7 +2837,7 @@ mod tests {
                         (configures(CompilerPass::Compiling), vec!["-acc=gpu"]),
                         (configures(CompilerPass::Compiling), vec!["-gpu=cc80"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2846,7 +2845,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["nvc"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -2855,7 +2854,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["nvc"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (vec!["nvc", "--version"], vec![(Compiler, vec!["nvc"]), (info(), vec!["--version"])]),
@@ -2892,7 +2891,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-DX"]),
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2908,7 +2907,7 @@ mod tests {
                         (Compiler, vec!["armclang"]),
                         (configures(CompilerPass::Compiling), vec!["--target=arm-arm-none-eabi"]),
                         (Output, vec!["-o", "a.axf"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-Wl,--library_type=microlib"]),
                     ],
                 ),
@@ -2917,7 +2916,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["armclang"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -2928,7 +2927,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-MD"]),
                         (configures(CompilerPass::Preprocessing), vec!["-MF", "a.d"]),
                         (stops_at(CompilerPass::Assembling), vec!["-c"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
             ]);
@@ -2950,7 +2949,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
                         (configures(CompilerPass::Compiling), vec!["-O3"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.f90"]),
+                        (source(), vec!["a.f90"]),
                     ],
                 ),
                 (
@@ -2958,7 +2957,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["armflang"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.f90"]),
+                        (source(), vec!["a.f90"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -2967,7 +2966,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["armflang"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.F90"]),
+                        (source(), vec!["a.F90"]),
                     ],
                 ),
                 (
@@ -2994,7 +2993,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-DX"]),
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3002,7 +3001,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["craycc"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -3011,7 +3010,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["craycc"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (vec!["craycc", "--version"], vec![(Compiler, vec!["craycc"]), (info(), vec!["--version"])]),
@@ -3036,7 +3035,7 @@ mod tests {
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (configures(CompilerPass::Compiling), vec!["-mcpu=pwr9"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3047,7 +3046,7 @@ mod tests {
                         (stops_at(CompilerPass::Assembling), vec!["-c"]),
                         (configures(CompilerPass::Compiling), vec!["-O3"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3055,7 +3054,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["xlclang"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -3064,7 +3063,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["xlclang"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3091,7 +3090,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-DX"]),
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (
@@ -3099,7 +3098,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["bcc64x"]),
                         (Output, vec!["-o", "a"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                         (configures(CompilerPass::Linking), vec!["-lm"]),
                     ],
                 ),
@@ -3108,7 +3107,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["bcc64x"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["-E"]),
-                        (Source { binary: false }, vec!["a.cpp"]),
+                        (source(), vec!["a.cpp"]),
                     ],
                 ),
                 (vec!["bcc64x", "--version"], vec![(Compiler, vec!["bcc64x"]), (info(), vec!["--version"])]),
@@ -3140,7 +3139,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["--define=X"]),
                         (configures(CompilerPass::Compiling), vec!["-O2"]),
                         (Output, vec!["--output_file=a.obj"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3152,7 +3151,7 @@ mod tests {
                         (configures(CompilerPass::Preprocessing), vec!["-Iinc"]),
                         (configures(CompilerPass::Preprocessing), vec!["-DX"]),
                         (Output, vec!["--output_file=a.obj"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (
@@ -3160,7 +3159,7 @@ mod tests {
                     vec![
                         (Compiler, vec!["armcl"]),
                         (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                         (configures(CompilerPass::Linking), vec!["-z", "-o", "a.out", "lnk.cmd"]),
                     ],
                 ),
@@ -3170,7 +3169,7 @@ mod tests {
                         (Compiler, vec!["armcl"]),
                         (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["--preproc_only"]),
-                        (Source { binary: false }, vec!["a.c"]),
+                        (source(), vec!["a.c"]),
                     ],
                 ),
                 (vec!["armcl", "--help"], vec![(Compiler, vec!["armcl"]), (info(), vec!["--help"])]),
@@ -3192,7 +3191,7 @@ mod tests {
                         (stops_at(CompilerPass::Compiling), vec!["-C"]),
                         (configures(CompilerPass::Compiling), vec!["--pkg", "gtk4"]),
                         (none(), vec!["-d", "out"]),
-                        (Source { binary: false }, vec!["a.vala"]),
+                        (source(), vec!["a.vala"]),
                     ],
                 ),
                 (
@@ -3202,8 +3201,8 @@ mod tests {
                         (stops_at(CompilerPass::Assembling), vec!["-c"]),
                         (configures(CompilerPass::Compiling), vec!["--pkg=gio-2.0"]),
                         (Output, vec!["-o", "a.o"]),
-                        (Source { binary: false }, vec!["a.vala"]),
-                        (Source { binary: false }, vec!["b.vala"]),
+                        (source(), vec!["a.vala"]),
+                        (source(), vec!["b.vala"]),
                     ],
                 ),
                 (
@@ -3212,7 +3211,7 @@ mod tests {
                         (Compiler, vec!["valac"]),
                         (configures(CompilerPass::Compiling), vec!["--pkg", "gtk4"]),
                         (Output, vec!["-o", "app"]),
-                        (Source { binary: false }, vec!["a.vala"]),
+                        (source(), vec!["a.vala"]),
                         (configures(CompilerPass::Compiling), vec!["--vapidir", "vapi"]),
                         (configures(CompilerPass::Compiling), vec!["-X", "-O2"]),
                     ],

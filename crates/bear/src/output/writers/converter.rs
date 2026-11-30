@@ -60,7 +60,7 @@ mod tests {
     use crate::output::statistics::OutputStatistics;
     use crate::output::writers::fixtures::CollectingWriter;
     use semantic::testing::Item;
-    use semantic::{CompilerPass, PassEffect, Recognized};
+    use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
 
@@ -71,7 +71,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec![file]),
+                (Item::Input(FileType::Source), vec![file]),
             ],
         )
     }
@@ -82,7 +82,7 @@ mod tests {
             "gcc",
             vec![
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Preprocessing)), vec!["-E"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         )
     }
@@ -91,7 +91,7 @@ mod tests {
         Recognized::from_strings(
             "/home/user",
             "gcc",
-            vec![(Item::Source { binary: true }, vec!["main.o"]), (Item::Output, vec!["-o", "program"])],
+            vec![(Item::Input(FileType::Object), vec!["main.o"]), (Item::Output, vec!["-o", "program"])],
         )
     }
 
@@ -152,8 +152,8 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["a.c"]),
-                (Item::Source { binary: false }, vec!["b.c"]),
+                (Item::Input(FileType::Source), vec!["a.c"]),
+                (Item::Input(FileType::Source), vec!["b.c"]),
             ],
         );
 

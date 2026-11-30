@@ -199,7 +199,7 @@ mod tests {
     use super::*;
     use crate::config::{ArgumentsFormat, EntryFormat, Format, PathFormat, PathResolver};
     use semantic::testing::Item;
-    use semantic::{CompilerPass, PassEffect, Recognized};
+    use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::ffi::OsStr;
     use std::io;
 
@@ -228,7 +228,7 @@ mod tests {
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
                 (Item::Flag(PassEffect::None), vec!["-Wall"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -261,8 +261,8 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/g++"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["file1.cpp"]),
-                (Item::Source { binary: false }, vec!["file2.cpp"]),
+                (Item::Input(FileType::Source), vec!["file1.cpp"]),
+                (Item::Input(FileType::Source), vec!["file2.cpp"]),
             ],
         );
 
@@ -325,7 +325,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -358,7 +358,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -394,7 +394,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
 
@@ -430,7 +430,7 @@ mod tests {
             "/usr/bin/gcc",
             vec![
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["test.c"]),
+                (Item::Input(FileType::Source), vec!["test.c"]),
             ],
         );
 
@@ -451,7 +451,7 @@ mod tests {
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
-            vec![(Item::Source { binary: false }, vec!["main.c"])],
+            vec![(Item::Input(FileType::Source), vec!["main.c"])],
         );
         assert!(sut.convert(&cmd).is_empty());
     }
@@ -466,7 +466,7 @@ mod tests {
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
-            vec![(Item::Source { binary: false }, vec!["nonexistent.c"])],
+            vec![(Item::Input(FileType::Source), vec!["nonexistent.c"])],
         );
 
         let entries = sut.convert(&cmd);
@@ -485,7 +485,7 @@ mod tests {
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
-            vec![(Item::Source { binary: false }, vec!["main.c"]), (Item::Output, vec!["-o", "main.o"])],
+            vec![(Item::Input(FileType::Source), vec!["main.c"]), (Item::Output, vec!["-o", "main.o"])],
         );
 
         let entries = sut.convert(&cmd);
@@ -507,7 +507,7 @@ mod tests {
             "gcc",
             vec![
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Preprocessing)), vec!["-E"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
 
@@ -599,8 +599,8 @@ mod tests {
             "/home/user",
             "gcc",
             vec![
-                (Item::Source { binary: true }, vec!["main.o"]),
-                (Item::Source { binary: true }, vec!["lib.o"]),
+                (Item::Input(FileType::Object), vec!["main.o"]),
+                (Item::Input(FileType::Object), vec!["lib.o"]),
                 (Item::Output, vec!["-o", "program"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-L/usr/lib"]),
             ],
@@ -622,7 +622,7 @@ mod tests {
             "gcc",
             vec![
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -647,7 +647,7 @@ mod tests {
             "/home/user",
             "gcc",
             vec![
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-L/usr/lib"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-lmath"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Compiling)), vec!["-Wall"]),
@@ -696,8 +696,8 @@ mod tests {
             "/home/user",
             "gcc",
             vec![
-                (Item::Source { binary: false }, vec!["main.c"]), // Real source file
-                (Item::Source { binary: false }, vec!["utils.cpp"]), // Real source file
+                (Item::Input(FileType::Source), vec!["main.c"]), // Real source file
+                (Item::Input(FileType::Source), vec!["utils.cpp"]), // Real source file
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-lm"]),
             ],
         );
@@ -710,8 +710,8 @@ mod tests {
             "/home/user",
             "gcc",
             vec![
-                (Item::Source { binary: true }, vec!["main.o"]),  // Object file
-                (Item::Source { binary: true }, vec!["utils.a"]), // Static library
+                (Item::Input(FileType::Object), vec!["main.o"]),  // Object file
+                (Item::Input(FileType::Object), vec!["utils.a"]), // Static library
                 (Item::Output, vec!["-o", "program"]),
             ],
         );
@@ -740,7 +740,7 @@ mod tests {
                     Item::Flag(PassEffect::StopsAt(CompilerPass::Preprocessing)),
                     vec!["-E"], // Semantically classified as preprocessing
                 ),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
         let result = sut.convert(&command);
@@ -755,7 +755,7 @@ mod tests {
                     Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)),
                     vec!["-c"], // Semantically classified as assembling
                 ),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
         let result = sut.convert(&command);
@@ -778,7 +778,7 @@ mod tests {
             "/home/user",
             "gcc",
             vec![
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (
                     Item::Flag(PassEffect::Configures(CompilerPass::Linking)),
                     vec!["-lmath"], // Semantically classified as linking
@@ -816,7 +816,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -859,7 +859,7 @@ mod tests {
                 (Item::Compiler, vec!["gcc"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Preprocessing)), vec!["-DWRAPPER_FLAG"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["test.c"]),
+                (Item::Input(FileType::Source), vec!["test.c"]),
             ],
         );
 
@@ -894,7 +894,7 @@ mod tests {
                 (Item::Compiler, vec!["gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Preprocessing)), vec!["-E"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Preprocessing)), vec!["-DSOME_DEFINE"]),
-                (Item::Source { binary: false }, vec!["test.c"]),
+                (Item::Input(FileType::Source), vec!["test.c"]),
             ],
         );
 
@@ -930,7 +930,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
                 (Item::Output, vec!["-o", "main.o"]),
             ],
         );
@@ -975,7 +975,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec![source_file.to_str().unwrap()]),
+                (Item::Input(FileType::Source), vec![source_file.to_str().unwrap()]),
             ],
         );
 
@@ -1013,7 +1013,7 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["/usr/bin/gcc"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
 
@@ -1061,9 +1061,9 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["valac"]),
                 (Item::Flag(PassEffect::None), vec!["--library", "foo"]),
-                (Item::Source { binary: false }, vec!["a.vala"]),
-                (Item::Source { binary: false }, vec!["b.vala"]),
-                (Item::Source { binary: false }, vec!["c.vala"]),
+                (Item::Input(FileType::Source), vec!["a.vala"]),
+                (Item::Input(FileType::Source), vec!["b.vala"]),
+                (Item::Input(FileType::Source), vec!["c.vala"]),
             ],
         ));
 
@@ -1103,8 +1103,8 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["valac"]),
                 (Item::Flag(PassEffect::None), vec!["--library", "foo"]),
-                (Item::Source { binary: false }, vec!["a.vala"]),
-                (Item::Source { binary: false }, vec!["b.vala"]),
+                (Item::Input(FileType::Source), vec!["a.vala"]),
+                (Item::Input(FileType::Source), vec!["b.vala"]),
             ],
         ));
 
@@ -1137,8 +1137,8 @@ mod tests {
             "valac",
             vec![
                 (Item::Compiler, vec!["valac"]),
-                (Item::Source { binary: false }, vec!["a.vala"]),
-                (Item::Source { binary: false }, vec!["b.vala"]),
+                (Item::Input(FileType::Source), vec!["a.vala"]),
+                (Item::Input(FileType::Source), vec!["b.vala"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-L/usr/lib"]),
             ],
         ));
@@ -1166,8 +1166,8 @@ mod tests {
             "/usr/bin/g++",
             vec![
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["file1.cpp"]),
-                (Item::Source { binary: false }, vec!["file2.cpp"]),
+                (Item::Input(FileType::Source), vec!["file1.cpp"]),
+                (Item::Input(FileType::Source), vec!["file2.cpp"]),
             ],
         );
 
@@ -1194,9 +1194,9 @@ mod tests {
             "valac",
             vec![
                 (Item::Compiler, vec!["valac"]),
-                (Item::Source { binary: true }, vec!["prebuilt.o"]),
-                (Item::Source { binary: false }, vec!["a.vala"]),
-                (Item::Source { binary: false }, vec!["b.vala"]),
+                (Item::Input(FileType::Object), vec!["prebuilt.o"]),
+                (Item::Input(FileType::Source), vec!["a.vala"]),
+                (Item::Input(FileType::Source), vec!["b.vala"]),
             ],
         ));
 
@@ -1228,7 +1228,7 @@ mod tests {
             "valac",
             vec![
                 (Item::Compiler, vec!["valac"]),
-                (Item::Source { binary: true }, vec!["prebuilt.o"]),
+                (Item::Input(FileType::Object), vec!["prebuilt.o"]),
                 (Item::Output, vec!["-o", "program"]),
             ],
         ));
@@ -1258,8 +1258,8 @@ mod tests {
             vec![
                 (Item::Compiler, vec!["swiftc"]),
                 (Item::Flag(PassEffect::None), vec!["-module-name", "App"]),
-                (Item::Source { binary: false }, vec!["a.swift"]),
-                (Item::Source { binary: false }, vec!["b.swift"]),
+                (Item::Input(FileType::Source), vec!["a.swift"]),
+                (Item::Input(FileType::Source), vec!["b.swift"]),
             ],
         ));
 
@@ -1310,8 +1310,8 @@ mod tests {
             "swiftc",
             vec![
                 (Item::Compiler, vec!["swiftc"]),
-                (Item::Source { binary: false }, vec!["a.swift"]),
-                (Item::Source { binary: false }, vec!["b.swift"]),
+                (Item::Input(FileType::Source), vec!["a.swift"]),
+                (Item::Input(FileType::Source), vec!["b.swift"]),
                 (Item::Flag(PassEffect::Configures(CompilerPass::Linking)), vec!["-lm"]),
             ],
         ));
@@ -1358,7 +1358,7 @@ mod tests {
                 (Item::Compiler, vec!["gcc"]),
                 (Item::Flag(PassEffect::DriverOption), vec!["-pipe"]),
                 (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
-                (Item::Source { binary: false }, vec!["main.c"]),
+                (Item::Input(FileType::Source), vec!["main.c"]),
             ],
         );
 
