@@ -1,6 +1,6 @@
 ---
 title: Compilation entries from an intercepted invocation
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -26,7 +26,11 @@ The compiler family definition sets which entry shape applies:
 | Whole module (Swift) | `swiftc -module-name App a.swift b.swift` | N | each source in turn | all N |
 
 Sources are identified by extension, from one built-in list shared by
-every compiler family.
+every compiler family, unless the call names the language of its inputs
+with the family's own flag (`-x c` for GCC and Clang, `/Tc` or `/TC` for
+MSVC). Such a flag makes the files it covers sources, whatever their
+extension. Otherwise a file whose extension is not in the list goes to
+the linker and gets no entry.
 
 - **Given** a build that runs `cc -c src1.c src2.c src3.c` in one
   invocation, **when** Bear finishes, **then** the database holds three
@@ -62,6 +66,21 @@ every compiler family.
   assembler, and `-S` stops before it), **when** Bear finishes, **then**
   the database holds no entry for `foo.s`. The compiler ignores such an
   input. `cc -c foo.s` assembles the file and gets an entry.
+- **Given** a build that runs `cc -x c -c gen.inc`, **when** Bear
+  finishes, **then** the database holds one entry, with `file` set to
+  `gen.inc`, and its arguments hold `-x c`.
+- **Given** a build that runs `cc -c a.inc -x c b.inc`, **when** Bear
+  finishes, **then** the database holds an entry for `b.inc` and none
+  for `a.inc`. The language flag covers the files after it.
+- **Given** a build that runs `cc -x c -c a.inc -x none b.inc`, **when**
+  Bear finishes, **then** the database holds an entry for `a.inc` and
+  none for `b.inc`. `-x none` brings back the extension rule.
+- **Given** a build that runs `cl /c /Tcgen.inc`, **when** Bear
+  finishes, **then** the database holds one entry, with `file` set to
+  `gen.inc`, and its arguments hold `/Tcgen.inc`.
+- **Given** a build that runs `cl /c /TC gen.inc`, **when** Bear
+  finishes, **then** the database holds one entry for `gen.inc`. `/TC`
+  covers every file of the call.
 - **Given** a build that runs `cc -MD -c src.c`, **when** Bear finishes,
   **then** the database holds one entry for `src.c`. `-MD`, `-MMD`, and
   `-fsyntax-only` do compile the source, so they produce an entry.
