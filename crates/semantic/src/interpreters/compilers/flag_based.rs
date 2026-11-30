@@ -168,7 +168,13 @@ impl FlagBasedInterpreter {
         items: Vec<(Provenance, Parsed)>,
     ) -> Interpretation {
         let (before, after) = if self.from_environment {
-            interpret_environment(&execution.environment, self.env_rules, self.syntax)
+            interpret_environment(
+                &execution.environment,
+                self.env_rules,
+                self.syntax,
+                &self.analyzer,
+                self.slash_prefix,
+            )
         } else {
             (Vec::new(), Vec::new())
         };
@@ -306,16 +312,16 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
     result
 }
 
-/// The words one rule makes from its environment variable.
+/// The words of one occurrence of an environment variable. They are
+/// classified together, like one stretch of argv.
 struct EnvWords {
     variable: &'static str,
     position: EnvPosition,
     words: Vec<String>,
-    effect: PassEffect,
 }
 
 /// Turn the rules' variables into words, in rule order. `Flag` rules make a
-/// `flag value` pair per element, `Expand` rules one word per shell word.
+/// `flag value` pair per element, `Expand` rules one stream of shell words.
 fn environment_words(
     environment: &std::collections::HashMap<String, String>,
     rules: &[EnvRule],
@@ -335,7 +341,6 @@ fn environment_words(
                             variable: rule.variable,
                             position: EnvPosition::Append,
                             words: vec![flag.to_string(), part],
-                            effect: rule.effect,
                         });
                     }
                 }
@@ -345,13 +350,8 @@ fn environment_words(
                     Syntax::Msvc => tokenize_msvc(value),
                     Syntax::GnuClang => shell_words::split(value).unwrap_or_else(|_| vec![value.clone()]),
                 };
-                for word in words {
-                    result.push(EnvWords {
-                        variable: rule.variable,
-                        position,
-                        words: vec![word],
-                        effect: rule.effect,
-                    });
+                if !words.is_empty() {
+                    result.push(EnvWords { variable: rule.variable, position, words });
                 }
             }
         }
@@ -360,13 +360,21 @@ fn environment_words(
     result
 }
 
-/// Environment words, each tagged with its variable, as `(before, after)`.
-/// Words that go before the command line args (e.g. MSVC `CL`) are `before`;
-/// the rest (include paths, MSVC `_CL_`) are `after`.
+/// Environment words, classified with the family's flag table and tagged
+/// with their variable, as `(before, after)`. Words that go before the
+/// command line args (e.g. MSVC `CL`) are `before`; the rest (include paths,
+/// MSVC `_CL_`) are `after`. An `@file` word stays an `ArgumentsFile` item:
+/// response files named in the environment are not read.
+///
+/// Each variable's words are classified on their own, apart from argv, so a
+/// flag at the end of `CL` does not take its value from argv and a `/link` in
+/// `CL` does not reach argv (the same rule as response files).
 fn interpret_environment(
     environment: &std::collections::HashMap<String, String>,
     rules: &[EnvRule],
     syntax: Syntax,
+    analyzer: &FlagAnalyzer,
+    slash_prefix: bool,
 ) -> (Vec<Argument>, Vec<Argument>) {
     let mut before = Vec::new();
     let mut after = Vec::new();
@@ -376,11 +384,11 @@ fn interpret_environment(
             EnvPosition::Prepend => &mut before,
             EnvPosition::Append => &mut after,
         };
-        target.push(Argument {
-            tokens: item.words,
-            role: Role::Flag(item.effect),
-            provenance: Provenance::Environment(item.variable.to_string()),
-        });
+        let executable = Path::new("");
+        for parsed in classify_tokens(analyzer, &item.words, slash_prefix) {
+            let provenance = Provenance::Environment(item.variable.to_string());
+            target.push(parsed.into_arguments(executable, provenance));
+        }
     }
 
     (before, after)
@@ -761,18 +769,14 @@ mod environment_mapping_tests {
 
     #[test]
     fn path_separator_mapping() {
-        let rules = &[EnvRule::new(
-            "CPATH",
-            EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path },
-            PassEffect::Configures(CompilerPass::Preprocessing),
-        )];
+        let rules = &[EnvRule::new("CPATH", EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path })];
         let mut env = HashMap::new();
         // std::env::split_paths uses `:` on Unix, `;` on Windows
         let (value, expected_a, expected_b) =
             if cfg!(windows) { (r"C:\a;C:\b", r"C:\a", r"C:\b") } else { ("/a:/b", "/a", "/b") };
         env.insert("CPATH".to_string(), value.to_string());
 
-        let (prepend, append) = interpret_environment(&env, rules, Syntax::GnuClang);
+        let (prepend, append) = interpret_environment(&env, rules, Syntax::GnuClang, &analyzer("gcc"), false);
         assert!(prepend.is_empty());
         let args = collect_args(&append);
         assert_eq!(args, vec!["-I", expected_a, "-I", expected_b]);
@@ -780,33 +784,27 @@ mod environment_mapping_tests {
 
     #[test]
     fn path_separator_filters_empty_elements() {
-        let rules = &[EnvRule::new(
-            "CPATH",
-            EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path },
-            PassEffect::Configures(CompilerPass::Preprocessing),
-        )];
+        let rules = &[EnvRule::new("CPATH", EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path })];
         let mut env = HashMap::new();
         // Leading/trailing/double separators produce empty elements that must be filtered
         let (value, expected_a, expected_b) =
             if cfg!(windows) { (r";C:\a;;C:\b;", r"C:\a", r"C:\b") } else { (":/a::/b:", "/a", "/b") };
         env.insert("CPATH".to_string(), value.to_string());
 
-        let (_prepend, append) = interpret_environment(&env, rules, Syntax::GnuClang);
+        let (_prepend, append) =
+            interpret_environment(&env, rules, Syntax::GnuClang, &analyzer("gcc"), false);
         let args = collect_args(&append);
         assert_eq!(args, vec!["-I", expected_a, "-I", expected_b]);
     }
 
     #[test]
     fn fixed_separator_mapping() {
-        let rules = &[EnvRule::new(
-            "INCLUDE",
-            EnvMapping::Flag { flag: "/I", separator: EnvSeparator::Fixed(";") },
-            PassEffect::Configures(CompilerPass::Preprocessing),
-        )];
+        let rules =
+            &[EnvRule::new("INCLUDE", EnvMapping::Flag { flag: "/I", separator: EnvSeparator::Fixed(";") })];
         let mut env = HashMap::new();
         env.insert("INCLUDE".to_string(), r"C:\a;C:\b".to_string());
 
-        let (_prepend, append) = interpret_environment(&env, rules, Syntax::Msvc);
+        let (_prepend, append) = interpret_environment(&env, rules, Syntax::Msvc, &analyzer("msvc"), true);
         let args = collect_args(&append);
         assert_eq!(args, vec!["/I", r"C:\a", "/I", r"C:\b"]);
     }
@@ -814,15 +812,11 @@ mod environment_mapping_tests {
     // Requirements: output-env-derived-flags
     #[test]
     fn expand_prepend() {
-        let rules = &[EnvRule::new(
-            "CL",
-            EnvMapping::Expand { position: EnvPosition::Prepend },
-            PassEffect::Configures(CompilerPass::Compiling),
-        )];
+        let rules = &[EnvRule::new("CL", EnvMapping::Expand { position: EnvPosition::Prepend })];
         let mut env = HashMap::new();
         env.insert("CL".to_string(), "/O2 /W4".to_string());
 
-        let (prepend, append) = interpret_environment(&env, rules, Syntax::Msvc);
+        let (prepend, append) = interpret_environment(&env, rules, Syntax::Msvc, &analyzer("msvc"), true);
         assert!(append.is_empty());
         let args = collect_args(&prepend);
         assert_eq!(args, vec!["/O2", "/W4"]);
@@ -831,15 +825,11 @@ mod environment_mapping_tests {
     // Requirements: output-env-derived-flags
     #[test]
     fn expand_append() {
-        let rules = &[EnvRule::new(
-            "_CL_",
-            EnvMapping::Expand { position: EnvPosition::Append },
-            PassEffect::Configures(CompilerPass::Compiling),
-        )];
+        let rules = &[EnvRule::new("_CL_", EnvMapping::Expand { position: EnvPosition::Append })];
         let mut env = HashMap::new();
         env.insert("_CL_".to_string(), "/link foo.lib".to_string());
 
-        let (prepend, append) = interpret_environment(&env, rules, Syntax::Msvc);
+        let (prepend, append) = interpret_environment(&env, rules, Syntax::Msvc, &analyzer("msvc"), true);
         assert!(prepend.is_empty());
         let args = collect_args(&append);
         assert_eq!(args, vec!["/link", "foo.lib"]);
@@ -847,6 +837,31 @@ mod environment_mapping_tests {
 
     fn family(id: &str) -> &'static FamilyDef {
         FAMILIES.iter().find(|def| def.id == id).unwrap()
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn every_flag_mapping_flag_is_in_its_family_table() {
+        for def in FAMILIES {
+            let analyzer = FlagAnalyzer::new(def.flags);
+            for rule in def.env_rules {
+                let EnvMapping::Flag { flag, .. } = rule.mapping else { continue };
+                let words = vec![flag.to_string(), "x".to_string()];
+
+                let sut = classify_tokens(&analyzer, &words, def.slash_prefix);
+
+                assert!(
+                    sut.len() == 1 && matches!(sut[0].class, Class::Flag(_)) && sut[0].tokens == words,
+                    "{}: flag {flag:?} of {} is not in the flag table",
+                    def.id,
+                    rule.variable
+                );
+            }
+        }
+    }
+
+    fn analyzer(id: &str) -> FlagAnalyzer {
+        FlagAnalyzer::new(family(id).flags)
     }
 
     #[test]
@@ -962,14 +977,10 @@ mod environment_mapping_tests {
 
     #[test]
     fn missing_variable_produces_no_args() {
-        let rules = &[EnvRule::new(
-            "CPATH",
-            EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path },
-            PassEffect::Configures(CompilerPass::Preprocessing),
-        )];
+        let rules = &[EnvRule::new("CPATH", EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path })];
         let env = HashMap::new();
 
-        let (prepend, append) = interpret_environment(&env, rules, Syntax::GnuClang);
+        let (prepend, append) = interpret_environment(&env, rules, Syntax::GnuClang, &analyzer("gcc"), false);
         assert!(prepend.is_empty());
         assert!(append.is_empty());
     }
@@ -1030,15 +1041,11 @@ mod environment_mapping_tests {
 
     #[test]
     fn expand_with_quoted_values() {
-        let rules = &[EnvRule::new(
-            "CL",
-            EnvMapping::Expand { position: EnvPosition::Prepend },
-            PassEffect::Configures(CompilerPass::Compiling),
-        )];
+        let rules = &[EnvRule::new("CL", EnvMapping::Expand { position: EnvPosition::Prepend })];
         let mut env = HashMap::new();
         env.insert("CL".to_string(), r#"/DPATH="C:\Program Files" /W4"#.to_string());
 
-        let (prepend, _append) = interpret_environment(&env, rules, Syntax::Msvc);
+        let (prepend, _append) = interpret_environment(&env, rules, Syntax::Msvc, &analyzer("msvc"), true);
         let args = collect_args(&prepend);
         assert_eq!(args, vec![r"/DPATH=C:\Program Files", "/W4"]);
     }

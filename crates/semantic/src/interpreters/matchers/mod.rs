@@ -274,12 +274,11 @@ pub(super) enum EnvMapping {
 pub(super) struct EnvRule {
     pub variable: &'static str,
     pub mapping: EnvMapping,
-    pub effect: PassEffect,
 }
 
 impl EnvRule {
-    pub const fn new(variable: &'static str, mapping: EnvMapping, effect: PassEffect) -> Self {
-        Self { variable, mapping, effect }
+    pub const fn new(variable: &'static str, mapping: EnvMapping) -> Self {
+        Self { variable, mapping }
     }
 }
 

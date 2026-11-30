@@ -312,6 +312,9 @@ flags:
     result: configures_linking
   - match: {pattern: "/LN"}
     result: configures_linking
+  # The LIB environment variable becomes this flag with its directory.
+  - match: {pattern: "/LIBPATH:{ }*"}
+    result: configures_linking
 
   # --- Misc compilation ---
   - match: {pattern: "/source-charset:*"}
@@ -357,22 +360,18 @@ flags:
 
 environment:
   - variable: CL
-    effect: configures_compiling
     mapping:
       expand: prepend
       separator: space
   - variable: _CL_
-    effect: configures_compiling
     mapping:
       expand: append
       separator: space
   - variable: INCLUDE
-    effect: configures_preprocessing
     mapping:
       flag: "/I"
       separator: ";"
   - variable: LIB
-    effect: configures_linking
     mapping:
       flag: "/LIBPATH:"
       separator: ";"

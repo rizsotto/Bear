@@ -284,9 +284,9 @@ impl FlagMatch {
 }
 
 #[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct EnvEntry {
     pub variable: String,
-    pub effect: String,
     pub mapping: EnvMapping,
     #[serde(default)]
     pub note: Option<String>,
@@ -308,28 +308,10 @@ impl EnvEntry {
             bail!("invalid environment variable name '{}'", self.variable);
         }
 
-        match self.effect.as_str() {
-            "configures_preprocessing"
-            | "configures_compiling"
-            | "configures_assembling"
-            | "configures_linking"
-            | "stops_at_preprocessing"
-            | "stops_at_compiling"
-            | "stops_at_assembling"
-            | "info_and_exit"
-            | "driver_option"
-            | "none" => {}
-            other => bail!("variable '{}': unknown effect '{}'", self.variable, other),
-        }
-
         let mapping = &self.mapping;
         if mapping.flag.is_some() && mapping.expand.is_some() {
             bail!("variable '{}': has both 'flag' and 'expand'", self.variable);
         }
-        if mapping.flag.is_none() && mapping.expand.is_none() && self.effect != "none" {
-            bail!("variable '{}': has neither 'flag' nor 'expand' (and effect is not 'none')", self.variable);
-        }
-
         match mapping.separator.as_str() {
             "path" | "space" | ";" => {}
             other => bail!("variable '{}': unknown separator '{}'", self.variable, other),
@@ -347,6 +329,7 @@ impl EnvEntry {
 }
 
 #[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct EnvMapping {
     #[serde(default)]
     pub flag: Option<String>,
@@ -356,6 +339,11 @@ pub struct EnvMapping {
 }
 
 impl EnvMapping {
+    /// A mapping with neither `flag` nor `expand` only documents a variable.
+    pub fn is_documentary(&self) -> bool {
+        self.flag.is_none() && self.expand.is_none()
+    }
+
     /// Convert this mapping to a Rust `EnvMapping` expression string.
     pub fn to_rust(&self) -> Result<String> {
         if let Some(ref flag) = self.flag {

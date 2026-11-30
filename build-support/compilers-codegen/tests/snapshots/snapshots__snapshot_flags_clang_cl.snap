@@ -4,7 +4,7 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/clang_cl.yaml -- DO NOT EDIT
-static CLANG_CL_FLAGS: [FlagRule; 174] = [
+static CLANG_CL_FLAGS: [FlagRule; 175] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-fms-compatibility-version"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fprofile-instr-generate", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-fprofile-instr-generate"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -45,6 +45,7 @@ static CLANG_CL_FLAGS: [FlagRule; 174] = [
     FlagRule::new(FlagPattern::Exactly("--version", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithColon("/volatile"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/Qspectre", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/LIBPATH:"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("/analyze-", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fno-lto", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--target"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -184,8 +185,8 @@ static CLANG_CL_IGNORE_EXECUTABLES: [&str; 3] = ["c1", "c1xx", "c2", ];
 static CLANG_CL_IGNORE_FLAGS: [&str; 0] = [];
 static CLANG_CL_SLASH_PREFIX: bool = true;
 static CLANG_CL_ENV_RULES: [EnvRule; 4] = [
-    EnvRule::new("CL", EnvMapping::Expand { position: EnvPosition::Prepend }, PassEffect::Configures(CompilerPass::Compiling)),
-    EnvRule::new("_CL_", EnvMapping::Expand { position: EnvPosition::Append }, PassEffect::Configures(CompilerPass::Compiling)),
-    EnvRule::new("INCLUDE", EnvMapping::Flag { flag: "/I", separator: EnvSeparator::Fixed(";") }, PassEffect::Configures(CompilerPass::Preprocessing)),
-    EnvRule::new("LIB", EnvMapping::Flag { flag: "/LIBPATH:", separator: EnvSeparator::Fixed(";") }, PassEffect::Configures(CompilerPass::Linking)),
+    EnvRule::new("CL", EnvMapping::Expand { position: EnvPosition::Prepend }),
+    EnvRule::new("_CL_", EnvMapping::Expand { position: EnvPosition::Append }),
+    EnvRule::new("INCLUDE", EnvMapping::Flag { flag: "/I", separator: EnvSeparator::Fixed(";") }),
+    EnvRule::new("LIB", EnvMapping::Flag { flag: "/LIBPATH:", separator: EnvSeparator::Fixed(";") }),
 ];

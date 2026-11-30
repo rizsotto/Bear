@@ -200,6 +200,28 @@ fn cases() -> Vec<Case> {
         ),
         with_environment(
             case(
+                "msvc environment define",
+                "cl",
+                &["cl", "/c", "a.cpp"],
+                vec![entry("a.cpp", &["cl", "/DX", "/c", "a.cpp"], None)],
+            ),
+            &[("CL", "/DX")],
+        ),
+        with_environment(
+            case(
+                "msvc environment output",
+                "cl",
+                &["cl", "/c", "a.cpp"],
+                vec![entry("a.cpp", &["cl", "/Fofoo.obj", "/c", "a.cpp"], Some("foo.obj"))],
+            ),
+            &[("CL", "/Fofoo.obj")],
+        ),
+        with_environment(
+            case("msvc environment preprocess only", "cl", &["cl", "/c", "a.cpp"], vec![]),
+            &[("CL", "/E")],
+        ),
+        with_environment(
+            case(
                 "gcc include path variable",
                 gcc,
                 &["gcc", "-c", "a.c"],

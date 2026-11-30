@@ -271,9 +271,9 @@ static INTEL_CC_IGNORE_EXECUTABLES: [&str; 7] = ["cc1", "cc1plus", "cc1obj", "cc
 static INTEL_CC_IGNORE_FLAGS: [&str; 1] = ["-cc1", ];
 static INTEL_CC_SLASH_PREFIX: bool = false;
 static INTEL_CC_ENV_RULES: [EnvRule; 5] = [
-    EnvRule::new("CPATH", EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path }, PassEffect::Configures(CompilerPass::Preprocessing)),
-    EnvRule::new("C_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }, PassEffect::Configures(CompilerPass::Preprocessing)),
-    EnvRule::new("CPLUS_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }, PassEffect::Configures(CompilerPass::Preprocessing)),
-    EnvRule::new("OBJC_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }, PassEffect::Configures(CompilerPass::Preprocessing)),
-    EnvRule::new("LIBRARY_PATH", EnvMapping::Flag { flag: "-L", separator: EnvSeparator::Path }, PassEffect::Configures(CompilerPass::Linking)),
+    EnvRule::new("CPATH", EnvMapping::Flag { flag: "-I", separator: EnvSeparator::Path }),
+    EnvRule::new("C_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }),
+    EnvRule::new("CPLUS_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }),
+    EnvRule::new("OBJC_INCLUDE_PATH", EnvMapping::Flag { flag: "-isystem", separator: EnvSeparator::Path }),
+    EnvRule::new("LIBRARY_PATH", EnvMapping::Flag { flag: "-L", separator: EnvSeparator::Path }),
 ];

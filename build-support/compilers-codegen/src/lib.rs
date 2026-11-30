@@ -14,7 +14,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use codegen::{effect_to_rust, pattern_to_rust, result_to_rust};
+use codegen::{pattern_to_rust, result_to_rust};
 use env_keys::generate_env_keys;
 use families::generate_families;
 use recognition::{generate_compiler_ids, generate_recognition_patterns};
@@ -114,7 +114,8 @@ impl ResolvedTable {
     }
 
     fn generate_env_array(&self) -> Result<String> {
-        let active: Vec<&EnvEntry> = self.env_entries.iter().filter(|e| e.effect != "none").collect();
+        let active: Vec<&EnvEntry> =
+            self.env_entries.iter().filter(|e| !e.mapping.is_documentary()).collect();
 
         for entry in &active {
             entry.validate().with_context(|| format!("environment entry in {}", self.names.yaml_file))?;
@@ -127,12 +128,7 @@ impl ResolvedTable {
                 .mapping
                 .to_rust()
                 .with_context(|| format!("variable '{}' in {}", entry.variable, self.names.yaml_file))?;
-            let effect_rust = effect_to_rust(&entry.effect)
-                .with_context(|| format!("variable '{}' in {}", entry.variable, self.names.yaml_file))?;
-            out.push_str(&format!(
-                "    EnvRule::new(\"{}\", {}, {}),\n",
-                entry.variable, mapping_rust, effect_rust
-            ));
+            out.push_str(&format!("    EnvRule::new(\"{}\", {}),\n", entry.variable, mapping_rust));
         }
         out.push_str("];\n");
         Ok(out)
@@ -890,6 +886,15 @@ mod tests {
     }
 
     #[test]
+    fn env_entry_with_an_effect_key_is_rejected() {
+        let yaml = "variable: CPATH\neffect: configures_preprocessing\nmapping:\n  flag: \"-I\"\n  separator: path\n";
+
+        let sut = serde_saphyr::from_str::<EnvEntry>(yaml);
+
+        assert!(sut.is_err());
+    }
+
+    #[test]
     fn validate_env_entry_invalid_name() {
         let mut entry = make_test_env_entry("CPATH");
         entry.variable = "123BAD".to_string();
@@ -898,27 +903,11 @@ mod tests {
     }
 
     #[test]
-    fn validate_env_entry_unknown_effect() {
-        let mut entry = make_test_env_entry("CPATH");
-        entry.effect = "bogus_effect".to_string();
-        let err = entry.validate().unwrap_err();
-        assert!(err.to_string().contains("unknown effect"), "{}", err);
-    }
-
-    #[test]
     fn validate_env_entry_both_flag_and_expand() {
         let mut entry = make_test_env_entry("CPATH");
         entry.mapping.expand = Some("prepend".to_string());
         let err = entry.validate().unwrap_err();
         assert!(err.to_string().contains("both 'flag' and 'expand'"), "{}", err);
-    }
-
-    #[test]
-    fn validate_env_entry_neither_flag_nor_expand() {
-        let mut entry = make_test_env_entry("CPATH");
-        entry.mapping.flag = None;
-        let err = entry.validate().unwrap_err();
-        assert!(err.to_string().contains("neither 'flag' nor 'expand'"), "{}", err);
     }
 
     #[test]
@@ -1156,7 +1145,6 @@ mod tests {
     fn make_test_env_entry(var: &str) -> EnvEntry {
         EnvEntry {
             variable: var.to_string(),
-            effect: "configures_compiling".to_string(),
             mapping: EnvMapping { flag: Some("-I".to_string()), expand: None, separator: "path".to_string() },
             note: None,
         }

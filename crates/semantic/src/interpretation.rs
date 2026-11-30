@@ -865,6 +865,88 @@ mod tests {
         assert_eq!(item.role, Role::Flag(PassEffect::Configures(Preprocessing)));
     }
 
+    fn cl_items(variable: &str, value: &str) -> Vec<Argument> {
+        let env = HashMap::from([(variable, value)]);
+        let execution = Execution::from_strings("cl", vec!["cl", "a.cpp"], "/work", env);
+
+        let sut = recognize(&CompilerInterpreter::default(), execution);
+
+        sut.arguments().cloned().collect()
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn environment_words_are_classified_like_argv() {
+        let env_cl = || Provenance::Environment("CL".to_string());
+
+        let sut = cl_items("CL", "/c /Fofoo.obj");
+
+        assert_eq!(sut[0].tokens, ["cl"]);
+        assert_eq!(sut[1].tokens, ["/c"]);
+        assert_eq!(sut[1].role, Role::Flag(PassEffect::StopsAt(Assembling)));
+        assert_eq!(sut[1].provenance, env_cl());
+        assert_eq!(sut[2].tokens, ["/Fofoo.obj"]);
+        assert_eq!(sut[2].role, Role::Output { path: PathBuf::from("foo.obj"), pass: Some(Compiling) });
+        assert_eq!(sut[2].provenance, env_cl());
+        assert_eq!(sut[3].tokens, ["a.cpp"]);
+        assert_eq!(sut[3].provenance, Provenance::CommandLine);
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn an_unknown_environment_word_is_unknown() {
+        let sut = cl_items("CL", "/nosuchflag");
+
+        assert_eq!(sut[1].tokens, ["/nosuchflag"]);
+        assert_eq!(sut[1].role, Role::Flag(PassEffect::Unknown));
+        assert_eq!(sut[1].provenance, Provenance::Environment("CL".to_string()));
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn a_file_in_an_environment_variable_is_an_input() {
+        let sut = cl_items("CL", "foo.cpp");
+
+        assert_eq!(sut[1].tokens, ["foo.cpp"]);
+        assert!(
+            matches!(&sut[1].role, Role::Input(FileRef::Resolved { path, .. }) if path == Path::new("foo.cpp"))
+        );
+        assert_eq!(sut[1].provenance, Provenance::Environment("CL".to_string()));
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn an_environment_response_file_stays_an_item_and_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("f.rsp"), "/c").unwrap();
+        let env = HashMap::from([("CL", "@f.rsp")]);
+        let execution = Execution::from_strings("cl", vec!["cl", "a.cpp"], dir.path().to_str().unwrap(), env);
+
+        let sut = recognize(&CompilerInterpreter::new_with_format(Default::default(), true, true), execution);
+
+        let item = sut.arguments().nth(1).expect("an item");
+        assert_eq!(item.tokens, ["@f.rsp"]);
+        assert_eq!(item.role, Role::ArgumentsFile { path: PathBuf::from("f.rsp") });
+        assert_eq!(item.provenance, Provenance::Environment("CL".to_string()));
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn a_path_variable_makes_one_include_flag_per_directory() {
+        let env = HashMap::from([("CPATH", "/a:/b")]);
+        let execution = Execution::from_strings("/usr/bin/gcc", vec!["gcc", "-c", "a.c"], "/work", env);
+
+        let sut = recognize(&CompilerInterpreter::default(), execution);
+
+        let items: Vec<&Argument> = sut.arguments().skip(3).collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].tokens, ["-I", "/a"]);
+        assert_eq!(items[1].tokens, ["-I", "/b"]);
+        for item in items {
+            assert_eq!(item.role, Role::Flag(PassEffect::Configures(Preprocessing)));
+        }
+    }
+
     // Requirements: output-response-file-inlining
     #[test]
     fn a_read_response_file_is_spliced_in_with_its_provenance() {

@@ -222,13 +222,11 @@ compiler binary reads and how their values map to command-line arguments.
 ```yaml
 environment:
   - variable: CPATH
-    effect: configures_preprocessing
     mapping:
       flag: "-I"
       separator: path
 
   - variable: CL
-    effect: configures_compiling
     mapping:
       expand: prepend
       separator: space
@@ -237,8 +235,12 @@ environment:
 Each entry has:
 
 - `variable` -- the environment variable name (must match `[A-Za-z_][A-Za-z0-9_]*`)
-- `effect` -- semantic effect (same vocabulary as `result` in flags)
 - `mapping` -- how the value translates to arguments
+
+The words a variable makes are classified with the family's flag table, like
+argv, and tagged as coming from that variable. A word that is a file becomes
+an input, an `@file` word stays an arguments-file item and is not read. The
+flag a `flag:` mapping emits must be in the family's table.
 
 ### Mapping types
 
@@ -265,11 +267,10 @@ Each entry has:
 ### Documentary entries
 
 Variables the compiler reads but Bear cannot parse (e.g., config file paths)
-can be listed with `effect: none`:
+can be listed with a `mapping` that has only a `separator`:
 
 ```yaml
   - variable: ICXCFG
-    effect: none
     note: "Config file - not parsed"
     mapping:
       separator: space

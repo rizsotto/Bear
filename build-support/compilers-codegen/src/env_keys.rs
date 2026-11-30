@@ -15,7 +15,7 @@ pub fn generate_env_keys(raw_tables: &HashMap<String, FlagTable>) -> String {
     for id in raw_tables.keys() {
         let entries = resolve_environment(id, raw_tables);
         for entry in &entries {
-            if entry.effect != "none" {
+            if !entry.mapping.is_documentary() {
                 all_vars.insert(entry.variable.clone());
             }
         }

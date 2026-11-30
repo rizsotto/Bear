@@ -79,7 +79,7 @@ fn all_env_entries_are_valid() {
     for id in tables.keys() {
         let entries = resolve_environment(id, &tables);
         for entry in &entries {
-            if entry.effect == "none" {
+            if entry.mapping.is_documentary() {
                 continue;
             }
             if let Err(e) = entry.validate() {
