@@ -73,12 +73,19 @@ flags:
     result: configures_compiling
   - match: {pattern: "--fmad", count: 1}
     result: configures_compiling
+  # Device code only: nvcc stops after compiling and links nothing.
   - match: {pattern: "--ptx"}
-    result: configures_compiling
+    result: stops_at_compiling
+  - match: {pattern: "-ptx"}
+    result: stops_at_compiling
   - match: {pattern: "--cubin"}
-    result: configures_compiling
+    result: stops_at_compiling
+  - match: {pattern: "-cubin"}
+    result: stops_at_compiling
   - match: {pattern: "--fatbin"}
-    result: configures_compiling
+    result: stops_at_compiling
+  - match: {pattern: "-fatbin"}
+    result: stops_at_compiling
   - match: {pattern: "--device-debug"}
     result: configures_compiling
   - match: {pattern: "-G"}

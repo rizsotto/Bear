@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"cuda\")"
 ---
 // Generated from compilers/cuda.yaml -- DO NOT EDIT
-static CUDA_FLAGS: [FlagRule; 160] = [
+static CUDA_FLAGS: [FlagRule; 163] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--relocatable-device-code"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--expt-relaxed-constexpr", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--expt-extended-lambda", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -67,7 +67,7 @@ static CUDA_FLAGS: [FlagRule; 160] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-gencode"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--cudart"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("-Xlinker", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
-    FlagRule::new(FlagPattern::Exactly("--fatbin", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("--fatbin", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-dumpdir", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-wrapper", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::ExactlyWithEq("-fplugin"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -79,7 +79,8 @@ static CUDA_FLAGS: [FlagRule; 160] = [
     FlagRule::new(FlagPattern::ExactlyWithEq("-fuse-ld"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-Xlinker", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("-fmodule", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Exactly("--cubin", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("--cubin", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-fatbin", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-iquote", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-nolibc", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-no-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
@@ -89,6 +90,7 @@ static CUDA_FLAGS: [FlagRule; 160] = [
     FlagRule::new(FlagPattern::Exactly("--link", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-ccbin"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--fmad", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-cubin", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("--keep", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Prefix("--help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
@@ -101,12 +103,13 @@ static CUDA_FLAGS: [FlagRule; 160] = [
     FlagRule::new(FlagPattern::Exactly("--lib", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("--run", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("--ftz", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Exactly("--ptx", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("--ptx", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--std"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-pipe", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-arch", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-ansi", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Prefix("-save", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("-ptx", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-rdc", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-MMD", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

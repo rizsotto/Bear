@@ -452,6 +452,16 @@ mod tests {
         }
     }
 
+    // Requirements: output-compilation-entries
+    #[test]
+    fn nvcc_device_code_output_compiles_and_links_nothing() {
+        for flag in ["--ptx", "-ptx", "--cubin", "-cubin", "--fatbin", "-fatbin"] {
+            let sut = interpret("/usr/local/cuda/bin/nvcc", &["nvcc", flag, "a.cu"]);
+
+            assert_eq!(kinds(&sut), ["compile"], "case {flag}");
+        }
+    }
+
     #[test]
     fn link_step_names_inputs_and_first_output() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-o", "app", "a.o", "b.o"]);
