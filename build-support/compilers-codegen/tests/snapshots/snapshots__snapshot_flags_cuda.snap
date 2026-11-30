@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"cuda\")"
 ---
 // Generated from compilers/cuda.yaml -- DO NOT EDIT
-static CUDA_FLAGS: [FlagRule; 163] = [
+static CUDA_FLAGS: [FlagRule; 164] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--relocatable-device-code"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--expt-relaxed-constexpr", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--expt-extended-lambda", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -28,6 +28,7 @@ static CUDA_FLAGS: [FlagRule; 163] = [
     FlagRule::new(FlagPattern::Exactly("--device-link", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-maxrregcount"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("--output-file"), RuleKind::Output(None)),
+    FlagRule::new(FlagPattern::Exactly("-fsyntax-only", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-dumpbase-ext", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("--target-help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Prefix("-fplugin-arg-", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

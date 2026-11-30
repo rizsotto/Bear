@@ -1251,4 +1251,79 @@ mod tests {
         assert_eq!(items[0].tokens, ["/link", "@x.rsp", "foo.lib"]);
         assert_eq!(items[0].role, Role::Flag(PassEffect::Configures(Linking)));
     }
+
+    fn link_view(executable: &str, argv: &[&str]) -> (Vec<String>, Vec<String>, Option<String>) {
+        let sut = interpret(executable, argv);
+        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+        let mut links = steps.iter().filter_map(|step| match step {
+            Step::Link { inputs, arguments, output } => Some((inputs, arguments, output)),
+            _ => None,
+        });
+        let (inputs, arguments, output) = links.next().expect("a link step");
+        assert!(links.next().is_none(), "case {argv:?}");
+        (
+            inputs.iter().map(|path| path.display().to_string()).collect(),
+            arguments.iter().flat_map(|item| item.tokens.iter().cloned()).collect(),
+            output.map(|path| path.display().to_string()),
+        )
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_plain_link_call_is_one_link_step_with_libraries_as_written() {
+        let argv = ["gcc", "-o", "app", "a.o", "b.o", "-lfoo", "-L/opt/lib"];
+        let sut = interpret("/usr/bin/gcc", &argv);
+        assert_eq!(kinds(&sut), ["link"]);
+
+        let (inputs, arguments, output) = link_view("/usr/bin/gcc", &argv);
+
+        assert_eq!(inputs, ["a.o", "b.o"]);
+        assert_eq!(output.as_deref(), Some("app"));
+        for token in ["-lfoo", "-L/opt/lib", "-o", "app", "a.o", "b.o"] {
+            assert!(arguments.iter().any(|item| item == token), "missing {token} in {arguments:?}");
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn compile_and_link_keeps_libraries_out_of_the_compile_step() {
+        let sut = interpret("/usr/bin/gcc", &["gcc", "a.c", "-o", "app", "-lm"]);
+
+        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+
+        let [Step::Compile { source, arguments: compile, .. }, Step::Link { inputs, arguments: link, .. }] =
+            steps.as_slice()
+        else {
+            panic!("expected a compile and a link step")
+        };
+        assert_eq!(*source, Path::new("a.c"));
+        assert!(compile.iter().all(|item| !item.tokens.iter().any(|token| token == "-lm")));
+        assert_eq!(inputs, &[Path::new("a.c")]);
+        assert!(link.iter().any(|item| item.tokens.iter().any(|token| token == "-lm")));
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn msvc_link_call_has_object_and_library_inputs() {
+        let (inputs, _, output) = link_view("cl", &["cl", "a.obj", "b.obj", "/Fe:app.exe", "user32.lib"]);
+
+        assert_eq!(inputs, ["a.obj", "b.obj", "user32.lib"]);
+        assert_eq!(output.as_deref(), Some("app.exe"));
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn syntax_only_checks_compile_and_never_link() {
+        let cases: &[(&str, &[&str])] = &[
+            ("/usr/bin/gcc", &["gcc", "-fsyntax-only", "a.c"]),
+            ("/usr/bin/clang", &["clang", "-fsyntax-only", "a.c"]),
+            ("cl", &["cl", "/Zs", "a.cpp"]),
+        ];
+
+        for (executable, argv) in cases {
+            let sut = interpret(executable, argv);
+
+            assert_eq!(kinds(&sut), ["compile"], "case {argv:?}");
+        }
+    }
 }

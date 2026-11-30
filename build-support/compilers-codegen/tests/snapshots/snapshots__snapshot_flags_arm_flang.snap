@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: generated
 ---
 // Generated from compilers/arm_flang.yaml -- DO NOT EDIT
-static ARM_FLANG_FLAGS: [FlagRule; 128] = [
+static ARM_FLANG_FLAGS: [FlagRule; 129] = [
     FlagRule::new(FlagPattern::Exactly("-iwithprefixbefore", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-fdisable-real-10", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fno-underscoring", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -24,6 +24,7 @@ static ARM_FLANG_FLAGS: [FlagRule; 128] = [
     FlagRule::new(FlagPattern::Exactly("-flarge-sizes", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-frealloc-lhs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fno-unsigned", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-fsyntax-only", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-dumpbase-ext", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("--target-help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Prefix("-fplugin-arg-", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: generated
 ---
 // Generated from compilers/intel_cc.yaml -- DO NOT EDIT
-static INTEL_CC_FLAGS: [FlagRule; 263] = [
+static INTEL_CC_FLAGS: [FlagRule; 264] = [
     FlagRule::new(FlagPattern::Exactly("-qopt-multiple-gather-scatter-by-shuffles", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-qopt-assume-safe-padding", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-qopt-streaming-stores"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -61,6 +61,7 @@ static INTEL_CC_FLAGS: [FlagRule; 263] = [
     FlagRule::new(FlagPattern::Exactly("-install_name", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("--traditional", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-resource-dir", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-fsyntax-only", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-dumpbase-ext", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("--target-help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Prefix("-fplugin-arg-", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

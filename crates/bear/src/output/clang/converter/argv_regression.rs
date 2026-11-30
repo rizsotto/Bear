@@ -190,6 +190,12 @@ fn cases() -> Vec<Case> {
             vec![entry("a.c", &[gcc, "-fsyntax-only", "a.c"], None)],
         ),
         case(
+            "swift link library stays out of the compile entry",
+            "/usr/bin/swiftc",
+            &["swiftc", "a.swift", "-lfoo", "-o", "app"],
+            vec![entry("a.swift", &["/usr/bin/swiftc", "a.swift", "-o", "app"], Some("app"))],
+        ),
+        case(
             "msvc compile and link flags",
             "cl",
             &["cl", "/c", "/Fo:x.obj", "a.cpp", "/link", "foo.lib"],

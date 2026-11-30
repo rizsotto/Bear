@@ -4,7 +4,7 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/msvc.yaml -- DO NOT EDIT
-static MSVC_FLAGS: [FlagRule; 139] = [
+static MSVC_FLAGS: [FlagRule; 140] = [
     FlagRule::new(FlagPattern::Exactly("/external:anglebrackets", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("/Qfast_transcendentals", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithColon("/execution-charset"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -52,6 +52,7 @@ static MSVC_FLAGS: [FlagRule; 139] = [
     FlagRule::new(FlagPattern::Exactly("/Zo-", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/WX-", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("/LDd", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
+    FlagRule::new(FlagPattern::Exactly("/Zs", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/EP", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("/Fo", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("/Fe", 0), RuleKind::Effect(PassEffect::None)),
