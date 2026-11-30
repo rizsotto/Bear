@@ -3,7 +3,7 @@ source: build-support/compilers-codegen/tests/snapshots.rs
 expression: generated
 ---
 // Generated from compilers/intel_cc.yaml -- DO NOT EDIT
-static INTEL_CC_FLAGS: [FlagRule; 262] = [
+static INTEL_CC_FLAGS: [FlagRule; 263] = [
     FlagRule::new(FlagPattern::Exactly("-qopt-multiple-gather-scatter-by-shuffles", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-qopt-assume-safe-padding", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-qopt-streaming-stores"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -226,13 +226,14 @@ static INTEL_CC_FLAGS: [FlagRule; 262] = [
     FlagRule::new(FlagPattern::Exactly("-MQ", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-CC", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-no", 0), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Exactly("-x", 1), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Prefix("-x", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-V", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-F"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Z", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("-a", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("-r", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
-    FlagRule::new(FlagPattern::Exactly("-x", 1), RuleKind::SetsLanguage),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-x"), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),

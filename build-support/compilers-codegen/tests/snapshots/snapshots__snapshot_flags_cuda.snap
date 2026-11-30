@@ -138,7 +138,7 @@ static CUDA_FLAGS: [FlagRule; 163] = [
     FlagRule::new(FlagPattern::Exactly("-v", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Prefix("-W", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-m"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Exactly("-x", 1), RuleKind::SetsLanguage),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-x"), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-A"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-D"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

@@ -256,11 +256,16 @@ impl FlagEntry {
                 self.result
             );
         }
-        if self.result == "sets_language" && self.match_.count != Some(Count::Fixed(1)) {
-            bail!(
-                "pattern '{}': 'sets_language' needs 'count: 1', the language is the next token",
-                self.match_.pattern
-            );
+        if self.result == "sets_language" {
+            let pattern = &self.match_.pattern;
+            let glued_or_separate = pattern.ends_with("{ }*") && self.match_.count.is_none();
+            let separate = self.match_.count == Some(Count::Fixed(1)) && !pattern.contains(['*', '{']);
+            if !glued_or_separate && !separate {
+                bail!(
+                    "pattern '{}': 'sets_language' needs 'count: 1' on an exact flag, or a '{{ }}*' pattern without count",
+                    pattern
+                );
+            }
         }
         Ok(())
     }

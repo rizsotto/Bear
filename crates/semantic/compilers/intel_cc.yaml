@@ -31,6 +31,11 @@ flags:
   # Microarchitecture targeting
   - match: {pattern: "-ax*"}
     result: configures_compiling
+  # icc and icx take `-x <language>` as a separate token. The bare rule must
+  # stay above the prefix rule: both are the same length, so the generated
+  # table keeps the order written here. A glued `-xHost` is code generation.
+  - match: {pattern: "-x", count: 1}
+    result: sets_language
   - match: {pattern: "-x*"}
     result: configures_compiling
   # OpenMP (Intel -q prefix)

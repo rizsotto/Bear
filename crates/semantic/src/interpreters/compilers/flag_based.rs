@@ -351,8 +351,16 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
                 RuleKind::SetsLanguage => {
-                    // The flag's rule has `count: 1`, so the language is the next token.
-                    Class::SetsLanguage(args.get(i + 1).and_then(|language| file_type_of_language(language)))
+                    // The language is glued to the flag (`-xc`) or the next token.
+                    let language = if consumed_count == 1 {
+                        token.get(match_result.rule.pattern.flag().len()..)
+                    } else {
+                        args.get(i + 1).map(String::as_str)
+                    };
+                    match language.and_then(file_type_of_language) {
+                        Some(file_type) => Class::SetsLanguage(file_type),
+                        None => Class::Flag(PassEffect::Configures(CompilerPass::Compiling)),
+                    }
                 }
                 RuleKind::SetsCallLanguage(language) => Class::SetsCallLanguage(forced_type(language)),
                 RuleKind::Output(_) | RuleKind::Input(_) => {
@@ -400,7 +408,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
 
 /// The type a rule's `language` gives. Codegen rejects `none` there.
 fn forced_type(language: &str) -> FileType {
-    file_type_of_language(language).expect("codegen rejects 'none' as the language of a rule")
+    file_type_of_language(language).flatten().expect("a rule names a known language")
 }
 
 /// The words of one occurrence of an environment variable. They are
@@ -1238,6 +1246,14 @@ mod language_flag_tests {
             (&["gcc", "-x", "none", "a.c"], vec![input("a.c", FileType::Source)]),
             (&["gcc", "-x", "c++", "a.c"], vec![input("a.c", FileType::Source)]),
             (&["gcc", "-x", "assembler", "a.c"], vec![input("a.c", FileType::Assembly)]),
+            (&["gcc", "-xc", "a.inc"], vec![input("a.inc", FileType::Source)]),
+            (
+                &["gcc", "-xc", "a.inc", "-xnone", "b.inc"],
+                vec![input("a.inc", FileType::Source), input("b.inc", FileType::Object)],
+            ),
+            (&["gcc", "-xc++-header", "a.inc"], vec![input("a.inc", FileType::SourceHeader)]),
+            (&["gcc", "-xHost", "a.inc"], vec![input("a.inc", FileType::Object)]),
+            (&["gcc", "-x", "c", "-xHost", "b.inc"], vec![input("b.inc", FileType::Source)]),
         ];
 
         for (argv, expected) in cases {
@@ -1264,6 +1280,10 @@ mod language_flag_tests {
             let sut = inputs(id, &[executable, "-x", "c", "a.inc"], &[], "/w", false);
 
             assert_eq!(sut, vec![input("a.inc", FileType::Source)], "family {id}");
+
+            let glued = inputs(id, &[executable, "-xc", "a.inc"], &[], "/w", false);
+
+            assert_eq!(glued, vec![input("a.inc", FileType::Source)], "family {id}, glued");
         }
     }
 

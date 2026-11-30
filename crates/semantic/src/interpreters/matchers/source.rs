@@ -78,16 +78,31 @@ pub(crate) fn file_type_of(argument: &str) -> FileType {
     }
 }
 
-/// The type of an input in the language a flag names. The names follow gcc's
-/// `-x` languages. `None` is `none`: the extension rule applies again.
-pub(crate) fn file_type_of_language(language: &str) -> Option<FileType> {
+/// The type of an input in the language a flag names. The names are gcc's
+/// `-x` languages, clang's additions and nvcc's `cu`. `Some(None)` is `none`:
+/// the extension rule applies again. `None` is a name not listed here (a
+/// glued `-xHost` is not a language): the flag changes nothing.
+pub(crate) fn file_type_of_language(language: &str) -> Option<Option<FileType>> {
+    let known = |file_type| Some(Some(file_type));
     match language {
-        "none" => None,
-        "assembler" => Some(FileType::Assembly),
-        "assembler-with-cpp" => Some(FileType::AssemblyWithCpp),
-        _ if language.ends_with("-header") => Some(FileType::SourceHeader),
-        _ if language.ends_with("cpp-output") => Some(FileType::PreprocessedSource),
-        _ => Some(FileType::Source),
+        "none" => Some(None),
+        "assembler" => known(FileType::Assembly),
+        "assembler-with-cpp" => known(FileType::AssemblyWithCpp),
+        "c" | "c++" | "objective-c" | "objective-c++" | "ada" | "d" | "f77" | "f77-cpp-input" | "f95"
+        | "f95-cpp-input" | "go" | "brig" | "modula-2" | "cobol" | "rust" | "lto" | "cuda" | "hip" | "cl"
+        | "clcpp" | "cu" | "c++-module" => known(FileType::Source),
+        _ => match language.strip_suffix("-header") {
+            Some("c" | "c++" | "objective-c" | "objective-c++" | "cuda" | "hip") => {
+                known(FileType::SourceHeader)
+            }
+            Some(_) => None,
+            None => match language.strip_suffix("cpp-output") {
+                Some("" | "c-" | "c++-" | "objective-c-" | "objective-c++-") => {
+                    known(FileType::PreprocessedSource)
+                }
+                _ => None,
+            },
+        },
     }
 }
 
@@ -119,18 +134,27 @@ mod test {
     #[test]
     fn language_values_map_to_file_types() {
         let cases = [
-            ("none", None),
-            ("c", Some(FileType::Source)),
-            ("c++", Some(FileType::Source)),
-            ("objective-c", Some(FileType::Source)),
-            ("f95", Some(FileType::Source)),
-            ("cuda", Some(FileType::Source)),
-            ("c-header", Some(FileType::SourceHeader)),
-            ("c++-header", Some(FileType::SourceHeader)),
-            ("cpp-output", Some(FileType::PreprocessedSource)),
-            ("c++-cpp-output", Some(FileType::PreprocessedSource)),
-            ("assembler", Some(FileType::Assembly)),
-            ("assembler-with-cpp", Some(FileType::AssemblyWithCpp)),
+            ("none", Some(None)),
+            ("c", Some(Some(FileType::Source))),
+            ("c++", Some(Some(FileType::Source))),
+            ("objective-c", Some(Some(FileType::Source))),
+            ("f95", Some(Some(FileType::Source))),
+            ("cuda", Some(Some(FileType::Source))),
+            ("c-header", Some(Some(FileType::SourceHeader))),
+            ("c++-header", Some(Some(FileType::SourceHeader))),
+            ("cpp-output", Some(Some(FileType::PreprocessedSource))),
+            ("c++-cpp-output", Some(Some(FileType::PreprocessedSource))),
+            ("assembler", Some(Some(FileType::Assembly))),
+            ("assembler-with-cpp", Some(Some(FileType::AssemblyWithCpp))),
+            ("objective-c-header", Some(Some(FileType::SourceHeader))),
+            ("objective-c++-cpp-output", Some(Some(FileType::PreprocessedSource))),
+            ("cu", Some(Some(FileType::Source))),
+            ("Host", None),
+            ("CORE-AVX2", None),
+            ("foo", None),
+            ("foo-header", None),
+            ("foo-cpp-output", None),
+            ("", None),
         ];
 
         for (language, expected) in cases {

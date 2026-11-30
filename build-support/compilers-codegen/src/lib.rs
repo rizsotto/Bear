@@ -635,6 +635,20 @@ mod tests {
     }
 
     #[test]
+    fn sets_language_takes_a_glued_or_separate_pattern_without_count() {
+        let entry = |pattern: &str, count| FlagEntry {
+            match_: FlagMatch { pattern: pattern.to_string(), count },
+            result: "sets_language".to_string(),
+            pass: None,
+            language: None,
+        };
+
+        assert!(entry("-x{ }*", None).validate().is_ok());
+        assert!(entry("-x{ }*", Some(Count::Fixed(1))).validate().is_err());
+        assert!(entry("-x*", None).validate().is_err());
+    }
+
+    #[test]
     fn a_pass_is_rejected_unless_it_is_compiling_or_linking_on_an_output() {
         let cases = [
             ("none", "compiling"),

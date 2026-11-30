@@ -129,13 +129,17 @@ that pass, an object or a program. Without it the file belongs to the pass the c
 An `input` rule can add `language:` (for example `c` or `c++`): its file is a
 source of that language whatever its extension (`/Tc{ }*` with `language: c`).
 
-`sets_language` goes with `count: 1`. The value is a language name as gcc's `-x`
-takes it. `none` brings back the extension rule, a name ending in `-header` gives
-a header, one ending in `cpp-output` a preprocessed source, `assembler` and
-`assembler-with-cpp` an assembly file, and any other name a source. The language
-covers the inputs after the flag, until the next `sets_language`. A value read in
-a response file or an environment word covers only the later items of that file
-or variable. The glued form (`-xc`) is not read.
+`sets_language` goes with `count: 1` on an exact flag (the value is the next
+token), or with a `{ }*` pattern and no count (glued `-xc` or separate `-x c`).
+The value is a language name as gcc's `-x` takes it, plus clang's and nvcc's
+(`cuda`, `hip`, `cl`, `cu`). `none` brings back the extension rule, `c-header`,
+`c++-header` and the like give a header, `cpp-output` and `c++-cpp-output` a
+preprocessed source, `assembler` and `assembler-with-cpp` an assembly file, and
+any other known name a source. A value that is not a known language name (a
+glued `-xHost` from an MPI wrapper over icc) is not a language: it changes
+nothing, and the language set before it stays. The language covers the inputs
+after the flag, until the next `sets_language`. A value read in a response file
+or an environment word covers only the later items of that file or variable.
 
 `sets_language_of_call` needs `language:` (not `none`, same names as above). It
 sets the language of every input of the call, before or after the flag, whether
