@@ -15,7 +15,8 @@
 //!    [`interpreters::create`].
 //!
 //! 2. **Parsing** - a recognized call is a [`Recognized`]: the observed
-//!    [`Execution`] plus the call read as an [`Interpretation`].
+//!    [`Execution`], the call read as an [`Interpretation`], and the
+//!    [`Tool`] that read it.
 //!
 //! # Interpretation
 //!
@@ -30,12 +31,16 @@
 //!   from ([`Provenance`])
 //! - `inputs()` and `outputs()` - the files the call reads and writes
 //! - `passes()` and `runs()` - the [`CompilerPass`]es each input goes through
-//! - `steps()` - the [`Step`]s: one compile step per translation unit, and a
-//!   link step when an input reaches linking
+//!
+//! [`Recognized::steps`] gives the [`Step`]s: one compile step per
+//! translation unit, and a link step when an input reaches linking. It
+//! needs the [`Tool`]'s source mode, so it lives on [`Recognized`].
 //!
 //! # Core types
 //!
-//! - [`Recognized`] - an observed execution and its [`Interpretation`]
+//! - [`Recognized`] - an observed execution, its [`Interpretation`], and
+//!   the [`Tool`]
+//! - [`Tool`] - the call-level facts: the family id and its [`SourceMode`]
 //! - [`Interpretation`] - a recognized call as classified [`Argument`]
 //! - [`Argument`], [`Role`], [`FileRef`], [`FileType`] - one item and what
 //!   it means
@@ -89,10 +94,28 @@ pub enum RecognizeResult {
     NotRecognized(Execution),
 }
 
-/// A recognized call: the observed execution and the call read as an
-/// interpretation. This is what the output writer streams.
+/// A recognized call: the observed execution, the call read as an
+/// interpretation, and the tool that read it. This is what the output
+/// writer streams.
 #[derive(Debug)]
 pub struct Recognized {
     pub execution: Execution,
     pub interpretation: Interpretation,
+    pub tool: Tool,
+}
+
+/// What is known about a call as a whole, as opposed to its arguments.
+#[derive(Debug)]
+pub struct Tool {
+    /// The id of the compiler family that read the flags.
+    pub id: &'static str,
+    pub source_mode: SourceMode,
+}
+
+impl Recognized {
+    /// The steps the call performs, per the tool's source mode. See
+    /// [`Step`].
+    pub fn steps(&self) -> Vec<Step<'_>> {
+        self.interpretation.steps(self.tool.source_mode)
+    }
 }

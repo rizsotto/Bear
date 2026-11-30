@@ -71,7 +71,7 @@ impl CommandConverter {
     /// the source files whose entries are dropped because of it.
     pub fn try_convert(&self, recognized: &Recognized) -> Result<Vec<Entry>, UnresolvedDirectory> {
         let working_dir = &recognized.execution.working_dir;
-        let steps = recognized.interpretation.steps();
+        let steps = recognized.steps();
         let compiles: Vec<(&Path, &[&Argument])> = steps
             .iter()
             .filter_map(|step| match step {

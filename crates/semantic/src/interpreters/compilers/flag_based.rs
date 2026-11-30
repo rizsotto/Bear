@@ -15,7 +15,7 @@ use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
     Argument, CompilerPass, Execution, FileRef, Interpretation, PassEffect, RecognizeResult, Recognized,
-    Role, SourceMode,
+    Role, SourceMode, Tool,
 };
 use std::path::{Path, PathBuf};
 
@@ -130,7 +130,8 @@ impl FlagBasedInterpreter {
         }
 
         let interpretation = self.interpretation(&execution, launcher_len, &executable, compiler, items);
-        RecognizeResult::Recognized(Recognized { execution, interpretation })
+        let tool = Tool { id: self.id, source_mode: self.source_mode };
+        RecognizeResult::Recognized(Recognized { execution, interpretation, tool })
     }
 
     /// Puts `item` into `out`. An `@file` item is replaced by the classified
@@ -192,7 +193,7 @@ impl FlagBasedInterpreter {
         }
         arguments.extend(after);
 
-        Interpretation::new(self.id, self.source_mode, arguments)
+        Interpretation::new(arguments)
     }
 }
 

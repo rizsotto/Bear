@@ -2,7 +2,7 @@
 
 use super::interpretation::Provenance;
 use super::interpreters::matchers::source::file_type_of;
-use super::{Argument, FileRef, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode};
+use super::{Argument, FileRef, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool};
 use intercept::Execution;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -83,7 +83,7 @@ impl Interpretation {
                 Argument { tokens, role, provenance: Provenance::CommandLine }
             })
             .collect();
-        Interpretation::new("test", SourceMode::PerSourceStripped, items)
+        Interpretation::new(items)
     }
 }
 
@@ -96,12 +96,16 @@ impl Recognized {
         let argv: Vec<&str> = arguments.iter().flat_map(|(_, tokens)| tokens.iter().copied()).collect();
         let execution = Execution::from_strings(executable, argv, working_dir, HashMap::new());
         let interpretation = Interpretation::from_strings(executable, &arguments);
-        Self { execution, interpretation }
+        Self {
+            execution,
+            interpretation,
+            tool: Tool { id: "test", source_mode: SourceMode::PerSourceStripped },
+        }
     }
 
-    /// Set the source mode on the interpretation.
+    /// Set the source mode on the tool.
     pub fn with_source_mode(mut self, source_mode: SourceMode) -> Self {
-        self.interpretation.set_source_mode(source_mode);
+        self.tool.source_mode = source_mode;
         self
     }
 }

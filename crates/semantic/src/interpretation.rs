@@ -6,7 +6,8 @@
 //! its raw tokens and its [`Role`]. Everything a consumer wants to know is a
 //! view over that list: the arguments in output order, where each came from,
 //! the inputs and outputs, the passes each input goes through, and the
-//! [`Step`]s the call performs.
+//! [`Step`]s the call performs. Facts about the whole call, such as the
+//! family that read it, live on [`Tool`](crate::Tool).
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -19,9 +20,6 @@ const PIPELINE: [CompilerPass; 4] =
 /// A recognized call, read as a list of classified arguments.
 #[derive(Debug)]
 pub struct Interpretation {
-    /// The id of the compiler family that read the flags.
-    pub interpreted_by: &'static str,
-    source_mode: SourceMode,
     /// Every item in output order, each with where it came from: launcher
     /// (if any), compiler, environment words that go first, the command line
     /// with read response files spliced in where the `@file` stood,
@@ -140,7 +138,7 @@ pub enum CompilerPass {
 /// How the sources named in one invocation map to compile steps, and so to
 /// compilation database entries. Set per compiler family by the family
 /// YAML's top-level `source_mode:` key (default `per-source-stripped`). Not
-/// used at parse time; [`Interpretation::steps`] consumes it.
+/// used at parse time; [`Recognized::steps`](crate::Recognized::steps) consumes it.
 /// See the `output-compilation-entries` requirement for the full contract.
 #[derive(Copy, Clone, Debug)]
 pub enum SourceMode {
@@ -226,17 +224,8 @@ fn replace_path(tokens: &[String], current: &Path, updated: &Path) -> Vec<String
 }
 
 impl Interpretation {
-    pub(crate) fn new(
-        interpreted_by: &'static str,
-        source_mode: SourceMode,
-        arguments: Vec<Argument>,
-    ) -> Self {
-        Self { interpreted_by, source_mode, arguments }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn set_source_mode(&mut self, source_mode: SourceMode) {
-        self.source_mode = source_mode;
+    pub(crate) fn new(arguments: Vec<Argument>) -> Self {
+        Self { arguments }
     }
 
     /// The items in output order: launcher, compiler, environment words that
@@ -305,7 +294,7 @@ impl Interpretation {
     /// call's other inputs: each step keeps only its own input
     /// (`PerSourceStripped`), keeps every input (`PerSourceFull`), or the
     /// whole call is one step for the first source (`Combined`).
-    pub fn steps(&self) -> Vec<Step<'_>> {
+    pub(crate) fn steps(&self, mode: SourceMode) -> Vec<Step<'_>> {
         let compiled: Vec<&FileRef> = self
             .inputs()
             .filter(|input| input.first_pass() < CompilerPass::Linking)
@@ -313,7 +302,7 @@ impl Interpretation {
                 self.passes(input).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })
             .collect();
-        let mut steps: Vec<Step<'_>> = match self.source_mode {
+        let mut steps: Vec<Step<'_>> = match mode {
             SourceMode::PerSourceStripped => compiled
                 .into_iter()
                 .map(|source| Step::Compile { source, arguments: self.compile_arguments(Some(source)) })
@@ -381,7 +370,7 @@ mod tests {
     }
 
     fn kinds(sut: &Interpretation) -> Vec<&'static str> {
-        sut.steps()
+        sut.steps(SourceMode::PerSourceStripped)
             .iter()
             .map(|step| match step {
                 Step::Compile { .. } => "compile",
@@ -391,7 +380,7 @@ mod tests {
     }
 
     fn compiled_files(sut: &Interpretation) -> Vec<String> {
-        sut.steps()
+        sut.steps(SourceMode::PerSourceStripped)
             .iter()
             .filter_map(|step| match step {
                 Step::Compile { source: FileRef::Resolved { path, .. }, .. } => {
@@ -422,7 +411,7 @@ mod tests {
     fn link_step_names_inputs_and_first_output() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-o", "app", "a.o", "b.o"]);
 
-        let steps = sut.steps();
+        let steps = sut.steps(SourceMode::PerSourceStripped);
 
         let [Step::Link { inputs, output }] = steps.as_slice() else { panic!("expected one link step") };
         assert_eq!(inputs.len(), 2);
@@ -527,7 +516,7 @@ mod tests {
     fn libraries_and_siblings_stay_out_of_a_stripped_compile_step() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-O2", "-lm", "a.c", "b.c", "c.o", "-o", "app"]);
 
-        let steps = sut.steps();
+        let steps = sut.steps(SourceMode::PerSourceStripped);
 
         let Step::Compile { arguments, .. } = &steps[0] else { panic!("expected a compile step") };
         let tokens: Vec<&str> = arguments.iter().flat_map(|a| a.tokens.iter().map(String::as_str)).collect();
@@ -637,16 +626,24 @@ mod tests {
     // Requirements: recognition-compiler-launchers
     #[test]
     fn a_launcher_is_an_item_before_the_compiler() {
-        let sut = interpret("/usr/bin/distcc", &["distcc", "-j", "4", "gcc", "-c", "a.c"]);
+        let execution = Execution::from_strings(
+            "/usr/bin/distcc",
+            vec!["distcc", "-j", "4", "gcc", "-c", "a.c"],
+            "/work",
+            HashMap::new(),
+        );
+        let RecognizeResult::Recognized(sut) = CompilerInterpreter::default().recognize(execution) else {
+            panic!("expected Recognized")
+        };
 
-        let items: Vec<&Argument> = sut.arguments().take(3).collect();
+        let items: Vec<&Argument> = sut.interpretation.arguments().take(3).collect();
 
         assert_eq!(items[0].tokens, ["distcc", "-j", "4"]);
         assert_eq!(items[0].role, Role::Launcher);
         assert_eq!(items[1].tokens, ["gcc"]);
         assert_eq!(items[1].role, Role::Compiler { path: PathBuf::from("gcc") });
         assert_eq!(items[2].tokens, ["-c"]);
-        assert_eq!(sut.interpreted_by, "gcc");
+        assert_eq!(sut.tool.id, "gcc");
     }
 
     // Requirements: recognition-compiler-launchers
