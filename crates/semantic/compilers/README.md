@@ -120,6 +120,9 @@ The `result` field describes what the flag means semantically:
 | `driver_option`             | Driver/toolchain behavior flag              |
 | `none`                      | No specific semantic effect                 |
 
+An `output` rule can add `pass:` (`compiling` or `linking`): its file belongs to
+that pass, an object or a program. Without it the file belongs to the pass the call stops at.
+
 ## Ignore filters
 
 The optional `ignore_when` section specifies conditions under which a recognized

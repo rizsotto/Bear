@@ -73,7 +73,12 @@ impl Interpretation {
                     }
                     Item::Output => {
                         assert_eq!(args.len(), 2, "an output is a flag and its path: {args:?}");
-                        return Argument::output(tokens, PathBuf::from(args[1]), Provenance::CommandLine);
+                        return Argument::output(
+                            tokens,
+                            PathBuf::from(args[1]),
+                            None,
+                            Provenance::CommandLine,
+                        );
                     }
                     Item::ArgumentsFile => Role::ArgumentsFile {
                         path: PathBuf::from(args[0].strip_prefix('@').unwrap_or(args[0])),

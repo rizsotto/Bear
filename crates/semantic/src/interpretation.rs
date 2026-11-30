@@ -52,9 +52,11 @@ pub enum Role {
     },
     Input(FileRef),
     /// An output flag with its path. The `tokens` hold the flag and the path as
-    /// written, and the path is its last match in them.
+    /// written, and the path is its last match in them. `pass` is the pass
+    /// that writes the file, or `None` for the last pass of the call.
     Output {
         path: PathBuf,
+        pass: Option<CompilerPass>,
     },
     Flag(PassEffect),
 }
@@ -200,19 +202,24 @@ impl FileRef {
 impl Argument {
     /// An output argument. `path` must appear in `tokens` as written, so it can
     /// be swapped when the tokens are written back.
-    pub fn output(tokens: Vec<String>, path: PathBuf, provenance: Provenance) -> Self {
+    pub fn output(
+        tokens: Vec<String>,
+        path: PathBuf,
+        pass: Option<CompilerPass>,
+        provenance: Provenance,
+    ) -> Self {
         debug_assert!(
             tokens.iter().any(|token| token.contains(&*path.to_string_lossy())),
             "the output path {path:?} is not in the tokens {tokens:?}"
         );
-        Self { tokens, role: Role::Output { path }, provenance }
+        Self { tokens, role: Role::Output { path, pass }, provenance }
     }
 
     /// Appends the tokens to write for this item to `out`. Input and output
     /// paths go through `path_updater`; the rest is written as it came.
     pub fn push_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>, out: &mut Vec<String>) {
         match &self.role {
-            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path } => {
+            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path, .. } => {
                 out.extend(replace_path(&self.tokens, path, &path_updater(path)))
             }
             _ => out.extend(self.tokens.iter().cloned()),
@@ -258,7 +265,28 @@ impl Interpretation {
 
     pub fn outputs(&self) -> impl Iterator<Item = &Path> {
         self.arguments().filter_map(|item| match &item.role {
-            Role::Output { path } => Some(path.as_path()),
+            Role::Output { path, .. } => Some(path.as_path()),
+            _ => None,
+        })
+    }
+
+    /// The output a compile step names: the first one that belongs to a pass
+    /// before linking, else the first output of the call.
+    fn compile_output(&self) -> Option<&Path> {
+        self.output_by_pass(|pass| pass.is_some_and(|pass| pass < CompilerPass::Linking))
+            .or_else(|| self.outputs().next())
+    }
+
+    /// The output the link step names: the first one that belongs to linking,
+    /// else the first with no pass.
+    fn link_output(&self) -> Option<&Path> {
+        self.output_by_pass(|pass| pass == Some(CompilerPass::Linking))
+            .or_else(|| self.output_by_pass(|pass| pass.is_none()))
+    }
+
+    fn output_by_pass(&self, wanted: impl Fn(Option<CompilerPass>) -> bool) -> Option<&Path> {
+        self.arguments().find_map(|item| match &item.role {
+            Role::Output { path, pass } if wanted(*pass) => Some(path.as_path()),
             _ => None,
         })
     }
@@ -323,14 +351,15 @@ impl Interpretation {
                 self.passes(input).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })
             .collect();
-        let output = self.outputs().next();
+        let compile_output = self.compile_output();
+        let link_output = self.link_output();
         let take = if matches!(mode, SourceMode::Combined) { 1 } else { usize::MAX };
         let mut steps: Vec<Step<'_>> = compiled
             .into_iter()
             .take(take)
             .map(|(index, source)| {
                 let only = matches!(mode, SourceMode::PerSourceStripped).then_some(index);
-                Step::Compile { source, arguments: self.compile_arguments(only), output }
+                Step::Compile { source, arguments: self.compile_arguments(only), output: compile_output }
             })
             .collect();
         let reaches_linking =
@@ -338,7 +367,7 @@ impl Interpretation {
         let linked: Vec<&FileRef> = self.inputs().filter(|input| reaches_linking(input)).collect();
         if !linked.is_empty() {
             let arguments = self.link_arguments(reaches_linking);
-            steps.push(Step::Link { inputs: linked, arguments, output });
+            steps.push(Step::Link { inputs: linked, arguments, output: link_output });
         }
         steps
     }
@@ -501,6 +530,61 @@ mod tests {
         }
     }
 
+    #[test]
+    fn step_output_follows_the_pass_the_output_flag_names() {
+        type Case<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, Option<&'a str>)]);
+        let cases: &[Case] = &[
+            ("/usr/bin/gcc", &["gcc", "-c", "a.c", "-o", "x.o"], &[("compile", Some("x.o"))]),
+            (
+                "/usr/bin/gcc",
+                &["gcc", "-o", "app", "a.c"],
+                &[("compile", Some("app")), ("link", Some("app"))],
+            ),
+            ("/usr/bin/gcc", &["gcc", "-o", "app", "a.o"], &[("link", Some("app"))]),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Feapp.exe", "/Foa.obj", "a.c"],
+                &[("compile", Some("a.obj")), ("link", Some("app.exe"))],
+            ),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Foa.obj", "/Feapp.exe", "a.c"],
+                &[("compile", Some("a.obj")), ("link", Some("app.exe"))],
+            ),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Fe:app.exe", "/Fo:a.obj", "a.c"],
+                &[("compile", Some("a.obj")), ("link", Some("app.exe"))],
+            ),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Feapp.exe", "a.c"],
+                &[("compile", Some("app.exe")), ("link", Some("app.exe"))],
+            ),
+            (
+                "/usr/bin/cl",
+                &["cl", "/Fea.exe", "/Fob.obj", "/Foc.obj", "a.c"],
+                &[("compile", Some("b.obj")), ("link", Some("a.exe"))],
+            ),
+            ("/usr/bin/cl", &["cl", "/Foa.obj", "/OUT:x.exe", "b.obj"], &[("link", None)]),
+        ];
+
+        for (executable, argv, expected) in cases {
+            let sut = interpret(executable, argv);
+
+            let steps: Vec<(&str, Option<&str>)> = sut
+                .steps(SourceMode::PerSourceStripped)
+                .iter()
+                .map(|step| match step {
+                    Step::Compile { output, .. } => ("compile", output.and_then(Path::to_str)),
+                    Step::Link { output, .. } => ("link", output.and_then(Path::to_str)),
+                })
+                .collect();
+
+            assert_eq!(steps, *expected, "case {argv:?}");
+        }
+    }
+
     // The rules of the entry list, written as the files that get a compile step.
     #[test]
     fn compile_steps_follow_the_entry_rules() {
@@ -625,6 +709,7 @@ mod tests {
         Argument::output(
             tokens.iter().map(|s| s.to_string()).collect(),
             PathBuf::from(path),
+            None,
             Provenance::CommandLine,
         )
     }

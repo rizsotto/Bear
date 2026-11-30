@@ -204,6 +204,7 @@ enum Class {
     Source(String),
     Output {
         path: String,
+        pass: Option<CompilerPass>,
     },
     Flag(PassEffect),
     /// A `@file` token, with the path as written after the `@`.
@@ -224,7 +225,9 @@ impl Parsed {
                 let file_type = file_type_of(&path);
                 Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
             }
-            Class::Output { path } => return Argument::output(self.tokens, PathBuf::from(path), provenance),
+            Class::Output { path, pass } => {
+                return Argument::output(self.tokens, PathBuf::from(path), pass, provenance);
+            }
             Class::Flag(effect) => Role::Flag(effect),
             Class::ArgumentsFile(path) => Role::ArgumentsFile { path: PathBuf::from(path) },
         };
@@ -271,7 +274,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
-                RuleKind::Output => match consumed_count {
+                RuleKind::Output(pass) => match consumed_count {
                     1 => {
                         let flag_str = match_result.rule.pattern.flag();
                         let after_flag = &token[flag_str.len()..];
@@ -279,9 +282,9 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
                             .strip_prefix('=')
                             .or_else(|| after_flag.strip_prefix(':'))
                             .unwrap_or(after_flag);
-                        Class::Output { path: path.to_string() }
+                        Class::Output { path: path.to_string(), pass }
                     }
-                    2 => Class::Output { path: args[i + 1].clone() },
+                    2 => Class::Output { path: args[i + 1].clone(), pass },
                     _ => {
                         unreachable!("Output file should be specified with glued or separate value")
                     }
@@ -446,7 +449,7 @@ mod flag_table_invariants {
                 flag
             );
 
-            if matches!(rule.kind, RuleKind::Output) {
+            if matches!(rule.kind, RuleKind::Output(_)) {
                 match rule.pattern {
                     FlagPattern::Exactly(_, n) => {
                         assert!(n <= 1, "Output rule {:?} must take 0 or 1 extra args", flag)
@@ -596,7 +599,7 @@ mod count_rest_tests {
                     FlagPattern::Rest("/link"),
                     RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking)),
                 ),
-                FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output),
+                FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output(None)),
             ];
             flags.sort_by_key(|b| std::cmp::Reverse(b.pattern.flag().len()));
             flags
@@ -693,12 +696,12 @@ mod slash_prefix_tests {
         use std::sync::LazyLock;
 
         static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> =
-            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithEq("-o"), RuleKind::Output)]);
+            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithEq("-o"), RuleKind::Output(None))]);
 
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-o=foo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
+        assert!(matches!(result[1].class, Class::Output { ref path, .. } if path == "foo.o"));
     }
 
     #[test]
@@ -706,13 +709,14 @@ mod slash_prefix_tests {
         use crate::interpreters::matchers::FlagPattern;
         use std::sync::LazyLock;
 
-        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> =
-            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithColon("/Fo"), RuleKind::Output)]);
+        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            vec![FlagRule::new(FlagPattern::ExactlyWithColon("/Fo"), RuleKind::Output(None))]
+        });
 
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["cl".to_string(), "/Fo:foo.obj".to_string()];
         let result = classify(&analyzer, &args, true);
-        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.obj"));
+        assert!(matches!(result[1].class, Class::Output { ref path, .. } if path == "foo.obj"));
     }
 
     #[test]
@@ -720,13 +724,14 @@ mod slash_prefix_tests {
         use crate::interpreters::matchers::FlagPattern;
         use std::sync::LazyLock;
 
-        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> =
-            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output)]);
+        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None))]
+        });
 
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-ofoo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
+        assert!(matches!(result[1].class, Class::Output { ref path, .. } if path == "foo.o"));
     }
 
     #[test]
@@ -734,13 +739,14 @@ mod slash_prefix_tests {
         use crate::interpreters::matchers::FlagPattern;
         use std::sync::LazyLock;
 
-        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> =
-            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output)]);
+        static OUTPUT_FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None))]
+        });
 
         let analyzer = FlagAnalyzer::new(&OUTPUT_FLAGS);
         let args = vec!["gcc".to_string(), "-o".to_string(), "foo.o".to_string()];
         let result = classify(&analyzer, &args, false);
-        assert!(matches!(result[1].class, Class::Output { ref path } if path == "foo.o"));
+        assert!(matches!(result[1].class, Class::Output { ref path, .. } if path == "foo.o"));
     }
 }
 

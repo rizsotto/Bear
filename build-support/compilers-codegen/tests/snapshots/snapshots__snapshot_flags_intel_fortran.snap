@@ -57,7 +57,7 @@ static INTEL_FORTRAN_FLAGS: [FlagRule; 70] = [
     FlagRule::new(FlagPattern::Exactly("-X", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("-E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
-    FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output),
+    FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("-P", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-r", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),

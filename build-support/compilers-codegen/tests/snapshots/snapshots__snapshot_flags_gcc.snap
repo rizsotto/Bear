@@ -77,7 +77,7 @@ static GCC_FLAGS: [FlagRule; 103] = [
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
-    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("-v", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-A"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-D"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

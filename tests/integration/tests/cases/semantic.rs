@@ -3344,3 +3344,65 @@ fn semantic_no_local_lookups_does_not_probe_cc() -> Result<()> {
 
     Ok(())
 }
+
+// Requirements: output-compilation-entries
+//
+// `/Fo` names the object and `/Fe` names the program. The entry compiles to
+// the object, in whichever order the two flags appear. A call that names only
+// the program keeps it as the output.
+#[test]
+fn msvc_entry_output_is_the_object_not_the_program() -> Result<()> {
+    let cases: &[(&[&str], &str)] = &[
+        (&["cl", "/Feapp.exe", "/Foa.obj", "a.c"], "a.obj"),
+        (&["cl", "/Foa.obj", "/Feapp.exe", "a.c"], "a.obj"),
+        (&["cl", "/Fe:app.exe", "/Fo:a.obj", "a.c"], "a.obj"),
+        (&["cl", "/Feapp.exe", "a.c"], "app.exe"),
+    ];
+    let config = r#"
+schema: "4.2"
+
+format:
+  paths:
+    directory: as-is
+    file: as-is
+  entries:
+    use_array_format: true
+    include_output_field: true
+"#;
+
+    for (index, (argv, expected)) in cases.iter().enumerate() {
+        // arrange
+        let env = TestEnvironment::new(&format!("msvc_entry_output_{index}"))?;
+        let event = json!({
+            "executable": "cl.exe",
+            "arguments": argv,
+            "working_dir": env.test_dir().to_str().unwrap(),
+            "environment": {}
+        });
+        env.create_source_files(&[
+            ("events.json", &event.to_string()),
+            ("a.c", "int main(void) { return 0; }"),
+        ])?;
+        let config_path = env.test_dir().join("config.yaml");
+        std::fs::write(&config_path, config)?;
+
+        // act
+        env.run_bear_success(&[
+            "--config",
+            config_path.to_str().unwrap(),
+            "semantic",
+            "--input",
+            "events.json",
+            "--output",
+            "compile_commands.json",
+        ])?;
+
+        // assert
+        let sut = env.load_compilation_database("compile_commands.json")?;
+        sut.assert_count(1)?;
+        let output = sut.entries()[0].get("output").and_then(Value::as_str);
+        assert_eq!(output, Some(*expected), "case {argv:?}");
+    }
+
+    Ok(())
+}

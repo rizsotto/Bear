@@ -81,8 +81,8 @@ impl ResolvedTable {
         for entry in &self.flags {
             entry.validate().with_context(|| format!("flag '{}'", entry.match_.pattern))?;
             let pattern_rust = pattern_to_rust(&entry.match_.pattern, entry.match_.count);
-            let result_rust =
-                result_to_rust(&entry.result).with_context(|| format!("flag '{}'", entry.match_.pattern))?;
+            let result_rust = result_to_rust(&entry.result, entry.pass.as_deref())
+                .with_context(|| format!("flag '{}'", entry.match_.pattern))?;
             out.push_str(&format!("    FlagRule::new({}, {}),\n", pattern_rust, result_rust));
         }
         out.push_str("];\n");
@@ -538,6 +538,7 @@ mod tests {
         let entry = FlagEntry {
             match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
             result: "output".to_string(),
+            pass: None,
         };
 
         let sut = entry.validate();
@@ -564,23 +565,55 @@ mod tests {
     // -- result_to_rust tests --
 
     #[test]
+    fn output_pass_is_emitted() {
+        let cases = [
+            (None, "RuleKind::Output(None)"),
+            (Some("compiling"), "RuleKind::Output(Some(CompilerPass::Compiling))"),
+            (Some("linking"), "RuleKind::Output(Some(CompilerPass::Linking))"),
+        ];
+
+        for (pass, expected) in cases {
+            let sut = result_to_rust("output", pass).unwrap();
+
+            assert_eq!(sut, expected, "case {pass:?}");
+        }
+    }
+
+    #[test]
+    fn a_pass_is_rejected_unless_it_is_compiling_or_linking_on_an_output() {
+        let cases = [
+            ("none", "compiling"),
+            ("configures_linking", "linking"),
+            ("output", "bogus"),
+            ("output", "assembling"),
+            ("output", "preprocessing"),
+        ];
+
+        for (result, pass) in cases {
+            let sut = result_to_rust(result, Some(pass));
+
+            assert!(sut.is_err(), "case {result} {pass}");
+        }
+    }
+
+    #[test]
     fn result_known_values() {
-        assert!(result_to_rust("output").is_ok());
-        assert!(result_to_rust("configures_preprocessing").is_ok());
-        assert!(result_to_rust("configures_compiling").is_ok());
-        assert!(result_to_rust("configures_assembling").is_ok());
-        assert!(result_to_rust("configures_linking").is_ok());
-        assert!(result_to_rust("stops_at_preprocessing").is_ok());
-        assert!(result_to_rust("stops_at_compiling").is_ok());
-        assert!(result_to_rust("stops_at_assembling").is_ok());
-        assert!(result_to_rust("info_and_exit").is_ok());
-        assert!(result_to_rust("driver_option").is_ok());
-        assert!(result_to_rust("none").is_ok());
+        assert!(result_to_rust("output", None).is_ok());
+        assert!(result_to_rust("configures_preprocessing", None).is_ok());
+        assert!(result_to_rust("configures_compiling", None).is_ok());
+        assert!(result_to_rust("configures_assembling", None).is_ok());
+        assert!(result_to_rust("configures_linking", None).is_ok());
+        assert!(result_to_rust("stops_at_preprocessing", None).is_ok());
+        assert!(result_to_rust("stops_at_compiling", None).is_ok());
+        assert!(result_to_rust("stops_at_assembling", None).is_ok());
+        assert!(result_to_rust("info_and_exit", None).is_ok());
+        assert!(result_to_rust("driver_option", None).is_ok());
+        assert!(result_to_rust("none", None).is_ok());
     }
 
     #[test]
     fn result_unknown_is_err() {
-        let err = result_to_rust("bogus").unwrap_err();
+        let err = result_to_rust("bogus", None).unwrap_err();
         assert!(err.to_string().contains("unknown result value"), "{}", err);
     }
 
@@ -1116,6 +1149,7 @@ mod tests {
         FlagEntry {
             match_: FlagMatch { pattern: pattern.to_string(), count: None },
             result: result.to_string(),
+            pass: None,
         }
     }
 

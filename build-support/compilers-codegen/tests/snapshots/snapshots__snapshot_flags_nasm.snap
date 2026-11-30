@@ -12,7 +12,7 @@ static NASM_FLAGS: [FlagRule; 34] = [
     FlagRule::new(FlagPattern::Exactly("-MP", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-MW", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-f"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-I"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-i"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-D"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

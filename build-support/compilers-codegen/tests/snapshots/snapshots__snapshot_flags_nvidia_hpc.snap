@@ -76,7 +76,7 @@ static NVIDIA_HPC_FLAGS: [FlagRule; 88] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-mp"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-tp"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-pg", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),

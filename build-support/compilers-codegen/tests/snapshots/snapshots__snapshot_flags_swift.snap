@@ -36,7 +36,7 @@ static SWIFT_FLAGS: [FlagRule; 43] = [
     FlagRule::new(FlagPattern::Exactly("-sdk", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Xcc", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-wmo", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output),
+    FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-o"), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-j"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-D"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

@@ -46,7 +46,7 @@ fn all_flag_results_are_valid() {
     let tables = load_tables().unwrap();
     for (id, table) in &tables {
         for entry in &table.flags {
-            result_to_rust(&entry.result)
+            result_to_rust(&entry.result, entry.pass.as_deref())
                 .unwrap_or_else(|e| panic!("{}: flag '{}': {}", id, entry.match_.pattern, e));
         }
     }

@@ -203,6 +203,9 @@ pub struct FlagEntry {
     #[serde(rename = "match")]
     pub match_: FlagMatch,
     pub result: String,
+    /// The pass that writes the file of an `output` rule.
+    #[serde(default)]
+    pub pass: Option<String>,
 }
 
 /// How many argv tokens follow a matched flag: a number, or `rest` for all

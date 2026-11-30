@@ -47,16 +47,20 @@ flags:
   # leaving the entry to claim an output the build never named.
   - match: {pattern: "/Fo:{ }*"}
     result: output
+    pass: compiling
   - match: {pattern: "/Fe:{ }*"}
     result: output
+    pass: linking
   - match: {pattern: "/Fo"}
     result: none
   - match: {pattern: "/Fe"}
     result: none
   - match: {pattern: "/Fo*"}
     result: output
+    pass: compiling
   - match: {pattern: "/Fe*"}
     result: output
+    pass: linking
   - match: {pattern: "/Fd*"}
     result: configures_compiling
   # /FA[c][s][u] selects the listing contents and takes no path at all;

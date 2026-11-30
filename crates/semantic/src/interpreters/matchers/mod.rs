@@ -11,7 +11,7 @@
 
 pub(crate) mod source;
 
-use crate::PassEffect;
+use crate::{CompilerPass, PassEffect};
 
 pub use source::{is_c_family_source, is_header_file, looks_like_a_source_file};
 
@@ -65,7 +65,9 @@ impl FlagPattern {
 /// What a flag table rule says about the flag it matches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum RuleKind {
-    Output,
+    /// An output flag. `None` means the file belongs to the pass the call
+    /// stops at.
+    Output(Option<CompilerPass>),
     Effect(PassEffect),
 }
 
@@ -303,7 +305,7 @@ mod tests {
                 RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing)),
             ),
             FlagRule::new(FlagPattern::Prefix("-W", 0), RuleKind::Effect(PassEffect::None)),
-            FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output),
+            FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output(None)),
             FlagRule::new(
                 FlagPattern::Rest("/link"),
                 RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking)),
@@ -399,7 +401,7 @@ mod tests {
                     FlagPattern::ExactlyWithColon("/std"),
                     RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling)),
                 ),
-                FlagRule::new(FlagPattern::ExactlyWithColonOrSep("/Fe"), RuleKind::Output),
+                FlagRule::new(FlagPattern::ExactlyWithColonOrSep("/Fe"), RuleKind::Output(None)),
             ];
             flags.sort_by_key(|b| std::cmp::Reverse(b.pattern.flag().len()));
             flags

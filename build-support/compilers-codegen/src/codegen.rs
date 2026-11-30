@@ -54,11 +54,23 @@ pub fn effect_to_rust(effect: &str) -> Result<&'static str> {
     }
 }
 
-/// Map a flag result string to its Rust `RuleKind` expression.
-pub fn result_to_rust(result: &str) -> Result<String> {
-    match result {
-        "output" => Ok("RuleKind::Output".to_string()),
-        other => Ok(format!(
+/// Map a pass name to its Rust `CompilerPass` expression.
+fn pass_to_rust(pass: &str) -> Result<&'static str> {
+    match pass {
+        "compiling" => Ok("CompilerPass::Compiling"),
+        "linking" => Ok("CompilerPass::Linking"),
+        other => bail!("unknown pass value '{}'", other),
+    }
+}
+
+/// Map a flag result string to its Rust `RuleKind` expression. `pass` names
+/// the pass that writes the file of an `output` rule.
+pub fn result_to_rust(result: &str, pass: Option<&str>) -> Result<String> {
+    match (result, pass) {
+        ("output", None) => Ok("RuleKind::Output(None)".to_string()),
+        ("output", Some(pass)) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
+        (_, Some(_)) => bail!("'pass' goes only with 'result: output'"),
+        (other, None) => Ok(format!(
             "RuleKind::Effect({})",
             effect_to_rust(other).with_context(|| format!("unknown result value '{other}'"))?
         )),
