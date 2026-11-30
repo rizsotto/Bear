@@ -96,8 +96,10 @@ pub enum FileType {
     Object,
 }
 
-/// A thing the call does. The `output` of a step is the first output of the
-/// call.
+/// A thing the call does. A compile step's `output` is the first output that
+/// belongs before linking, else the first output of the call, so
+/// `cc -o a.out a.c` keeps `a.out`. A link step's is the first output that
+/// belongs to linking, else the first with no pass.
 #[derive(Debug)]
 pub enum Step<'a> {
     /// One compilation of `source`, with the arguments that belong to it.

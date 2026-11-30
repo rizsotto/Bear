@@ -34,8 +34,9 @@
 //!
 //! [`Recognized::steps`] gives the [`Step`]s: one compile step per
 //! translation unit, and a link step when an input reaches linking. Each
-//! step has its inputs, its arguments, and its output (the first output of
-//! the call). It needs the [`Tool`]'s source mode, so it lives on [`Recognized`].
+//! step has its inputs, its arguments, and its output (the rule is on
+//! [`Step`]). It needs the [`Tool`]'s source mode, so it lives on
+//! [`Recognized`].
 //!
 //! # Core types
 //!

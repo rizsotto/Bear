@@ -5,7 +5,7 @@
 //! The [`CommandConverter`] formats the compile steps of a recognized call
 //! into clang compilation database [`Entry`] objects. Which steps a call has,
 //! and which arguments belong to each, is decided by
-//! [`semantic::Interpretation::steps`]. The converter drops the launcher,
+//! [`semantic::Recognized::steps`]. The converter drops the launcher,
 //! writes the compiler as its path, resolves paths, and applies the format
 //! configuration (array or string command, `output` field).
 

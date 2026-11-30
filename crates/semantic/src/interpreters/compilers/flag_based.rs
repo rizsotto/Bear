@@ -41,7 +41,7 @@ pub(super) struct FlagBasedInterpreter {
     /// How this family's invocations map to compilation database entries.
     /// See [`SourceMode`]. Comes from the family's YAML `source_mode:` (via the
     /// generated [`FamilyDef`]); it is a per-family datum, consumed by
-    /// [`Interpretation::steps`].
+    /// [`Recognized::steps`].
     source_mode: SourceMode,
 }
 
