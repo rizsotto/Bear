@@ -63,6 +63,13 @@ flags:
   - match: {pattern: "/Fe*"}
     result: output
     pass: linking
+  # /Fi names the file /P writes, so it is an output. It has no pass: the
+  # file belongs to the pass the call stops at, preprocessing. A /P call
+  # makes no entry anyway.
+  - match: {pattern: "/Fi"}
+    result: none
+  - match: {pattern: "/Fi*"}
+    result: output
   - match: {pattern: "/Fd*"}
     result: configures_compiling
   # /FA[c][s][u] selects the listing contents and takes no path at all;
@@ -71,11 +78,11 @@ flags:
     result: configures_compiling
   - match: {pattern: "/Fa*"}
     result: configures_compiling
-  - match: {pattern: "/Fi*"}
-    result: configures_preprocessing
   - match: {pattern: "/Fm*"}
     result: configures_linking
   - match: {pattern: "/FR*"}
+    result: configures_compiling
+  - match: {pattern: "/Fr*"}
     result: configures_compiling
   - match: {pattern: "/doc{:}*"}
     result: configures_compiling

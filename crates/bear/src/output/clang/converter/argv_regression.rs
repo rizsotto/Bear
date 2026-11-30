@@ -201,6 +201,7 @@ fn cases() -> Vec<Case> {
             &["cl", "/c", "/Fo:x.obj", "a.cpp", "/link", "foo.lib"],
             vec![entry("a.cpp", &["cl", "/c", "/Fo:x.obj", "a.cpp"], Some("x.obj"))],
         ),
+        case("msvc preprocess output names no entry", "cl", &["cl", "/P", "/Fia.i", "a.c"], vec![]),
         case(
             "msvc glued source flag",
             "cl",

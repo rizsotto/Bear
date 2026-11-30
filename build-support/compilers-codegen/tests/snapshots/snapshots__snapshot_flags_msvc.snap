@@ -4,7 +4,7 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/msvc.yaml -- DO NOT EDIT
-static MSVC_FLAGS: [FlagRule; 140] = [
+static MSVC_FLAGS: [FlagRule; 142] = [
     FlagRule::new(FlagPattern::Exactly("/external:anglebrackets", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("/Qfast_transcendentals", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithColon("/execution-charset"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -58,12 +58,14 @@ static MSVC_FLAGS: [FlagRule; 140] = [
     FlagRule::new(FlagPattern::Exactly("/Fe", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Prefix("/Fo", 0), RuleKind::Output(Some(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/Fe", 0), RuleKind::Output(Some(CompilerPass::Linking))),
+    FlagRule::new(FlagPattern::Exactly("/Fi", 0), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Prefix("/Fi", 0), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Prefix("/Fd", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/FA", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/Fa", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Prefix("/Fi", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("/Fm", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("/FR", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Prefix("/Fr", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/FI"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tc"), RuleKind::Input(Some("c"))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tp"), RuleKind::Input(Some("c++"))),

@@ -2653,6 +2653,25 @@ mod tests {
                     ],
                 ),
                 (
+                    vec!["cl", "/c", "/Fra.sbr", "a.c"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["/c"]),
+                        (configures(CompilerPass::Compiling), vec!["/Fra.sbr"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["cl", "/P", "/Fia.i", "/Fi", "a.c"],
+                    vec![
+                        (Compiler, vec!["cl"]),
+                        (stops_at(CompilerPass::Preprocessing), vec!["/P"]),
+                        (Output, vec!["/Fia.i"]),
+                        (none(), vec!["/Fi"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
                     vec!["cl", "/nologo", "/Fe:a.exe", "a.c", "/MD"],
                     vec![
                         (Compiler, vec!["cl"]),

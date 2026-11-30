@@ -4,7 +4,7 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/intel_cl.yaml -- DO NOT EDIT
-static INTEL_CL_FLAGS: [FlagRule; 176] = [
+static INTEL_CL_FLAGS: [FlagRule; 178] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-fms-compatibility-version"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fprofile-instr-generate", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-fprofile-instr-generate"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -93,12 +93,14 @@ static INTEL_CL_FLAGS: [FlagRule; 176] = [
     FlagRule::new(FlagPattern::Exactly("/Fe", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Prefix("/Fo", 0), RuleKind::Output(Some(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/Fe", 0), RuleKind::Output(Some(CompilerPass::Linking))),
+    FlagRule::new(FlagPattern::Exactly("/Fi", 0), RuleKind::Effect(PassEffect::None)),
+    FlagRule::new(FlagPattern::Prefix("/Fi", 0), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Prefix("/Fd", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/FA", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("/Fa", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Prefix("/Fi", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("/Fm", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Prefix("/FR", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Prefix("/Fr", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/FI"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tc"), RuleKind::Input(Some("c"))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tp"), RuleKind::Input(Some("c++"))),
