@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::interpretation::Provenance;
-use super::{Argument, FileRef, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool};
+use super::{Argument, FileType, Interpretation, PassEffect, Recognized, Role, SourceMode, Tool};
 use intercept::Execution;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,8 +13,6 @@ pub enum Item {
     Compiler,
     /// A file named on the command line, with the type the call gives it.
     Input(FileType),
-    /// A library named, not found by path (`-lfoo`).
-    Library,
     /// An output flag and its path as two tokens: `["-o", "a.o"]`.
     Output,
     /// An `@file` token that was not read.
@@ -32,8 +30,7 @@ impl Interpretation {
                 let item = match &argument.role {
                     Role::Launcher => return None,
                     Role::Compiler { .. } => Item::Compiler,
-                    Role::Input(FileRef::Resolved { file_type, .. }) => Item::Input(*file_type),
-                    Role::Input(FileRef::UnresolvedLibrary { .. }) => Item::Library,
+                    Role::Input { file_type, .. } => Item::Input(*file_type),
                     Role::ArgumentsFile { .. } => Item::ArgumentsFile,
                     Role::Output { .. } => Item::Output,
                     Role::Flag(effect) => Item::Flag(*effect),
@@ -53,12 +50,7 @@ impl Interpretation {
                     Item::Compiler => Role::Compiler { path: PathBuf::from(executable) },
                     Item::Input(file_type) => {
                         assert_eq!(args.len(), 1, "an input is one token: {args:?}");
-                        Role::Input(FileRef::Resolved { path: PathBuf::from(args[0]), file_type: *file_type })
-                    }
-                    Item::Library => {
-                        assert_eq!(args.len(), 1, "a library is one token: {args:?}");
-                        let name = args[0].strip_prefix("-l").unwrap_or(args[0]);
-                        Role::Input(FileRef::UnresolvedLibrary { name: name.to_string() })
+                        Role::Input { path: PathBuf::from(args[0]), file_type: *file_type }
                     }
                     Item::Output => {
                         assert_eq!(args.len(), 2, "an output is a flag and its path: {args:?}");

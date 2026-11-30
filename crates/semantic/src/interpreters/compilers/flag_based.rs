@@ -14,8 +14,8 @@ use super::super::matchers::{
 use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
-    Argument, CompilerPass, Execution, FileRef, FileType, Interpretation, PassEffect, RecognizeResult,
-    Recognized, Role, SourceMode, Tool,
+    Argument, CompilerPass, Execution, FileType, Interpretation, PassEffect, RecognizeResult, Recognized,
+    Role, SourceMode, Tool,
 };
 use std::path::{Path, PathBuf};
 
@@ -250,11 +250,9 @@ impl Parsed {
             Class::Compiler => Role::Compiler { path: executable.to_path_buf() },
             Class::Source(path) => {
                 let file_type = language.unwrap_or_else(|| file_type_of(&path));
-                Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
+                Role::Input { path: PathBuf::from(path), file_type }
             }
-            Class::ForcedSource { path, file_type } => {
-                Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
-            }
+            Class::ForcedSource { path, file_type } => Role::Input { path: PathBuf::from(path), file_type },
             Class::SetsLanguage(_) | Class::SetsCallLanguage(_) => {
                 Role::Flag(PassEffect::Configures(CompilerPass::Compiling))
             }
@@ -1209,12 +1207,10 @@ mod language_flag_tests {
         let call = Call { execution, launcher_len: 0, inline_response_files };
         match interpreter(id).recognize(call) {
             RecognizeResult::Recognized(Recognized { interpretation, .. }) => interpretation
-                .inputs()
-                .filter_map(|file| match file {
-                    FileRef::Resolved { path, file_type } => {
-                        Some((path.to_string_lossy().to_string(), *file_type))
-                    }
-                    FileRef::UnresolvedLibrary { .. } => None,
+                .arguments()
+                .filter_map(|item| match &item.role {
+                    Role::Input { path, file_type } => Some((path.to_string_lossy().to_string(), *file_type)),
+                    _ => None,
                 })
                 .collect(),
             _ => panic!("expected a recognized command for {argv:?}"),
@@ -1408,7 +1404,7 @@ mod language_flag_tests {
             .map(|item| {
                 let language = languages.next_for(&item, &Provenance::CommandLine);
                 match item.into_arguments(Path::new(""), Provenance::CommandLine, language).role {
-                    Role::Input(FileRef::Resolved { file_type, .. }) => Some(file_type),
+                    Role::Input { file_type, .. } => Some(file_type),
                     _ => None,
                 }
             })

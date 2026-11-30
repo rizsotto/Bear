@@ -46,7 +46,11 @@ pub enum Role {
     ArgumentsFile {
         path: PathBuf,
     },
-    Input(FileRef),
+    /// A file the compiler is asked to process.
+    Input {
+        path: PathBuf,
+        file_type: FileType,
+    },
     /// An output flag with its path. The `tokens` hold the flag and the path as
     /// written, and the path is its last match in them. `pass` is the pass
     /// that writes the file, or `None` for the last pass of the call.
@@ -70,19 +74,6 @@ pub enum Provenance {
     Environment(String),
 }
 
-/// A file the compiler is asked to process.
-#[derive(Clone, Debug, PartialEq)]
-pub enum FileRef {
-    Resolved {
-        path: PathBuf,
-        file_type: FileType,
-    },
-    /// A library named, not found by path (`-lfoo` is `foo`).
-    UnresolvedLibrary {
-        name: String,
-    },
-}
-
 /// What a file is, told by its extension from one table shared by every
 /// compiler family. An unknown extension is an `Object`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -103,9 +94,9 @@ pub enum FileType {
 #[derive(Debug)]
 pub enum Step<'a> {
     /// One compilation of `source`, with the arguments that belong to it.
-    Compile { source: &'a FileRef, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
+    Compile { source: &'a Path, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
     /// The link of `inputs`, with the arguments that belong to it.
-    Link { inputs: Vec<&'a FileRef>, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
+    Link { inputs: Vec<&'a Path>, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
 }
 
 /// The steps an argument belongs to.
@@ -188,24 +179,10 @@ impl PassEffect {
     }
 }
 
-impl FileRef {
-    fn first_pass(&self) -> CompilerPass {
-        match self {
-            Self::Resolved { file_type, .. } => file_type.first_pass(),
-            Self::UnresolvedLibrary { .. } => CompilerPass::Linking,
-        }
-    }
-
-    /// The null device, which option probes compile (`cc -x c -c /dev/null`).
-    /// It is never a translation unit, whatever the language flags say.
-    fn is_null_device(&self) -> bool {
-        match self {
-            Self::Resolved { path, .. } => {
-                path == Path::new("/dev/null") || path.to_str().is_some_and(|p| p.eq_ignore_ascii_case("NUL"))
-            }
-            Self::UnresolvedLibrary { .. } => false,
-        }
-    }
+/// The null device, which option probes compile (`cc -x c -c /dev/null`).
+/// It is never a translation unit, whatever the language flags say.
+fn is_null_device(path: &Path) -> bool {
+    path == Path::new("/dev/null") || path.to_str().is_some_and(|p| p.eq_ignore_ascii_case("NUL"))
 }
 
 impl Argument {
@@ -228,7 +205,7 @@ impl Argument {
     /// paths go through `path_updater`; the rest is written as it came.
     pub fn push_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>, out: &mut Vec<String>) {
         match &self.role {
-            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path, .. } => {
+            Role::Input { path, .. } | Role::Output { path, .. } => {
                 out.extend(replace_path(&self.tokens, path, &path_updater(path)))
             }
             _ => out.extend(self.tokens.iter().cloned()),
@@ -265,9 +242,9 @@ impl Interpretation {
         self.arguments.iter()
     }
 
-    pub fn inputs(&self) -> impl Iterator<Item = &FileRef> {
+    pub fn inputs(&self) -> impl Iterator<Item = &Path> {
         self.arguments().filter_map(|item| match &item.role {
-            Role::Input(file) => Some(file),
+            Role::Input { path, .. } => Some(path.as_path()),
             _ => None,
         })
     }
@@ -315,9 +292,18 @@ impl Interpretation {
     }
 
     /// The passes `input` goes through. `None` when it goes through none.
-    pub fn passes(&self, input: &FileRef) -> Option<RangeInclusive<CompilerPass>> {
+    /// It is found by its path, the first input with that path. `None` as
+    /// well when no input has that path.
+    pub fn passes(&self, input: &Path) -> Option<RangeInclusive<CompilerPass>> {
+        let file_type = self.arguments().find_map(|item| match &item.role {
+            Role::Input { path, file_type } if path == input => Some(*file_type),
+            _ => None,
+        })?;
+        self.passes_from(file_type.first_pass())
+    }
+
+    fn passes_from(&self, first: CompilerPass) -> Option<RangeInclusive<CompilerPass>> {
         let last = self.last_pass()?;
-        let first = input.first_pass();
         (first <= last).then_some(first..=last)
     }
 
@@ -339,19 +325,20 @@ impl Interpretation {
     /// (`PerSourceStripped`), keeps every input (`PerSourceFull`), or the
     /// whole call is one step for the first source (`Combined`).
     pub(crate) fn steps(&self, mode: SourceMode) -> Vec<Step<'_>> {
-        let compiled: Vec<(usize, &FileRef)> = self
+        let compiled: Vec<(usize, &Path)> = self
             .arguments
             .iter()
             .enumerate()
             .filter_map(|(index, item)| match &item.role {
-                Role::Input(file) => Some((index, file)),
+                Role::Input { path, file_type } => Some((index, path.as_path(), file_type.first_pass())),
                 _ => None,
             })
-            .filter(|(_, input)| input.first_pass() < CompilerPass::Linking)
-            .filter(|(_, input)| !input.is_null_device())
-            .filter(|(_, input)| {
-                self.passes(input).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
+            .filter(|(_, _, first)| *first < CompilerPass::Linking)
+            .filter(|(_, path, _)| !is_null_device(path))
+            .filter(|(_, _, first)| {
+                self.passes_from(*first).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })
+            .map(|(index, path, _)| (index, path))
             .collect();
         let compile_output = self.compile_output();
         let link_output = self.link_output();
@@ -364,9 +351,18 @@ impl Interpretation {
                 Step::Compile { source, arguments: self.compile_arguments(only), output: compile_output }
             })
             .collect();
-        let reaches_linking =
-            |input: &FileRef| self.passes(input).is_some_and(|range| range.contains(&CompilerPass::Linking));
-        let linked: Vec<&FileRef> = self.inputs().filter(|input| reaches_linking(input)).collect();
+        let reaches_linking = |first: CompilerPass| {
+            self.passes_from(first).is_some_and(|range| range.contains(&CompilerPass::Linking))
+        };
+        let linked: Vec<&Path> = self
+            .arguments()
+            .filter_map(|item| match &item.role {
+                Role::Input { path, file_type } if reaches_linking(file_type.first_pass()) => {
+                    Some(path.as_path())
+                }
+                _ => None,
+            })
+            .collect();
         if !linked.is_empty() {
             let arguments = self.link_arguments(reaches_linking);
             steps.push(Step::Link { inputs: linked, arguments, output: link_output });
@@ -382,8 +378,7 @@ impl Interpretation {
             .iter()
             .enumerate()
             .filter(|(index, item)| match &item.role {
-                Role::Input(FileRef::UnresolvedLibrary { .. }) => false,
-                Role::Input(_) => only.is_none_or(|keep| keep == *index),
+                Role::Input { .. } => only.is_none_or(|keep| keep == *index),
                 Role::Flag(effect) => effect.pass_scope() != PassScope::Link,
                 _ => true,
             })
@@ -393,10 +388,10 @@ impl Interpretation {
 
     /// The arguments of the link step: the inputs that reach linking, and the
     /// items that belong to linking.
-    fn link_arguments(&self, reaches_linking: impl Fn(&FileRef) -> bool) -> Vec<&Argument> {
+    fn link_arguments(&self, reaches_linking: impl Fn(CompilerPass) -> bool) -> Vec<&Argument> {
         self.arguments()
             .filter(|item| match &item.role {
-                Role::Input(file) => reaches_linking(file),
+                Role::Input { file_type, .. } => reaches_linking(file_type.first_pass()),
                 Role::Flag(effect) => effect.pass_scope() != PassScope::Compile,
                 _ => true,
             })
@@ -440,9 +435,7 @@ mod tests {
         sut.steps(SourceMode::PerSourceStripped)
             .iter()
             .filter_map(|step| match step {
-                Step::Compile { source: FileRef::Resolved { path, .. }, .. } => {
-                    Some(path.display().to_string())
-                }
+                Step::Compile { source, .. } => Some(source.display().to_string()),
                 _ => None,
             })
             .collect()
@@ -640,12 +633,7 @@ mod tests {
 
         for (argv, file, expected) in cases {
             let sut = interpret("/usr/bin/gcc", argv);
-            let input = sut
-                .inputs()
-                .find(|input| matches!(input, FileRef::Resolved { path, .. } if path == Path::new(file)))
-                .expect("the file is an input");
-
-            let passes = sut.passes(input).map(|range| (*range.start(), *range.end()));
+            let passes = sut.passes(Path::new(file)).map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -670,12 +658,7 @@ mod tests {
 
         for (executable, argv, file, expected) in cases {
             let sut = interpret(executable, argv);
-            let input = sut
-                .inputs()
-                .find(|input| matches!(input, FileRef::Resolved { path, .. } if path == Path::new(file)))
-                .expect("the file is an input");
-
-            let passes = sut.passes(input).map(|range| (*range.start(), *range.end()));
+            let passes = sut.passes(Path::new(file)).map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -703,10 +686,10 @@ mod tests {
             let sut = interpret("/usr/bin/gcc", &["gcc", file]);
 
             let types: Vec<FileType> = sut
-                .inputs()
-                .filter_map(|input| match input {
-                    FileRef::Resolved { file_type, .. } => Some(*file_type),
-                    FileRef::UnresolvedLibrary { .. } => None,
+                .arguments()
+                .filter_map(|item| match &item.role {
+                    Role::Input { file_type, .. } => Some(*file_type),
+                    _ => None,
                 })
                 .collect();
             assert_eq!(types, [expected], "file {file}");
@@ -724,19 +707,11 @@ mod tests {
         assert_eq!(tokens, ["gcc", "-O2", "a.c", "-o", "app"]);
     }
 
-    fn unresolved(name: &str) -> FileRef {
-        FileRef::UnresolvedLibrary { name: name.to_string() }
-    }
-
     #[test]
-    fn an_unresolved_library_goes_to_the_link_step_only() {
+    fn a_path_that_is_no_input_has_no_passes() {
         let sut = interpret("/usr/bin/gcc", &["gcc", "-c", "a.c"]);
 
-        let lib = unresolved("foo");
-
-        assert_eq!(sut.passes(&lib).map(|r| (*r.start(), *r.end())), None);
-        let sut = interpret("/usr/bin/gcc", &["gcc", "a.c"]);
-        assert_eq!(sut.passes(&lib).map(|r| (*r.start(), *r.end())), Some((Linking, Linking)));
+        assert_eq!(sut.passes(Path::new("b.c")), None);
     }
 
     fn output(path: &str, tokens: &[&str]) -> Argument {
@@ -784,15 +759,10 @@ mod tests {
         let updater: &dyn Fn(&Path) -> Cow<Path> = &|path| Cow::Owned(Path::new("/b").join(path));
         let input = Argument {
             tokens: vec!["a.c".to_string()],
-            role: Role::Input(FileRef::Resolved { path: PathBuf::from("a.c"), file_type: FileType::Source }),
+            role: Role::Input { path: PathBuf::from("a.c"), file_type: FileType::Source },
             provenance: Provenance::CommandLine,
         };
         let output = output("main.o", &["-omain.o"]);
-        let library = Argument {
-            tokens: vec!["-lm".to_string()],
-            role: Role::Input(unresolved("m")),
-            provenance: Provenance::CommandLine,
-        };
         let flag = Argument {
             tokens: vec!["-O2".to_string()],
             role: Role::Flag(PassEffect::None),
@@ -811,7 +781,6 @@ mod tests {
 
         assert_eq!(written(&input, updater), [Path::new("/b").join("a.c").display().to_string()]);
         assert_eq!(written(&output, updater), [format!("-o{}", Path::new("/b").join("main.o").display())]);
-        assert_eq!(written(&library, updater), ["-lm"]);
         assert_eq!(written(&flag, updater), ["-O2"]);
         assert_eq!(written(&file, updater), ["@x.rsp"]);
         assert_eq!(written(&compiler, updater), ["gcc"]);
@@ -960,9 +929,7 @@ mod tests {
         let sut = cl_items("CL", "foo.cpp");
 
         assert_eq!(sut[1].tokens, ["foo.cpp"]);
-        assert!(
-            matches!(&sut[1].role, Role::Input(FileRef::Resolved { path, .. }) if path == Path::new("foo.cpp"))
-        );
+        assert!(matches!(&sut[1].role, Role::Input { path, .. } if path == Path::new("foo.cpp")));
         assert_eq!(sut[1].provenance, Provenance::Environment("CL".to_string()));
     }
 
@@ -1053,7 +1020,7 @@ mod tests {
         assert_eq!(items[1].1, ["-o"]);
         assert_eq!(sut.outputs().count(), 0);
         assert_eq!(items[2].1, ["mixed.o"]);
-        assert!(matches!(items[2].0, Role::Input(_)));
+        assert!(matches!(items[2].0, Role::Input { .. }));
         assert_eq!(compiled_files(&sut), ["a.c"]);
     }
 
@@ -1185,7 +1152,7 @@ mod tests {
 
         let roles: Vec<&Role> = sut.arguments().skip(1).map(|item| &item.role).collect();
         assert_eq!(roles[1], &Role::Flag(PassEffect::Configures(Linking)));
-        assert!(matches!(roles[2], Role::Input(_)));
+        assert!(matches!(roles[2], Role::Input { .. }));
         assert_eq!(compiled_files(&sut), ["a.cpp"]);
     }
 

@@ -13,7 +13,7 @@ use super::Entry;
 use super::path_format::{ResolveFn, resolver_for};
 use crate::config;
 use log::warn;
-use semantic::{Argument, FileRef, Recognized, Role, Step};
+use semantic::{Argument, Recognized, Role, Step};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -75,9 +75,7 @@ impl CommandConverter {
         let compiles: Vec<(&Path, &[&Argument], Option<&Path>)> = steps
             .iter()
             .filter_map(|step| match step {
-                Step::Compile { source: FileRef::Resolved { path, .. }, arguments, output } => {
-                    Some((path.as_path(), arguments.as_slice(), *output))
-                }
+                Step::Compile { source, arguments, output } => Some((*source, arguments.as_slice(), *output)),
                 _ => None,
             })
             .collect();

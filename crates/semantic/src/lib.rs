@@ -44,7 +44,7 @@
 //!   the [`Tool`]
 //! - [`Tool`] - the call-level facts: the family id and its [`SourceMode`]
 //! - [`Interpretation`] - a recognized call as classified [`Argument`]
-//! - [`Argument`], [`Role`], [`FileRef`], [`FileType`] - one item and what
+//! - [`Argument`], [`Role`], [`FileType`] - one item and what
 //!   it means
 //! - [`PassEffect`] - how an argument affects the compilation pipeline
 //! - [`CompilerHints`] - caller-supplied overrides for which executables are
@@ -60,7 +60,7 @@ mod interpretation;
 pub mod testing;
 
 pub use interpretation::{
-    Argument, CompilerPass, FileRef, FileType, Interpretation, PassEffect, Provenance, Role, SourceMode, Step,
+    Argument, CompilerPass, FileType, Interpretation, PassEffect, Provenance, Role, SourceMode, Step,
 };
 pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer};
 pub use interpreters::compilers::identity::SpellingError;
