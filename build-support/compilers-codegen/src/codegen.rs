@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
 use crate::yaml_types::Count;
 
@@ -38,7 +38,7 @@ pub fn pattern_to_rust(pattern: &str, count: Option<Count>) -> String {
 }
 
 /// Map a pass-effect string to its Rust `PassEffect` expression.
-pub fn effect_to_rust(effect: &str) -> Result<&'static str> {
+fn effect_to_rust(effect: &str) -> Result<&'static str> {
     match effect {
         "configures_preprocessing" => Ok("PassEffect::Configures(CompilerPass::Preprocessing)"),
         "configures_compiling" => Ok("PassEffect::Configures(CompilerPass::Compiling)"),
@@ -50,7 +50,7 @@ pub fn effect_to_rust(effect: &str) -> Result<&'static str> {
         "info_and_exit" => Ok("PassEffect::InfoAndExit"),
         "driver_option" => Ok("PassEffect::DriverOption"),
         "none" => Ok("PassEffect::None"),
-        other => bail!("unknown effect value '{}'", other),
+        other => bail!("unknown result value '{}'", other),
     }
 }
 
@@ -70,9 +70,6 @@ pub fn result_to_rust(result: &str, pass: Option<&str>) -> Result<String> {
         ("output", None) => Ok("RuleKind::Output(None)".to_string()),
         ("output", Some(pass)) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
         (_, Some(_)) => bail!("'pass' goes only with 'result: output'"),
-        (other, None) => Ok(format!(
-            "RuleKind::Effect({})",
-            effect_to_rust(other).with_context(|| format!("unknown result value '{other}'"))?
-        )),
+        (other, None) => Ok(format!("RuleKind::Effect({})", effect_to_rust(other)?)),
     }
 }
