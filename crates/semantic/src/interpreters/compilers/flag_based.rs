@@ -14,7 +14,7 @@ use super::super::matchers::{
 use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
-    Arguments, CompilerPass, Execution, FileRef, Interpretation, OutputSpelling, PassEffect, RecognizeResult,
+    Argument, CompilerPass, Execution, FileRef, Interpretation, OutputSpelling, PassEffect, RecognizeResult,
     Recognized, Role, SourceMode,
 };
 use std::path::{Path, PathBuf};
@@ -175,7 +175,7 @@ impl FlagBasedInterpreter {
         let mut arguments: Tagged = Vec::with_capacity(items.len() + before.len() + after.len() + 1);
         if launcher_len > 0 {
             let launcher = execution.arguments.get(..launcher_len).unwrap_or_default().to_vec();
-            arguments.push((Provenance::CommandLine, Arguments { args: launcher, role: Role::Launcher }));
+            arguments.push((Provenance::CommandLine, Argument { tokens: launcher, role: Role::Launcher }));
         }
         // The compiler stays first (a launcher always has one after it);
         // environment words that go first follow it.
@@ -208,7 +208,7 @@ enum Class {
 }
 
 /// Items tagged with where they came from, in output order.
-type Tagged = Vec<(Provenance, Arguments)>;
+type Tagged = Vec<(Provenance, Argument)>;
 
 /// A run of argv tokens that mean one thing.
 struct Parsed {
@@ -217,7 +217,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn into_arguments(self, executable: &Path) -> Arguments {
+    fn into_arguments(self, executable: &Path) -> Argument {
         let role = match self.class {
             Class::Compiler => Role::Compiler { path: executable.to_path_buf() },
             Class::Source(path) => {
@@ -230,7 +230,7 @@ impl Parsed {
             Class::Flag(effect) => Role::Flag(effect),
             Class::ArgumentsFile(path) => Role::ArgumentsFile { path: PathBuf::from(path) },
         };
-        Arguments { args: self.tokens, role }
+        Argument { tokens: self.tokens, role }
     }
 }
 
@@ -260,7 +260,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             // A bare `@` names no file; keep it as a plain flag so the entry
             // still holds it.
             let class = if path.is_empty() {
-                Class::Flag(PassEffect::None)
+                Class::Flag(PassEffect::Unknown)
             } else {
                 Class::ArgumentsFile(path.to_string())
             };
@@ -270,23 +270,6 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
         }
 
         if let Some(match_result) = flag_analyzer.match_flag(&args[i..]) {
-            // Handle pass-through first (early exit)
-            if matches!(match_result.rule.kind, RuleKind::Effect(PassEffect::PassThrough)) {
-                result.push(Parsed {
-                    tokens: vec![token.clone()],
-                    class: Class::Flag(PassEffect::PassThrough),
-                });
-                i += 1;
-                while i < args.len() {
-                    result.push(Parsed {
-                        tokens: vec![args[i].clone()],
-                        class: Class::Flag(PassEffect::Configures(CompilerPass::Linking)),
-                    });
-                    i += 1;
-                }
-                break;
-            }
-
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
@@ -321,7 +304,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             result.push(Parsed { tokens, class });
             i += consumed_count;
         } else if token.starts_with('-') || (slash_prefix && token.starts_with('/')) {
-            result.push(Parsed { tokens: vec![token.clone()], class: Class::Flag(PassEffect::None) });
+            result.push(Parsed { tokens: vec![token.clone()], class: Class::Flag(PassEffect::Unknown) });
             i += 1;
         } else {
             result.push(Parsed { tokens: vec![token.clone()], class: Class::Source(token.clone()) });
@@ -402,7 +385,7 @@ fn interpret_environment(
             EnvPosition::Prepend => &mut before,
             EnvPosition::Append => &mut after,
         };
-        let words = Arguments { args: item.words, role: Role::Flag(item.effect) };
+        let words = Argument { tokens: item.words, role: Role::Flag(item.effect) };
         target.push((Provenance::Environment(item.variable.to_string()), words));
     }
 
@@ -485,6 +468,7 @@ mod flag_table_invariants {
                     FlagPattern::Prefix(_, n) => {
                         assert!(n <= 1, "Output rule {:?} must take 0 or 1 extra args", flag)
                     }
+                    FlagPattern::Rest(_) => panic!("Output rule {:?} must not take the rest", flag),
                 }
             }
         }
@@ -605,26 +589,29 @@ mod flag_table_invariants {
 }
 
 #[cfg(test)]
-mod pass_through_tests {
+mod count_rest_tests {
     use super::*;
     use crate::interpreters::matchers::{FlagAnalyzer, FlagPattern, FlagRule};
 
     #[test]
-    fn test_pass_through_flag_stops_parsing() {
-        static PASS_THROUGH_FLAGS: std::sync::LazyLock<Vec<FlagRule>> = std::sync::LazyLock::new(|| {
+    fn test_rest_flag_takes_every_remaining_token() {
+        static REST_FLAGS: std::sync::LazyLock<Vec<FlagRule>> = std::sync::LazyLock::new(|| {
             let mut flags = vec![
                 FlagRule::new(
                     FlagPattern::Exactly("-c", 0),
                     RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling)),
                 ),
-                FlagRule::new(FlagPattern::Exactly("/link", 0), RuleKind::Effect(PassEffect::PassThrough)),
+                FlagRule::new(
+                    FlagPattern::Rest("/link"),
+                    RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking)),
+                ),
                 FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output),
             ];
             flags.sort_by_key(|b| std::cmp::Reverse(b.pattern.flag().len()));
             flags
         });
 
-        let analyzer = FlagAnalyzer::new(&PASS_THROUGH_FLAGS);
+        let analyzer = FlagAnalyzer::new(&REST_FLAGS);
         let args = vec![
             "cl".to_string(),
             "-c".to_string(),
@@ -634,25 +621,21 @@ mod pass_through_tests {
             "/OUT:foo.exe".to_string(),
         ];
 
-        let result = classify(&analyzer, &args, false);
+        let sut = classify(&analyzer, &args, false);
 
         // cl (compiler)
-        assert!(matches!(result[0].class, Class::Compiler));
+        assert!(matches!(sut[0].class, Class::Compiler));
         // -c (stops at assembling)
         assert!(
-            matches!(result[1].class, Class::Flag(effect) if effect == PassEffect::StopsAt(CompilerPass::Assembling))
+            matches!(sut[1].class, Class::Flag(effect) if effect == PassEffect::StopsAt(CompilerPass::Assembling))
         );
         // foo.c (source)
-        assert!(matches!(result[2].class, Class::Source(_)));
-        // /link (pass-through marker)
-        assert!(matches!(result[3].class, Class::Flag(effect) if effect == PassEffect::PassThrough));
-        // /SUBSYSTEM:CONSOLE (linker arg)
+        assert!(matches!(sut[2].class, Class::Source(_)));
+        // /link and its tail (one argument)
+        assert_eq!(sut.len(), 4);
+        assert_eq!(sut[3].tokens, ["/link", "/SUBSYSTEM:CONSOLE", "/OUT:foo.exe"]);
         assert!(
-            matches!(result[4].class, Class::Flag(effect) if effect == PassEffect::Configures(CompilerPass::Linking))
-        );
-        // /OUT:foo.exe (linker arg)
-        assert!(
-            matches!(result[5].class, Class::Flag(effect) if effect == PassEffect::Configures(CompilerPass::Linking))
+            matches!(sut[3].class, Class::Flag(effect) if effect == PassEffect::Configures(CompilerPass::Linking))
         );
     }
 }
@@ -710,8 +693,7 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(flags);
         let args = vec!["cl".to_string(), "/c".to_string(), "foo.c".to_string()];
         let result = classify(&analyzer, &args, true);
-        // /c should be an unrecognized flag (effect None) since slash_prefix is true
-        assert!(matches!(result[1].class, Class::Flag(PassEffect::None)));
+        assert!(matches!(result[1].class, Class::Flag(PassEffect::Unknown)));
     }
 
     #[test]
@@ -781,8 +763,8 @@ mod environment_mapping_tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn collect_args(words: &[(Provenance, Arguments)]) -> Vec<String> {
-        words.iter().flat_map(|(_, item)| item.args.clone()).collect()
+    fn collect_args(words: &[(Provenance, Argument)]) -> Vec<String> {
+        words.iter().flat_map(|(_, item)| item.tokens.clone()).collect()
     }
 
     #[test]
@@ -928,7 +910,7 @@ mod environment_mapping_tests {
             let call = Call { execution, launcher_len: 0, inline_response_files: false };
             let sut: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
-                    interpretation.arguments().flat_map(|item| item.args.clone()).collect()
+                    interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
                 }
                 _ => panic!("expected a recognized command for {input}"),
             };
@@ -977,7 +959,7 @@ mod environment_mapping_tests {
             let call = Call { execution, launcher_len: 0, inline_response_files: false };
             let sut: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
-                    interpretation.arguments().flat_map(|item| item.args.clone()).collect()
+                    interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
                 }
                 _ => panic!("expected a recognized command for {input}"),
             };

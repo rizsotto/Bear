@@ -145,6 +145,9 @@ impl WrapperTable {
                     pattern
                 );
             }
+            if option.match_.count == Some(Count::Rest) {
+                bail!("{}: wrapper option '{}' must not use 'count: rest'", yaml_file, pattern);
+            }
         }
         Ok(())
     }
@@ -202,13 +205,60 @@ pub struct FlagEntry {
     pub result: String,
 }
 
+/// How many argv tokens follow a matched flag: a number, or `rest` for all
+/// the tokens left in the current list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Count {
+    Fixed(u32),
+    Rest,
+}
+
+impl<'de> Deserialize<'de> for Count {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Number(u32),
+            Word(String),
+        }
+
+        match Raw::deserialize(deserializer)? {
+            Raw::Number(n) => Ok(Count::Fixed(n)),
+            Raw::Word(word) if word == "rest" => Ok(Count::Rest),
+            Raw::Word(word) => {
+                Err(serde::de::Error::custom(format!("count must be a number or 'rest', got '{word}'")))
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct FlagMatch {
     pub pattern: String,
-    pub count: Option<u32>,
+    pub count: Option<Count>,
+}
+
+impl FlagEntry {
+    /// `count: rest` consumes tokens a rule cannot turn into an output file.
+    pub fn validate(&self) -> Result<()> {
+        self.match_.validate()?;
+        if self.match_.count == Some(Count::Rest) && self.result == "output" {
+            bail!("pattern '{}': 'count: rest' cannot go with 'result: output'", self.match_.pattern);
+        }
+        Ok(())
+    }
 }
 
 impl FlagMatch {
+    /// `count: rest` takes the rest of the token list, so the pattern must
+    /// be one exact token.
+    pub fn validate(&self) -> Result<()> {
+        if self.count == Some(Count::Rest) && (self.pattern.contains('*') || self.pattern.contains('{')) {
+            bail!("pattern '{}': 'count: rest' needs an exact token (no '*' or '{{ }}' forms)", self.pattern);
+        }
+        Ok(())
+    }
+
     /// Compute the flag name length as `FlagPattern::flag()` would return it.
     pub fn name_len(&self) -> usize {
         let pattern = &self.pattern;

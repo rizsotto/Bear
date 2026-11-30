@@ -59,10 +59,10 @@ flags:
     result: stops_at_compiling
   - match: {pattern: "-n"}
     result: stops_at_compiling
-  - match: {pattern: "--run_linker"}
-    result: pass_through
-  - match: {pattern: "-z"}
-    result: pass_through
+  - match: {pattern: "--run_linker", count: rest}
+    result: configures_linking
+  - match: {pattern: "-z", count: rest}
+    result: configures_linking
 
   # --- Preprocessing ---
   - match: {pattern: "--include_path=*"}

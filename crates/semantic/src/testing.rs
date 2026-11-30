@@ -3,7 +3,7 @@
 use super::interpretation::Provenance;
 use super::interpreters::matchers::source::file_type_of;
 use super::{
-    Arguments, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Recognized, Role, SourceMode,
+    Argument, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Recognized, Role, SourceMode,
 };
 use intercept::Execution;
 use std::collections::HashMap;
@@ -86,7 +86,7 @@ impl Interpretation {
                     },
                     Item::Flag(effect) => Role::Flag(*effect),
                 };
-                let item = Arguments { args: args.iter().map(|arg| arg.to_string()).collect(), role };
+                let item = Argument { tokens: args.iter().map(|arg| arg.to_string()).collect(), role };
                 (Provenance::CommandLine, item)
             })
             .collect();
@@ -146,8 +146,8 @@ mod tests {
     #[test]
     fn output_argument_path_updater_reaches_a_glued_path() {
         // arrange
-        let sut = Arguments {
-            args: vec!["-omain.o".to_string()],
+        let sut = Argument {
+            tokens: vec!["-omain.o".to_string()],
             role: Role::Output {
                 flag: "-o".to_string(),
                 path: PathBuf::from("main.o"),

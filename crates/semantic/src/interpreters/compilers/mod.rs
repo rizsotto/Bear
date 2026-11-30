@@ -131,6 +131,10 @@ mod tests {
     fn none() -> Item {
         Flag(PassEffect::None)
     }
+    /// Short alias for `Flag(PassEffect::Unknown)`.
+    fn unknown() -> Item {
+        Flag(PassEffect::Unknown)
+    }
     /// Short alias for `Flag(PassEffect::DriverOption)`.
     fn driver() -> Item {
         Flag(PassEffect::DriverOption)
@@ -530,7 +534,7 @@ mod tests {
                     (Compiler, vec!["gcc"]),
                     (stops_at(CompilerPass::Assembling), vec!["-c"]),
                     (Source { binary: false }, vec!["main.c"]),
-                    (none(), vec!["@"]),
+                    (unknown(), vec!["@"]),
                 ],
             );
         }
@@ -1899,7 +1903,7 @@ mod tests {
                     (configures(CompilerPass::Compiling), vec!["-Xcompiler"]),
                     (none(), vec!["-Wall"]),
                     (configures(CompilerPass::Linking), vec!["-Xlinker"]),
-                    (none(), vec!["-rpath=/usr/lib"]),
+                    (unknown(), vec!["-rpath=/usr/lib"]),
                     (Source { binary: false }, vec!["main.cu"]),
                 ],
             );

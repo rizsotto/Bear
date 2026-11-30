@@ -2,7 +2,7 @@
 
 //! The interpretation of a recognized compiler call.
 //!
-//! An [`Interpretation`] keeps the call as a list of [`Arguments`], each with
+//! An [`Interpretation`] keeps the call as a list of [`Argument`], each with
 //! its raw tokens and its [`Role`]. Everything a consumer wants to know is a
 //! view over that list: the arguments in output order, where each came from,
 //! the inputs and outputs, the passes each input goes through, and the
@@ -26,13 +26,13 @@ pub struct Interpretation {
     /// (if any), compiler, environment words that go first, the command line
     /// with read response files spliced in where the `@file` stood,
     /// environment words that go last.
-    arguments: Vec<(Provenance, Arguments)>,
+    arguments: Vec<(Provenance, Argument)>,
 }
 
 /// One item of a call: the raw tokens as written, and what they mean.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Arguments {
-    pub args: Vec<String>,
+pub struct Argument {
+    pub tokens: Vec<String>,
     pub role: Role,
 }
 
@@ -106,7 +106,7 @@ pub enum Step<'a> {
     /// One compilation of `source`, with the arguments that belong to it.
     Compile {
         source: &'a FileRef,
-        arguments: Vec<&'a Arguments>,
+        arguments: Vec<&'a Argument>,
     },
     Link {
         inputs: Vec<&'a FileRef>,
@@ -153,10 +153,10 @@ pub enum PassEffect {
     StopsAt(CompilerPass),
     InfoAndExit,
     DriverOption,
-    /// Indicates remaining arguments should be passed through without interpretation.
-    /// Used for flags like MSVC's `/link` that forward all subsequent args to a different tool.
-    PassThrough,
+    /// A known flag the flag table says has no effect.
     None,
+    /// No rule matched these tokens.
+    Unknown,
 }
 
 /// Represents different compiler passes that an argument might affect.
@@ -216,7 +216,7 @@ impl FileRef {
     }
 }
 
-impl Arguments {
+impl Argument {
     /// The tokens to write for this item. Input and output paths go through
     /// `path_updater`, an output is spelled the way the build wrote it. The
     /// rest is written as it came.
@@ -226,7 +226,7 @@ impl Arguments {
                 vec![path_updater(path).to_string_lossy().to_string()]
             }
             Role::Output { flag, path, spelling } => spelling.as_arguments(flag, &path_updater(path)),
-            _ => self.args.clone(),
+            _ => self.tokens.clone(),
         }
     }
 }
@@ -235,7 +235,7 @@ impl Interpretation {
     pub(crate) fn new(
         interpreted_by: &'static str,
         source_mode: SourceMode,
-        arguments: Vec<(Provenance, Arguments)>,
+        arguments: Vec<(Provenance, Argument)>,
     ) -> Self {
         Self { interpreted_by, source_mode, arguments }
     }
@@ -247,12 +247,12 @@ impl Interpretation {
 
     /// The items in output order: launcher, compiler, environment words that
     /// go first, the command line, environment words that go last.
-    pub fn arguments(&self) -> impl Iterator<Item = &Arguments> {
+    pub fn arguments(&self) -> impl Iterator<Item = &Argument> {
         self.arguments.iter().map(|(_, item)| item)
     }
 
     /// The same items as [`arguments`](Self::arguments), each with where it came from.
-    pub fn provenance(&self) -> impl Iterator<Item = (&Provenance, &Arguments)> {
+    pub fn provenance(&self) -> impl Iterator<Item = (&Provenance, &Argument)> {
         self.arguments.iter().map(|(provenance, item)| (provenance, item))
     }
 
@@ -351,14 +351,13 @@ impl Interpretation {
 
     /// The arguments of a compile step. Link-only items and libraries are
     /// left out. With `only`, the other inputs are left out too.
-    fn compile_arguments<'a>(&'a self, only: Option<&'a FileRef>) -> Vec<&'a Arguments> {
+    fn compile_arguments<'a>(&'a self, only: Option<&'a FileRef>) -> Vec<&'a Argument> {
         self.arguments()
             .filter(|item| {
                 !matches!(
                     item.role,
                     Role::Flag(PassEffect::Configures(CompilerPass::Linking))
                         | Role::Flag(PassEffect::StopsAt(CompilerPass::Linking))
-                        | Role::Flag(PassEffect::PassThrough)
                 )
             })
             .filter(|item| match &item.role {
@@ -542,7 +541,7 @@ mod tests {
         let steps = sut.steps();
 
         let Step::Compile { arguments, .. } = &steps[0] else { panic!("expected a compile step") };
-        let tokens: Vec<&str> = arguments.iter().flat_map(|a| a.args.iter().map(String::as_str)).collect();
+        let tokens: Vec<&str> = arguments.iter().flat_map(|a| a.tokens.iter().map(String::as_str)).collect();
         assert_eq!(tokens, ["gcc", "-O2", "a.c", "-o", "app"]);
     }
 
@@ -561,9 +560,9 @@ mod tests {
         assert_eq!(sut.passes(&lib).map(|r| (*r.start(), *r.end())), Some((Linking, Linking)));
     }
 
-    fn output(flag: &str, spelling: OutputSpelling, args: &[&str]) -> Arguments {
-        Arguments {
-            args: args.iter().map(|s| s.to_string()).collect(),
+    fn output(flag: &str, spelling: OutputSpelling, args: &[&str]) -> Argument {
+        Argument {
+            tokens: args.iter().map(|s| s.to_string()).collect(),
             role: Role::Output { flag: flag.to_string(), path: PathBuf::from("main.o"), spelling },
         }
     }
@@ -588,25 +587,25 @@ mod tests {
         for (sut, expected) in cases {
             let actual = sut.as_arguments(updater);
 
-            assert_eq!(actual, expected, "case {:?}", sut.args);
+            assert_eq!(actual, expected, "case {:?}", sut.tokens);
         }
     }
 
     #[test]
     fn as_arguments_rewrites_resolved_inputs_and_keeps_the_rest() {
         let updater: &dyn Fn(&Path) -> Cow<Path> = &|path| Cow::Owned(Path::new("/b").join(path));
-        let input = Arguments {
-            args: vec!["a.c".to_string()],
+        let input = Argument {
+            tokens: vec!["a.c".to_string()],
             role: Role::Input(FileRef::Resolved { path: PathBuf::from("a.c"), file_type: FileType::Source }),
         };
-        let library = Arguments { args: vec!["-lm".to_string()], role: Role::Input(unresolved("m")) };
-        let flag = Arguments { args: vec!["-O2".to_string()], role: Role::Flag(PassEffect::None) };
-        let file = Arguments {
-            args: vec!["@x.rsp".to_string()],
+        let library = Argument { tokens: vec!["-lm".to_string()], role: Role::Input(unresolved("m")) };
+        let flag = Argument { tokens: vec!["-O2".to_string()], role: Role::Flag(PassEffect::None) };
+        let file = Argument {
+            tokens: vec!["@x.rsp".to_string()],
             role: Role::ArgumentsFile { path: PathBuf::from("x.rsp") },
         };
-        let compiler = Arguments {
-            args: vec!["gcc".to_string()],
+        let compiler = Argument {
+            tokens: vec!["gcc".to_string()],
             role: Role::Compiler { path: PathBuf::from("/usr/bin/gcc") },
         };
 
@@ -618,7 +617,7 @@ mod tests {
     }
 
     fn words(sut: &Interpretation) -> Vec<String> {
-        sut.arguments().flat_map(|item| item.args.iter().cloned()).collect()
+        sut.arguments().flat_map(|item| item.tokens.iter().cloned()).collect()
     }
 
     fn execution(executable: &str, argv: &[&str]) -> Execution {
@@ -630,13 +629,13 @@ mod tests {
     fn a_launcher_is_an_item_before_the_compiler() {
         let sut = interpret("/usr/bin/distcc", &["distcc", "-j", "4", "gcc", "-c", "a.c"]);
 
-        let items: Vec<&Arguments> = sut.arguments().take(3).collect();
+        let items: Vec<&Argument> = sut.arguments().take(3).collect();
 
-        assert_eq!(items[0].args, ["distcc", "-j", "4"]);
+        assert_eq!(items[0].tokens, ["distcc", "-j", "4"]);
         assert_eq!(items[0].role, Role::Launcher);
-        assert_eq!(items[1].args, ["gcc"]);
+        assert_eq!(items[1].tokens, ["gcc"]);
         assert_eq!(items[1].role, Role::Compiler { path: PathBuf::from("gcc") });
-        assert_eq!(items[2].args, ["-c"]);
+        assert_eq!(items[2].tokens, ["-c"]);
         assert_eq!(sut.interpreted_by, "gcc");
     }
 
@@ -657,7 +656,7 @@ mod tests {
                 .arguments()
                 .find(|item| matches!(item.role, Role::Compiler { .. }))
                 .expect("a compiler item");
-            assert_eq!(compiler.args, [token], "case {argv:?}");
+            assert_eq!(compiler.tokens, [token], "case {argv:?}");
             assert_eq!(compiler.role, Role::Compiler { path: PathBuf::from(path) }, "case {argv:?}");
         }
     }
@@ -668,7 +667,7 @@ mod tests {
             Provenance::ResponseFile(path) => format!("file {}", path.display()),
             Provenance::Environment(variable) => format!("env {variable}"),
         };
-        sut.provenance().map(|(provenance, item)| (name(provenance), item.args.join(" "))).collect()
+        sut.provenance().map(|(provenance, item)| (name(provenance), item.tokens.join(" "))).collect()
     }
 
     // Requirements: output-env-derived-flags
@@ -756,8 +755,8 @@ mod tests {
 
         // The lone -o is a plain flag; the next argv token is classified on its own.
         let items: Vec<(&Role, &[String])> =
-            sut.arguments().skip(1).map(|i| (&i.role, &i.args[..])).collect();
-        assert_eq!(items[1].0, &Role::Flag(PassEffect::None));
+            sut.arguments().skip(1).map(|i| (&i.role, &i.tokens[..])).collect();
+        assert_eq!(items[1].0, &Role::Flag(PassEffect::Unknown));
         assert_eq!(items[1].1, ["-o"]);
         assert_eq!(sut.outputs().count(), 0);
         assert_eq!(items[2].1, ["mixed.o"]);
@@ -778,8 +777,8 @@ mod tests {
 
         for sut in [present, absent] {
             let item =
-                sut.arguments().find(|item| item.args.first().map(String::as_str) == Some("-install_name"));
-            assert_eq!(item.expect("the flag item").args, ["-install_name", "@rpath/libfoo.dylib"]);
+                sut.arguments().find(|item| item.tokens.first().map(String::as_str) == Some("-install_name"));
+            assert_eq!(item.expect("the flag item").tokens, ["-install_name", "@rpath/libfoo.dylib"]);
             assert!(sut.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
             assert!(provenance_of(&sut).iter().all(|(origin, _)| origin == "argv"));
         }
@@ -793,8 +792,8 @@ mod tests {
 
         let sut = inlined(&dir, "/usr/bin/clang", &["clang", "-rpath", "@loader_path", "a.o", "-o", "app"]);
 
-        let item = sut.arguments().find(|item| item.args.first().map(String::as_str) == Some("-rpath"));
-        assert_eq!(item.expect("the flag item").args, ["-rpath", "@loader_path"]);
+        let item = sut.arguments().find(|item| item.tokens.first().map(String::as_str) == Some("-rpath"));
+        assert_eq!(item.expect("the flag item").tokens, ["-rpath", "@loader_path"]);
         assert!(sut.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
     }
 
@@ -807,7 +806,7 @@ mod tests {
         let sut = inlined(&dir, "cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp"]);
 
         let last = sut.arguments().last().expect("an item");
-        assert_eq!(last.args, ["@x.rsp"]);
+        assert_eq!(last.tokens, ["/link", "@x.rsp"]);
         assert_eq!(last.role, Role::Flag(PassEffect::Configures(Linking)));
     }
 
@@ -857,7 +856,7 @@ mod tests {
             ]
         );
         let kept: Vec<&Role> =
-            sut.arguments().filter(|i| i.args[0].starts_with('@')).map(|i| &i.role).collect();
+            sut.arguments().filter(|i| i.tokens[0].starts_with('@')).map(|i| &i.role).collect();
         assert_eq!(
             kept,
             [
@@ -879,7 +878,7 @@ mod tests {
         assert_eq!(words.iter().filter(|w| *w == "-DBEFORE").count(), 16);
         assert_eq!(words.iter().filter(|w| *w == "@loop.rsp").count(), 1);
         assert_eq!(compiled_files(&sut), ["a.c"]);
-        let last = sut.arguments().find(|i| i.args[0] == "@loop.rsp").expect("the left over reference");
+        let last = sut.arguments().find(|i| i.tokens[0] == "@loop.rsp").expect("the left over reference");
         assert_eq!(last.role, Role::ArgumentsFile { path: PathBuf::from("loop.rsp") });
     }
 
@@ -892,9 +891,8 @@ mod tests {
         let sut = inlined(&dir, "cl", &["cl", "@l.rsp", "a.cpp"]);
 
         let roles: Vec<&Role> = sut.arguments().skip(1).map(|item| &item.role).collect();
-        assert_eq!(roles[1], &Role::Flag(PassEffect::PassThrough));
-        assert_eq!(roles[2], &Role::Flag(PassEffect::Configures(Linking)));
-        assert!(matches!(roles[3], Role::Input(_)));
+        assert_eq!(roles[1], &Role::Flag(PassEffect::Configures(Linking)));
+        assert!(matches!(roles[2], Role::Input(_)));
         assert_eq!(compiled_files(&sut), ["a.cpp"]);
     }
 
@@ -927,7 +925,7 @@ mod tests {
             let sut = recognize(&CompilerInterpreter::default(), execution(executable, &argv));
 
             let item = sut.arguments().nth(1).expect("the second item");
-            assert_eq!(item.args, ["@args.rsp"], "case {argv:?}");
+            assert_eq!(item.tokens, ["@args.rsp"], "case {argv:?}");
             assert_eq!(item.role, Role::ArgumentsFile { path: PathBuf::from("args.rsp") }, "case {argv:?}");
             assert_eq!(compiled_files(&sut).len(), 1, "case {argv:?}");
         }
@@ -938,26 +936,21 @@ mod tests {
     fn a_flag_value_that_looks_like_a_response_file_stays_a_value() {
         let sut = interpret("/usr/bin/clang", &["clang", "-install_name", "@rpath/x", "a.o"]);
 
-        let items: Vec<&Arguments> = sut.arguments().collect();
+        let items: Vec<&Argument> = sut.arguments().collect();
 
-        assert_eq!(items[1].args, ["-install_name", "@rpath/x"]);
+        assert_eq!(items[1].tokens, ["-install_name", "@rpath/x"]);
         assert!(matches!(items[1].role, Role::Flag(_)));
     }
 
     // Requirements: output-response-file-inlining
     #[test]
-    fn after_link_every_token_is_a_link_flag_a_response_file_included() {
+    fn after_link_every_token_is_one_link_flag_a_response_file_included() {
         let sut = interpret("cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp", "foo.lib"]);
 
-        let roles: Vec<&Role> = sut.arguments().skip(3).map(|item| &item.role).collect();
+        let items: Vec<&Argument> = sut.arguments().skip(3).collect();
 
-        assert_eq!(
-            roles,
-            [
-                &Role::Flag(PassEffect::PassThrough),
-                &Role::Flag(PassEffect::Configures(Linking)),
-                &Role::Flag(PassEffect::Configures(Linking)),
-            ]
-        );
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].tokens, ["/link", "@x.rsp", "foo.lib"]);
+        assert_eq!(items[0].role, Role::Flag(PassEffect::Configures(Linking)));
     }
 }

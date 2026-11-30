@@ -83,6 +83,7 @@ The `pattern` string encodes both the flag name and how it consumes arguments:
 |---------------|-----------------|------------------------------------------------|
 | `-flag`       | `-c`            | Exact match, no additional arguments           |
 | `-flag` + count | `-x` count: 1 | Exact match with N separate arguments          |
+| `-flag` + `count: rest` | `/link` | Exact match, takes every remaining token of the list |
 | `-flag*`      | `-W*`           | Prefix match (anything starting with `-W`)     |
 | `-flag*` + count | `-Xarch*` count: 1 | Prefix match with N separate arguments   |
 | `-flag{ }*`   | `-D{ }*`        | Exact match, value glued or as separate arg    |
@@ -95,6 +96,11 @@ The `{}` pair means the separator is optional:
 - `{ }` -- the space between flag and value is optional (value can be glued: `-Dfoo` or separate: `-D foo`)
 - `{=}` -- the `=` between flag and value is optional (value can follow `=`: `--std=c99` or be separate: `--std c99`)
 - `{:}` -- the `:` between flag and value is optional (value can follow `:`: `/std:c++20` or be separate: `/std c++20`)
+
+`count: rest` makes the match one argument that holds the flag and all the
+tokens after it in the current list (the command line, or one response file).
+Use it with an exact token only. An `@x` among those tokens is not read as a
+response file. A flag like `/link` pairs it with `result: configures_linking`.
 
 ## Result values
 
@@ -112,7 +118,6 @@ The `result` field describes what the flag means semantically:
 | `stops_at_assembling`       | Stop compilation after assembling           |
 | `info_and_exit`             | Print info and exit (e.g. `--version`)      |
 | `driver_option`             | Driver/toolchain behavior flag              |
-| `pass_through`              | Stop parsing; remaining args go to linker   |
 | `none`                      | No specific semantic effect                 |
 
 ## Ignore filters
@@ -200,7 +205,7 @@ containing `*` or `{` at codegen time, because the unwrap loop that consumes
 this data only compares argv tokens for equality -- it does not implement
 prefix or glued-value matching. `count` is how many following argv tokens
 the option's value consumes, so the skip loop advances `1 + count` slots per
-matched option.
+matched option. `count: rest` is not accepted here.
 
 The *absence* of `options:` is itself the contract: "argv[1] is the real
 compiler" (true for ccache, sccache, and icecc; distcc is the one launcher

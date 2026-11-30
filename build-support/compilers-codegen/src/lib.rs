@@ -79,6 +79,7 @@ impl ResolvedTable {
         out.push_str(&format!("// Generated from compilers/{} -- DO NOT EDIT\n", self.names.yaml_file));
         out.push_str(&format!("static {}: [FlagRule; {}] = [\n", self.names.static_name, self.flags.len()));
         for entry in &self.flags {
+            entry.validate().with_context(|| format!("flag '{}'", entry.match_.pattern))?;
             let pattern_rust = pattern_to_rust(&entry.match_.pattern, entry.match_.count);
             let result_rust =
                 result_to_rust(&entry.result).with_context(|| format!("flag '{}'", entry.match_.pattern))?;
@@ -467,7 +468,8 @@ mod tests {
     use super::*;
     use crate::codegen::pattern_to_rust;
     use crate::yaml_types::{
-        CompilerIdentity, EnvEntry, EnvMapping, FlagMatch, Kind, RecognizeEntry, SourceMode, Syntax,
+        CompilerIdentity, Count, EnvEntry, EnvMapping, FlagEntry, FlagMatch, Kind, RecognizeEntry,
+        SourceMode, Syntax,
     };
 
     // -- pattern_to_rust tests --
@@ -499,7 +501,7 @@ mod tests {
 
     #[test]
     fn pattern_prefix_with_eq_and_count() {
-        assert_eq!(pattern_to_rust("-std=*", Some(2)), "FlagPattern::Prefix(\"-std=\", 2)");
+        assert_eq!(pattern_to_rust("-std=*", Some(Count::Fixed(2))), "FlagPattern::Prefix(\"-std=\", 2)");
     }
 
     #[test]
@@ -514,7 +516,49 @@ mod tests {
 
     #[test]
     fn pattern_exactly_with_count() {
-        assert_eq!(pattern_to_rust("-c", Some(1)), "FlagPattern::Exactly(\"-c\", 1)");
+        assert_eq!(pattern_to_rust("-c", Some(Count::Fixed(1))), "FlagPattern::Exactly(\"-c\", 1)");
+    }
+
+    #[test]
+    fn pattern_exactly_with_count_rest() {
+        assert_eq!(pattern_to_rust("/link", Some(Count::Rest)), "FlagPattern::Rest(\"/link\")");
+    }
+
+    #[test]
+    fn count_rest_needs_an_exact_token() {
+        let m = FlagMatch { pattern: "-Wl,*".to_string(), count: Some(Count::Rest) };
+
+        let sut = m.validate();
+
+        assert!(sut.is_err());
+    }
+
+    #[test]
+    fn count_rest_cannot_be_an_output() {
+        let entry = FlagEntry {
+            match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
+            result: "output".to_string(),
+        };
+
+        let sut = entry.validate();
+
+        assert!(sut.is_err());
+    }
+
+    #[test]
+    fn count_parses_a_number_or_rest() {
+        let cases = [
+            ("{pattern: \"-x\", count: 2}", Some(Some(Count::Fixed(2)))),
+            ("{pattern: \"/link\", count: rest}", Some(Some(Count::Rest))),
+            ("{pattern: \"-x\"}", Some(None)),
+            ("{pattern: \"-x\", count: some}", None),
+        ];
+
+        for (yaml, expected) in cases {
+            let sut = serde_saphyr::from_str::<FlagMatch>(yaml).ok().map(|m| m.count);
+
+            assert_eq!(sut, expected, "case {yaml}");
+        }
     }
 
     // -- result_to_rust tests --
@@ -531,7 +575,6 @@ mod tests {
         assert!(result_to_rust("stops_at_assembling").is_ok());
         assert!(result_to_rust("info_and_exit").is_ok());
         assert!(result_to_rust("driver_option").is_ok());
-        assert!(result_to_rust("pass_through").is_ok());
         assert!(result_to_rust("none").is_ok());
     }
 
@@ -557,7 +600,7 @@ mod tests {
 
     #[test]
     fn name_len_eq_with_count() {
-        let m = FlagMatch { pattern: "-o=*".to_string(), count: Some(1) };
+        let m = FlagMatch { pattern: "-o=*".to_string(), count: Some(Count::Fixed(1)) };
         assert_eq!(m.name_len(), 3);
     }
 

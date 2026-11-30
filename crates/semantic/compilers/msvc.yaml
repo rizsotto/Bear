@@ -296,8 +296,8 @@ flags:
     result: configures_compiling
 
   # --- Linking ---
-  - match: {pattern: "/link"}
-    result: pass_through
+  - match: {pattern: "/link", count: rest}
+    result: configures_linking
   # /F sets the stack size and spells its value as a separate argument
   # ("/F 1024"); it must never absorb a glued /F-family option.
   - match: {pattern: "/F", count: 1}

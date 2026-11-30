@@ -37,7 +37,7 @@ static MSVC_FLAGS: [FlagRule; 138] = [
     FlagRule::new(FlagPattern::ExactlyWithColon("/arch"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/Qpar", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/Wall", 0), RuleKind::Effect(PassEffect::None)),
-    FlagRule::new(FlagPattern::Exactly("/link", 0), RuleKind::Effect(PassEffect::PassThrough)),
+    FlagRule::new(FlagPattern::Rest("/link"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Fo:"), RuleKind::Output),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Fe:"), RuleKind::Output),
     FlagRule::new(FlagPattern::ExactlyWithColonOrSep("/doc"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

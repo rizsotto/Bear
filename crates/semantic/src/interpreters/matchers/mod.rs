@@ -41,6 +41,9 @@ pub(super) enum FlagPattern {
     /// Match as prefix with specified number of additional arguments: anything starting with flag
     /// The u32 represents how many additional arguments to consume beyond the flag itself
     Prefix(&'static str, u32),
+
+    /// Match the flag exactly and consume it with every remaining argument: "/link"
+    Rest(&'static str),
 }
 
 impl FlagPattern {
@@ -54,6 +57,7 @@ impl FlagPattern {
             FlagPattern::ExactlyWithColonOrSep(flag) => flag,
             FlagPattern::ExactlyWithGluedOrSep(flag) => flag,
             FlagPattern::Prefix(flag, _) => flag,
+            FlagPattern::Rest(flag) => flag,
         }
     }
 }
@@ -197,6 +201,14 @@ impl FlagAnalyzer {
                 }
             }
 
+            FlagPattern::Rest(_) => {
+                if current_arg == flag {
+                    Some(FlagMatch { rule: definition.clone(), consumed_count: args.len() })
+                } else {
+                    None
+                }
+            }
+
             FlagPattern::Prefix(_, required_count) => {
                 if current_arg.starts_with(flag) {
                     let required_args = *required_count as usize;
@@ -292,6 +304,10 @@ mod tests {
             ),
             FlagRule::new(FlagPattern::Prefix("-W", 0), RuleKind::Effect(PassEffect::None)),
             FlagRule::new(FlagPattern::Exactly("-o", 1), RuleKind::Output),
+            FlagRule::new(
+                FlagPattern::Rest("/link"),
+                RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking)),
+            ),
         ];
 
         // Sort by flag length descending to ensure longer matches are tried first
@@ -312,6 +328,21 @@ mod tests {
         let result = matcher.match_flag(&args).unwrap();
 
         assert_eq!(result.consumed_count, 1);
+    }
+
+    #[test]
+    fn test_rest_matching() {
+        let matcher = FlagAnalyzer::new(test_flags());
+        let cases: [(&[&str], Option<usize>); 3] =
+            [(&["/link"], Some(1)), (&["/link", "-c", "@x"], Some(3)), (&["/linkx", "-c"], None)];
+
+        for (args, expected) in cases {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+
+            let sut = matcher.match_flag(&args).map(|m| m.consumed_count);
+
+            assert_eq!(sut, expected, "case {args:?}");
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@ use super::Entry;
 use super::path_format::{ResolveFn, resolver_for};
 use crate::config;
 use log::warn;
-use semantic::{Arguments, FileRef, Recognized, Role, Step};
+use semantic::{Argument, FileRef, Recognized, Role, Step};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -72,7 +72,7 @@ impl CommandConverter {
     pub fn try_convert(&self, recognized: &Recognized) -> Result<Vec<Entry>, UnresolvedDirectory> {
         let working_dir = &recognized.execution.working_dir;
         let steps = recognized.interpretation.steps();
-        let compiles: Vec<(&Path, &[&Arguments])> = steps
+        let compiles: Vec<(&Path, &[&Argument])> = steps
             .iter()
             .filter_map(|step| match step {
                 Step::Compile { source: FileRef::Resolved { path, .. }, arguments } => {
@@ -108,7 +108,7 @@ impl CommandConverter {
     fn build_entry(
         &self,
         source: &Path,
-        arguments: &[&Arguments],
+        arguments: &[&Argument],
         formatted_directory: &Path,
         output_file: &Option<PathBuf>,
     ) -> Entry {
@@ -168,7 +168,7 @@ impl CommandConverter {
     ///
     /// The launcher is dropped and the compiler is written as its path. Every
     /// other item spells itself, with its paths going through the resolver.
-    fn build_command_args(&self, arguments: &[&Arguments], formatted_directory: &Path) -> Vec<String> {
+    fn build_command_args(&self, arguments: &[&Argument], formatted_directory: &Path) -> Vec<String> {
         // Every path goes through the resolver, the same one the `output` field
         // uses, so an entry cannot disagree with itself about a path.
         let format_path: &dyn Fn(&Path) -> Cow<Path> =
@@ -180,7 +180,7 @@ impl CommandConverter {
                 Role::Launcher => Vec::new(),
                 Role::Compiler { path } => match path.to_str() {
                     Some(path) => vec![path.to_string()],
-                    None => item.args.clone(),
+                    None => item.tokens.clone(),
                 },
                 _ => item.as_arguments(format_path),
             })

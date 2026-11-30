@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::yaml_types::WrapperTable;
+use crate::yaml_types::{Count, WrapperTable};
 
 /// Generate `WRAPPER_NAMES` (every wrapper's recognized executables,
 /// flattened and sorted for deterministic output) and `WRAPPER_OPTIONS`
@@ -35,7 +35,13 @@ pub fn generate_wrappers(wrapper_tables: &[(String, WrapperTable)]) -> String {
         let opts: Vec<String> = table
             .options
             .iter()
-            .map(|opt| format!("(\"{}\", {})", opt.match_.pattern, opt.match_.count.unwrap_or(0)))
+            .map(|opt| {
+                let arity = match opt.match_.count {
+                    Some(Count::Fixed(n)) => n,
+                    _ => 0,
+                };
+                format!("(\"{}\", {})", opt.match_.pattern, arity)
+            })
             .collect();
         for entry in &table.recognize {
             for exe in &entry.executables {

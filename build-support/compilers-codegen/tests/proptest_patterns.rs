@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, reason = "the whole file is test code")]
 
 use compilers_codegen::codegen::pattern_to_rust;
-use compilers_codegen::yaml_types::FlagMatch;
+use compilers_codegen::yaml_types::{Count, FlagMatch};
 use proptest::prelude::*;
 
 /// Strategy for generating flag name strings (e.g., "-I", "--std", "/Fo").
@@ -16,8 +16,8 @@ fn flag_name_strategy() -> impl Strategy<Value = String> {
 }
 
 /// Strategy for generating optional count values.
-fn count_strategy() -> impl Strategy<Value = Option<u32>> {
-    prop_oneof![Just(None), (0u32..10).prop_map(Some)]
+fn count_strategy() -> impl Strategy<Value = Option<Count>> {
+    prop_oneof![Just(None), (0u32..10).prop_map(|n| Some(Count::Fixed(n)))]
 }
 
 /// Strategy for generating pattern suffixes.
@@ -77,7 +77,7 @@ proptest! {
         let without_count = pattern_to_rust(&pattern, None);
         prop_assert!(without_count.contains("ExactlyWithEq"), "{}", without_count);
 
-        let with_count = pattern_to_rust(&pattern, Some(1));
+        let with_count = pattern_to_rust(&pattern, Some(Count::Fixed(1)));
         prop_assert!(with_count.contains("Prefix"), "{}", with_count);
     }
 }

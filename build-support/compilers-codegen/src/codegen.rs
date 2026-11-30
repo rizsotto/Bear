@@ -2,8 +2,18 @@
 
 use anyhow::{Context, Result, bail};
 
+use crate::yaml_types::Count;
+
 /// Parse a pattern string into a FlagPattern Rust expression.
-pub fn pattern_to_rust(pattern: &str, count: Option<u32>) -> String {
+///
+/// `count: rest` only makes sense for an exact token, so any other pattern
+/// form ignores it. `FlagMatch::validate` rejects that combination.
+pub fn pattern_to_rust(pattern: &str, count: Option<Count>) -> String {
+    let rest = count == Some(Count::Rest);
+    let count = match count {
+        Some(Count::Fixed(n)) => Some(n),
+        _ => None,
+    };
     if let Some(flag) = pattern.strip_suffix("{ }*") {
         format!("FlagPattern::ExactlyWithGluedOrSep(\"{}\")", flag)
     } else if let Some(flag) = pattern.strip_suffix("{=}*") {
@@ -20,6 +30,8 @@ pub fn pattern_to_rust(pattern: &str, count: Option<u32>) -> String {
         }
     } else if let Some(flag) = pattern.strip_suffix('*') {
         format!("FlagPattern::Prefix(\"{}\", {})", flag, count.unwrap_or(0))
+    } else if rest {
+        format!("FlagPattern::Rest(\"{}\")", pattern)
     } else {
         format!("FlagPattern::Exactly(\"{}\", {})", pattern, count.unwrap_or(0))
     }
@@ -37,7 +49,6 @@ pub fn effect_to_rust(effect: &str) -> Result<&'static str> {
         "stops_at_assembling" => Ok("PassEffect::StopsAt(CompilerPass::Assembling)"),
         "info_and_exit" => Ok("PassEffect::InfoAndExit"),
         "driver_option" => Ok("PassEffect::DriverOption"),
-        "pass_through" => Ok("PassEffect::PassThrough"),
         "none" => Ok("PassEffect::None"),
         other => bail!("unknown effect value '{}'", other),
     }

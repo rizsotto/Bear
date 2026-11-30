@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
 
-use crate::yaml_types::{EnvEntry, FlagEntry, FlagTable, IgnoreWhen};
+use crate::yaml_types::{Count, EnvEntry, FlagEntry, FlagTable, IgnoreWhen};
 
 /// Resolve flags for a compiler, with transitive inheritance and dedup.
 ///
@@ -40,7 +40,7 @@ fn resolve_flags_recursive(
 /// (own first), so the first occurrence wins. If a later entry has the
 /// same (pattern, count) but a different result, that is a conflict.
 fn dedup_flags(flags: Vec<FlagEntry>) -> Result<Vec<FlagEntry>> {
-    let mut seen: HashMap<(String, Option<u32>), String> = HashMap::new();
+    let mut seen: HashMap<(String, Option<Count>), String> = HashMap::new();
     let mut result = Vec::new();
 
     for entry in flags {

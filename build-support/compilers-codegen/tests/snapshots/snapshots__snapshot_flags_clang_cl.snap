@@ -69,7 +69,7 @@ static CLANG_CL_FLAGS: [FlagRule; 174] = [
     FlagRule::new(FlagPattern::ExactlyWithColon("/arch"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/Qpar", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("/Wall", 0), RuleKind::Effect(PassEffect::None)),
-    FlagRule::new(FlagPattern::Exactly("/link", 0), RuleKind::Effect(PassEffect::PassThrough)),
+    FlagRule::new(FlagPattern::Rest("/link"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-m32", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-m64", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::InfoAndExit)),

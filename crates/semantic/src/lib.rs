@@ -19,7 +19,7 @@
 //!
 //! # Interpretation
 //!
-//! An [`Interpretation`] is a list of [`Arguments`]. Each item keeps its raw
+//! An [`Interpretation`] is a list of [`Argument`]. Each item keeps its raw
 //! tokens and a [`Role`]: launcher, compiler, input, output, flag, or an
 //! `@file` that was not read. Response files that were read are spliced in
 //! where the `@file` stood, and environment-derived words sit before or
@@ -36,8 +36,8 @@
 //! # Core types
 //!
 //! - [`Recognized`] - an observed execution and its [`Interpretation`]
-//! - [`Interpretation`] - a recognized call as classified [`Arguments`]
-//! - [`Arguments`], [`Role`], [`FileRef`], [`FileType`] - one item and what
+//! - [`Interpretation`] - a recognized call as classified [`Argument`]
+//! - [`Argument`], [`Role`], [`FileRef`], [`FileType`] - one item and what
 //!   it means
 //! - [`PassEffect`] - how an argument affects the compilation pipeline
 //! - [`CompilerHints`] - caller-supplied overrides for which executables are
@@ -53,7 +53,7 @@ mod interpretation;
 pub mod testing;
 
 pub use interpretation::{
-    Arguments, CompilerPass, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Provenance, Role,
+    Argument, CompilerPass, FileRef, FileType, Interpretation, OutputSpelling, PassEffect, Provenance, Role,
     SourceMode, Step,
 };
 pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer};
