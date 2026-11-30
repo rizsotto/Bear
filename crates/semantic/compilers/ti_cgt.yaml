@@ -204,6 +204,10 @@ flags:
   # Every one of these glues its value when it takes one (`-mv7R4`,
   # `-O2`, `-pds225`), so a prefix rule that consumes no separate
   # argument cannot swallow a source file.
+  # `--silicon_version` is the long form of `-mv`; the guide's option
+  # syntax requires `=` before the value, so no separate token is consumed.
+  - match: {pattern: "--silicon_version=*"}
+    result: configures_compiling
   - match: {pattern: "-m*"}
     result: configures_compiling
   - match: {pattern: "-O*"}

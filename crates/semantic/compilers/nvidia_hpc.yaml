@@ -98,7 +98,9 @@ flags:
     result: configures_compiling
   - match: {pattern: "-nomp"}
     result: configures_compiling
-  - match: {pattern: "-Mcuda{=}*"}
+  - match: {pattern: "-Mcuda"}
+    result: configures_compiling
+  - match: {pattern: "-Mcuda=*"}
     result: configures_compiling
   - match: {pattern: "-Minfo"}
     result: none

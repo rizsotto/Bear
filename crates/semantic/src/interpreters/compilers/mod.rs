@@ -2885,6 +2885,22 @@ mod tests {
                         (source(), vec!["a.c"]),
                     ],
                 ),
+                (
+                    vec!["nvfortran", "-Mcuda", "a.f90"],
+                    vec![
+                        (Compiler, vec!["nvfortran"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mcuda"]),
+                        (source(), vec!["a.f90"]),
+                    ],
+                ),
+                (
+                    vec!["pgfortran", "-Mcuda=cc70", "a.f90"],
+                    vec![
+                        (Compiler, vec!["pgfortran"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mcuda=cc70"]),
+                        (source(), vec!["a.f90"]),
+                    ],
+                ),
                 (vec!["nvc", "--version"], vec![(Compiler, vec!["nvc"]), (info(), vec!["--version"])]),
             ]);
         }
@@ -3197,6 +3213,15 @@ mod tests {
                         (Compiler, vec!["armcl"]),
                         (configures(CompilerPass::Compiling), vec!["-mv7M4"]),
                         (stops_at(CompilerPass::Preprocessing), vec!["--preproc_only"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["armcl", "--silicon_version=7M4", "-c", "a.c"],
+                    vec![
+                        (Compiler, vec!["armcl"]),
+                        (configures(CompilerPass::Compiling), vec!["--silicon_version=7M4"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
                         (source(), vec!["a.c"]),
                     ],
                 ),

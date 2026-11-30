@@ -508,3 +508,14 @@ fn assembling_an_assembly_file_gets_no_entry() {
         assert!(sut.is_empty(), "entries: {sut:?}");
     }
 }
+
+// Requirements: output-compilation-entries
+// `-Mcuda` takes no value, so the source after it is still compiled.
+#[test]
+fn nvidia_mcuda_does_not_swallow_the_source() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvfortran", &["nvfortran", "-Mcuda", "a.f90"], &[], false);
+
+    assert_eq!(sut, [entry("a.f90", &["nvfortran", "-Mcuda", "a.f90"], None)]);
+}

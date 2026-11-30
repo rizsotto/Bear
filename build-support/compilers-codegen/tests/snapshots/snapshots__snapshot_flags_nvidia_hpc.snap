@@ -3,7 +3,7 @@ source: bear-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"nvidia_hpc\")"
 ---
 // Generated from compilers/nvidia_hpc.yaml -- DO NOT EDIT
-static NVIDIA_HPC_FLAGS: [FlagRule; 95] = [
+static NVIDIA_HPC_FLAGS: [FlagRule; 96] = [
     FlagRule::new(FlagPattern::Exactly("-Mnostack_arrays", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Mnoautoinline", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-nodefaultlibs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
@@ -52,7 +52,8 @@ static NVIDIA_HPC_FLAGS: [FlagRule; 95] = [
     FlagRule::new(FlagPattern::Exactly("-Mvect", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-Mvect"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-noacc", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-Mcuda"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-Mcuda", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEq("-Mcuda"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Minfo", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEq("-Minfo"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-Mprof"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

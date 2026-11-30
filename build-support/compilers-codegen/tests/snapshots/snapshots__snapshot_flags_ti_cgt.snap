@@ -4,13 +4,14 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/ti_cgt.yaml -- DO NOT EDIT
-static TI_CGT_FLAGS: [FlagRule; 78] = [
+static TI_CGT_FLAGS: [FlagRule; 79] = [
     FlagRule::new(FlagPattern::Exactly("--preproc_with_comment", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("--preproc_with_compile", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithEq("--preproc_dependency"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("--preproc_with_line", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("--compiler_revision", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::ExactlyWithEq("--preproc_includes"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
+    FlagRule::new(FlagPattern::ExactlyWithEq("--silicon_version"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--skip_assembler", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("--preproc_macros"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::ExactlyWithEq("--list_directory"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
