@@ -86,8 +86,11 @@ impl Interpretation {
                     },
                     Item::Flag(effect) => Role::Flag(*effect),
                 };
-                let item = Argument { tokens: args.iter().map(|arg| arg.to_string()).collect(), role };
-                (Provenance::CommandLine, item)
+                Argument {
+                    tokens: args.iter().map(|arg| arg.to_string()).collect(),
+                    role,
+                    provenance: Provenance::CommandLine,
+                }
             })
             .collect();
         Interpretation::new("test", SourceMode::PerSourceStripped, items)
@@ -153,6 +156,7 @@ mod tests {
                 path: PathBuf::from("main.o"),
                 spelling: OutputSpelling::Glued,
             },
+            provenance: Provenance::CommandLine,
         };
         let path_updater: &dyn Fn(&Path) -> Cow<Path> =
             &|path: &Path| Cow::Owned(Path::new("/build").join(path));

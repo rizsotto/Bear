@@ -26,14 +26,16 @@ pub struct Interpretation {
     /// (if any), compiler, environment words that go first, the command line
     /// with read response files spliced in where the `@file` stood,
     /// environment words that go last.
-    arguments: Vec<(Provenance, Argument)>,
+    arguments: Vec<Argument>,
 }
 
-/// One item of a call: the raw tokens as written, and what they mean.
+/// One item of a call: the raw tokens as written, what they mean, and where
+/// they came from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
     pub tokens: Vec<String>,
     pub role: Role,
+    pub provenance: Provenance,
 }
 
 /// What an item means in the call.
@@ -235,7 +237,7 @@ impl Interpretation {
     pub(crate) fn new(
         interpreted_by: &'static str,
         source_mode: SourceMode,
-        arguments: Vec<(Provenance, Argument)>,
+        arguments: Vec<Argument>,
     ) -> Self {
         Self { interpreted_by, source_mode, arguments }
     }
@@ -248,12 +250,7 @@ impl Interpretation {
     /// The items in output order: launcher, compiler, environment words that
     /// go first, the command line, environment words that go last.
     pub fn arguments(&self) -> impl Iterator<Item = &Argument> {
-        self.arguments.iter().map(|(_, item)| item)
-    }
-
-    /// The same items as [`arguments`](Self::arguments), each with where it came from.
-    pub fn provenance(&self) -> impl Iterator<Item = (&Provenance, &Argument)> {
-        self.arguments.iter().map(|(provenance, item)| (provenance, item))
+        self.arguments.iter()
     }
 
     pub fn inputs(&self) -> impl Iterator<Item = &FileRef> {
@@ -564,6 +561,7 @@ mod tests {
         Argument {
             tokens: args.iter().map(|s| s.to_string()).collect(),
             role: Role::Output { flag: flag.to_string(), path: PathBuf::from("main.o"), spelling },
+            provenance: Provenance::CommandLine,
         }
     }
 
@@ -597,16 +595,27 @@ mod tests {
         let input = Argument {
             tokens: vec!["a.c".to_string()],
             role: Role::Input(FileRef::Resolved { path: PathBuf::from("a.c"), file_type: FileType::Source }),
+            provenance: Provenance::CommandLine,
         };
-        let library = Argument { tokens: vec!["-lm".to_string()], role: Role::Input(unresolved("m")) };
-        let flag = Argument { tokens: vec!["-O2".to_string()], role: Role::Flag(PassEffect::None) };
+        let library = Argument {
+            tokens: vec!["-lm".to_string()],
+            role: Role::Input(unresolved("m")),
+            provenance: Provenance::CommandLine,
+        };
+        let flag = Argument {
+            tokens: vec!["-O2".to_string()],
+            role: Role::Flag(PassEffect::None),
+            provenance: Provenance::CommandLine,
+        };
         let file = Argument {
             tokens: vec!["@x.rsp".to_string()],
             role: Role::ArgumentsFile { path: PathBuf::from("x.rsp") },
+            provenance: Provenance::CommandLine,
         };
         let compiler = Argument {
             tokens: vec!["gcc".to_string()],
             role: Role::Compiler { path: PathBuf::from("/usr/bin/gcc") },
+            provenance: Provenance::CommandLine,
         };
 
         assert_eq!(input.as_arguments(updater), [Path::new("/b").join("a.c").display().to_string()]);
@@ -667,7 +676,7 @@ mod tests {
             Provenance::ResponseFile(path) => format!("file {}", path.display()),
             Provenance::Environment(variable) => format!("env {variable}"),
         };
-        sut.provenance().map(|(provenance, item)| (name(provenance), item.tokens.join(" "))).collect()
+        sut.arguments().map(|item| (name(&item.provenance), item.tokens.join(" "))).collect()
     }
 
     // Requirements: output-env-derived-flags
@@ -703,8 +712,8 @@ mod tests {
         let sut = recognize(&CompilerInterpreter::default(), execution);
 
         assert_eq!(words(&sut), ["gcc", "-c", "a.c", "-I", "/a"]);
-        let (provenance, item) = sut.provenance().last().expect("an item");
-        assert_eq!(provenance, &Provenance::Environment("CPATH".to_string()));
+        let item = sut.arguments().last().expect("an item");
+        assert_eq!(item.provenance, Provenance::Environment("CPATH".to_string()));
         assert_eq!(item.role, Role::Flag(PassEffect::Configures(Preprocessing)));
     }
 

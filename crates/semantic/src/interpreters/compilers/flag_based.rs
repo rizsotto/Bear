@@ -172,19 +172,23 @@ impl FlagBasedInterpreter {
             (Vec::new(), Vec::new())
         };
 
-        let mut arguments: Tagged = Vec::with_capacity(items.len() + before.len() + after.len() + 1);
+        let mut arguments: Vec<Argument> = Vec::with_capacity(items.len() + before.len() + after.len() + 1);
         if launcher_len > 0 {
             let launcher = execution.arguments.get(..launcher_len).unwrap_or_default().to_vec();
-            arguments.push((Provenance::CommandLine, Argument { tokens: launcher, role: Role::Launcher }));
+            arguments.push(Argument {
+                tokens: launcher,
+                role: Role::Launcher,
+                provenance: Provenance::CommandLine,
+            });
         }
         // The compiler stays first (a launcher always has one after it);
         // environment words that go first follow it.
         if let Some(compiler) = compiler {
-            arguments.push((Provenance::CommandLine, compiler.into_arguments(executable)));
+            arguments.push(compiler.into_arguments(executable, Provenance::CommandLine));
         }
         arguments.extend(before);
         for (provenance, item) in items {
-            arguments.push((provenance, item.into_arguments(executable)));
+            arguments.push(item.into_arguments(executable, provenance));
         }
         arguments.extend(after);
 
@@ -207,9 +211,6 @@ enum Class {
     ArgumentsFile(String),
 }
 
-/// Items tagged with where they came from, in output order.
-type Tagged = Vec<(Provenance, Argument)>;
-
 /// A run of argv tokens that mean one thing.
 struct Parsed {
     tokens: Vec<String>,
@@ -217,7 +218,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn into_arguments(self, executable: &Path) -> Argument {
+    fn into_arguments(self, executable: &Path, provenance: Provenance) -> Argument {
         let role = match self.class {
             Class::Compiler => Role::Compiler { path: executable.to_path_buf() },
             Class::Source(path) => {
@@ -230,7 +231,7 @@ impl Parsed {
             Class::Flag(effect) => Role::Flag(effect),
             Class::ArgumentsFile(path) => Role::ArgumentsFile { path: PathBuf::from(path) },
         };
-        Argument { tokens: self.tokens, role }
+        Argument { tokens: self.tokens, role, provenance }
     }
 }
 
@@ -376,7 +377,7 @@ fn interpret_environment(
     environment: &std::collections::HashMap<String, String>,
     rules: &[EnvRule],
     syntax: Syntax,
-) -> (Tagged, Tagged) {
+) -> (Vec<Argument>, Vec<Argument>) {
     let mut before = Vec::new();
     let mut after = Vec::new();
 
@@ -385,8 +386,11 @@ fn interpret_environment(
             EnvPosition::Prepend => &mut before,
             EnvPosition::Append => &mut after,
         };
-        let words = Argument { tokens: item.words, role: Role::Flag(item.effect) };
-        target.push((Provenance::Environment(item.variable.to_string()), words));
+        target.push(Argument {
+            tokens: item.words,
+            role: Role::Flag(item.effect),
+            provenance: Provenance::Environment(item.variable.to_string()),
+        });
     }
 
     (before, after)
@@ -763,8 +767,8 @@ mod environment_mapping_tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn collect_args(words: &[(Provenance, Argument)]) -> Vec<String> {
-        words.iter().flat_map(|(_, item)| item.tokens.clone()).collect()
+    fn collect_args(words: &[Argument]) -> Vec<String> {
+        words.iter().flat_map(|item| item.tokens.clone()).collect()
     }
 
     #[test]

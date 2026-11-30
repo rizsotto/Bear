@@ -26,8 +26,8 @@
 //! after the command line, each tagged with its variable. Everything else
 //! is a view over that list:
 //!
-//! - `arguments()` and `provenance()` - the items in output order, and where
-//!   each came from ([`Provenance`])
+//! - `arguments()` - the items in output order, each with where it came
+//!   from ([`Provenance`])
 //! - `inputs()` and `outputs()` - the files the call reads and writes
 //! - `passes()` and `runs()` - the [`CompilerPass`]es each input goes through
 //! - `steps()` - the [`Step`]s: one compile step per translation unit, and a
