@@ -242,11 +242,15 @@ pub struct FlagMatch {
 }
 
 impl FlagEntry {
-    /// `count: rest` consumes tokens a rule cannot turn into an output file.
+    /// `count: rest` consumes tokens a rule cannot turn into an output or input file.
     pub fn validate(&self) -> Result<()> {
         self.match_.validate()?;
-        if self.match_.count == Some(Count::Rest) && self.result == "output" {
-            bail!("pattern '{}': 'count: rest' cannot go with 'result: output'", self.match_.pattern);
+        if self.match_.count == Some(Count::Rest) && (self.result == "output" || self.result == "input") {
+            bail!(
+                "pattern '{}': 'count: rest' cannot go with 'result: {}'",
+                self.match_.pattern,
+                self.result
+            );
         }
         Ok(())
     }

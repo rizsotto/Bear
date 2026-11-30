@@ -109,6 +109,7 @@ The `result` field describes what the flag means semantically:
 | Value                       | Meaning                                     |
 |-----------------------------|---------------------------------------------|
 | `output`                    | Output file specification                   |
+| `input`                     | Input file specification (e.g. `/Tc`)       |
 | `configures_preprocessing`  | Affects the preprocessing pass              |
 | `configures_compiling`      | Affects the compilation pass                |
 | `configures_assembling`     | Affects the assembly pass                   |

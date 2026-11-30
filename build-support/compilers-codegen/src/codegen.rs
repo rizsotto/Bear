@@ -67,6 +67,7 @@ fn pass_to_rust(pass: &str) -> Result<&'static str> {
 /// the pass that writes the file of an `output` rule.
 pub fn result_to_rust(result: &str, pass: Option<&str>) -> Result<String> {
     match (result, pass) {
+        ("input", None) => Ok("RuleKind::Input".to_string()),
         ("output", None) => Ok("RuleKind::Output(None)".to_string()),
         ("output", Some(pass)) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
         (_, Some(_)) => bail!("'pass' goes only with 'result: output'"),

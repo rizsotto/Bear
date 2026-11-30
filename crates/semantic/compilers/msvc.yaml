@@ -106,9 +106,9 @@ flags:
   - match: {pattern: "/std:*"}
     result: configures_compiling
   - match: {pattern: "/Tc{ }*"}
-    result: configures_compiling
+    result: input
   - match: {pattern: "/Tp{ }*"}
-    result: configures_compiling
+    result: input
   - match: {pattern: "/TC"}
     result: configures_compiling
   - match: {pattern: "/TP"}

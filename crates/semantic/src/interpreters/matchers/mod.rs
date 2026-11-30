@@ -68,6 +68,8 @@ pub(super) enum RuleKind {
     /// An output flag. `None` means the file belongs to the pass the call
     /// stops at.
     Output(Option<CompilerPass>),
+    /// The value is an input file, typed by its extension.
+    Input,
     Effect(PassEffect),
 }
 

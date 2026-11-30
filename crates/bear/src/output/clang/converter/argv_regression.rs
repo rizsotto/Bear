@@ -189,6 +189,27 @@ fn cases() -> Vec<Case> {
             &["cl", "/c", "/Fo:x.obj", "a.cpp", "/link", "foo.lib"],
             vec![entry("a.cpp", &["cl", "/c", "/Fo:x.obj", "a.cpp"], Some("x.obj"))],
         ),
+        case(
+            "msvc glued source flag",
+            "cl",
+            &["cl", "/c", "/Tcfoo.c"],
+            vec![entry("foo.c", &["cl", "/c", "/Tcfoo.c"], None)],
+        ),
+        case(
+            "msvc separate source flag",
+            "cl",
+            &["cl", "/c", "/Tc", "foo.c"],
+            vec![entry("foo.c", &["cl", "/c", "/Tc", "foo.c"], None)],
+        ),
+        case(
+            "msvc two source flags",
+            "cl",
+            &["cl", "/c", "/Tca.c", "/Tpb.cpp"],
+            vec![
+                entry("a.c", &["cl", "/c", "/Tca.c"], None),
+                entry("b.cpp", &["cl", "/c", "/Tpb.cpp"], None),
+            ],
+        ),
         with_environment(
             case(
                 "msvc environment",

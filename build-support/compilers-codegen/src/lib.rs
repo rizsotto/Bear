@@ -530,16 +530,18 @@ mod tests {
     }
 
     #[test]
-    fn count_rest_cannot_be_an_output() {
-        let entry = FlagEntry {
-            match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
-            result: "output".to_string(),
-            pass: None,
-        };
+    fn count_rest_cannot_name_a_file() {
+        for result in ["output", "input"] {
+            let entry = FlagEntry {
+                match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
+                result: result.to_string(),
+                pass: None,
+            };
 
-        let sut = entry.validate();
+            let sut = entry.validate();
 
-        assert!(sut.is_err());
+            assert!(sut.is_err(), "case {result}");
+        }
     }
 
     #[test]
@@ -576,6 +578,11 @@ mod tests {
     }
 
     #[test]
+    fn input_is_emitted() {
+        assert_eq!(result_to_rust("input", None).unwrap(), "RuleKind::Input");
+    }
+
+    #[test]
     fn a_pass_is_rejected_unless_it_is_compiling_or_linking_on_an_output() {
         let cases = [
             ("none", "compiling"),
@@ -583,6 +590,7 @@ mod tests {
             ("output", "bogus"),
             ("output", "assembling"),
             ("output", "preprocessing"),
+            ("input", "compiling"),
         ];
 
         for (result, pass) in cases {

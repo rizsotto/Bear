@@ -280,21 +280,29 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
-                RuleKind::Output(pass) => match consumed_count {
-                    1 => {
-                        let flag_str = match_result.rule.pattern.flag();
-                        let after_flag = &token[flag_str.len()..];
-                        let path = after_flag
-                            .strip_prefix('=')
-                            .or_else(|| after_flag.strip_prefix(':'))
-                            .unwrap_or(after_flag);
-                        Class::Output { path: path.to_string(), pass }
+                RuleKind::Output(_) | RuleKind::Input => {
+                    let path = match consumed_count {
+                        1 => {
+                            let flag_str = match_result.rule.pattern.flag();
+                            let after_flag = &token[flag_str.len()..];
+                            after_flag
+                                .strip_prefix('=')
+                                .or_else(|| after_flag.strip_prefix(':'))
+                                .unwrap_or(after_flag)
+                                .to_string()
+                        }
+                        2 => args[i + 1].clone(),
+                        _ => {
+                            unreachable!(
+                                "Output or input file should be specified with glued or separate value"
+                            )
+                        }
+                    };
+                    match match_result.rule.kind {
+                        RuleKind::Output(pass) => Class::Output { path, pass },
+                        _ => Class::Source(path),
                     }
-                    2 => Class::Output { path: args[i + 1].clone(), pass },
-                    _ => {
-                        unreachable!("Output file should be specified with glued or separate value")
-                    }
-                },
+                }
                 RuleKind::Effect(effect) => Class::Flag(effect),
             };
 
@@ -457,10 +465,10 @@ mod flag_table_invariants {
                 flag
             );
 
-            if matches!(rule.kind, RuleKind::Output(_)) {
+            if matches!(rule.kind, RuleKind::Output(_) | RuleKind::Input) {
                 match rule.pattern {
                     FlagPattern::Exactly(_, n) => {
-                        assert!(n <= 1, "Output rule {:?} must take 0 or 1 extra args", flag)
+                        assert!(n <= 1, "Output or input rule {:?} must take 0 or 1 extra args", flag)
                     }
                     FlagPattern::ExactlyWithEq(_)
                     | FlagPattern::ExactlyWithEqOrSep(_)
@@ -468,9 +476,9 @@ mod flag_table_invariants {
                     | FlagPattern::ExactlyWithColonOrSep(_)
                     | FlagPattern::ExactlyWithGluedOrSep(_) => {}
                     FlagPattern::Prefix(_, n) => {
-                        assert!(n <= 1, "Output rule {:?} must take 0 or 1 extra args", flag)
+                        assert!(n <= 1, "Output or input rule {:?} must take 0 or 1 extra args", flag)
                     }
-                    FlagPattern::Rest(_) => panic!("Output rule {:?} must not take the rest", flag),
+                    FlagPattern::Rest(_) => panic!("Output or input rule {:?} must not take the rest", flag),
                 }
             }
         }
@@ -710,6 +718,25 @@ mod slash_prefix_tests {
         let args = vec!["gcc".to_string(), "-o=foo.o".to_string()];
         let result = classify(&analyzer, &args, false);
         assert!(matches!(result[1].class, Class::Output { ref path, .. } if path == "foo.o"));
+    }
+
+    #[test]
+    fn input_flag_gives_a_source_with_the_flag_in_its_tokens() {
+        use crate::interpreters::matchers::FlagPattern;
+        use std::sync::LazyLock;
+
+        static INPUT_FLAGS: LazyLock<Vec<FlagRule>> =
+            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tc"), RuleKind::Input)]);
+
+        let analyzer = FlagAnalyzer::new(&INPUT_FLAGS);
+        let glued = classify(&analyzer, &["cl".to_string(), "/Tcfoo.c".to_string()], true);
+        assert!(matches!(&glued[1].class, Class::Source(path) if path == "foo.c"));
+        assert_eq!(glued[1].tokens, ["/Tcfoo.c"]);
+
+        let args = ["cl", "/Tc", "foo.c"].map(String::from);
+        let separate = classify(&analyzer, &args, true);
+        assert!(matches!(&separate[1].class, Class::Source(path) if path == "foo.c"));
+        assert_eq!(separate[1].tokens, ["/Tc", "foo.c"]);
     }
 
     #[test]
