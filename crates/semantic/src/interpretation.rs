@@ -195,49 +195,34 @@ impl Argument {
         Self { tokens, role: Role::Output { path }, provenance }
     }
 
-    /// The tokens to write for this item.
-    pub fn as_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>) -> Vec<String> {
-        let mut result = Vec::with_capacity(self.tokens.len());
-        self.push_arguments(path_updater, &mut result);
-        result
-    }
-
     /// Appends the tokens to write for this item to `out`. Input and output
-    /// paths go through `path_updater`: the path is its last match in the
-    /// tokens, and that span is swapped for the new path, so a glued or `=`
-    /// joined flag keeps the form the build wrote. The rest is written as it
-    /// came.
+    /// paths go through `path_updater`; the rest is written as it came.
     pub fn push_arguments(&self, path_updater: &dyn Fn(&Path) -> Cow<Path>, out: &mut Vec<String>) {
-        let path = match &self.role {
-            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path } => path,
-            _ => {
-                out.extend(self.tokens.iter().cloned());
-                return;
+        match &self.role {
+            Role::Input(FileRef::Resolved { path, .. }) | Role::Output { path } => {
+                out.extend(replace_path(&self.tokens, path, &path_updater(path)))
             }
-        };
-        let old = path.to_string_lossy();
-        // From the end: in `-o o` the path is also a part of the flag.
-        let found = self
-            .tokens
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, token)| token.rfind(&*old).map(|at| (index, at)));
-        let Some((index, at)) = found else {
-            log::warn!("the path {path:?} is not in the tokens {:?}, writing them as they are", self.tokens);
-            out.extend(self.tokens.iter().cloned());
-            return;
-        };
-        let new = path_updater(path);
-        let new = new.to_string_lossy();
-        for (i, token) in self.tokens.iter().enumerate() {
-            if i == index {
-                out.push(format!("{}{}{}", &token[..at], new, &token[at + old.len()..]));
-            } else {
-                out.push(token.clone());
-            }
+            _ => out.extend(self.tokens.iter().cloned()),
         }
     }
+}
+
+/// The `tokens` with `current` replaced by `updated`. The path is its last
+/// match in the tokens, and that span is replaced, so a glued or `=` joined
+/// flag keeps the form the build wrote.
+fn replace_path(tokens: &[String], current: &Path, updated: &Path) -> Vec<String> {
+    let old = current.to_string_lossy();
+    // From the end: in `-o o` the path is also a part of the flag.
+    let found =
+        tokens.iter().enumerate().rev().find_map(|(index, token)| token.rfind(&*old).map(|at| (index, at)));
+    let Some((index, at)) = found else {
+        log::warn!("the path {current:?} is not in the tokens {tokens:?}, writing them as they are");
+        return tokens.to_vec();
+    };
+    let new = updated.to_string_lossy();
+    let mut result = tokens.to_vec();
+    result[index] = format!("{}{}{}", &tokens[index][..at], new, &tokens[index][at + old.len()..]);
+    result
 }
 
 impl Interpretation {
@@ -572,37 +557,46 @@ mod tests {
         )
     }
 
+    fn written(argument: &Argument, updater: &dyn Fn(&Path) -> Cow<Path>) -> Vec<String> {
+        let mut tokens = Vec::new();
+        argument.push_arguments(updater, &mut tokens);
+        tokens
+    }
+
     // Requirements: output-compilation-entries
     #[test]
-    fn as_arguments_writes_outputs_back_through_the_path_updater() {
-        let cases = [
-            (output("main.o", &["-o", "main.o"]), vec!["-o", "/b/main.o"]),
-            (output("main.o", &["-omain.o"]), vec!["-o/b/main.o"]),
-            (output("x.obj", &["--output_file=x.obj"]), vec!["--output_file=/b/x.obj"]),
-            (output("X.obj", &["/Fo:X.obj"]), vec!["/Fo:/b/X.obj"]),
-            (output("o", &["-o", "o"]), vec!["-o", "/b/o"]),
-            (output("o", &["-oo"]), vec!["-o/b/o"]),
+    fn replace_path_swaps_the_last_match() {
+        let cases: [(&[&str], &str, &[&str]); 7] = [
+            (&["-o", "main.o"], "main.o", &["-o", "/b/main.o"]),
+            (&["-omain.o"], "main.o", &["-o/b/main.o"]),
+            (&["--output_file=x.obj"], "x.obj", &["--output_file=/b/x.obj"]),
+            (&["/Fo:X.obj"], "X.obj", &["/Fo:/b/X.obj"]),
+            (&["-o", "o"], "o", &["-o", "/b/o"]),
+            (&["-oo"], "o", &["-o/b/o"]),
+            (&["-o", "main.o"], "other.o", &["-o", "main.o"]),
         ];
-        // Joined by hand so the expected strings hold on every platform;
-        // `Path::join` would put a `\` between them on Windows.
-        let updater: &dyn Fn(&Path) -> Cow<Path> =
-            &|path| Cow::Owned(PathBuf::from(format!("/b/{}", path.display())));
 
-        for (sut, expected) in cases {
-            let actual = sut.as_arguments(updater);
+        for (tokens, current, expected) in cases {
+            let tokens: Vec<String> = tokens.iter().map(|s| s.to_string()).collect();
+            // Joined by hand so the expected strings hold on every platform;
+            // `Path::join` would put a `\` between them on Windows.
+            let updated = PathBuf::from(format!("/b/{current}"));
 
-            assert_eq!(actual, expected, "case {:?}", sut.tokens);
+            let sut = replace_path(&tokens, Path::new(current), &updated);
+
+            assert_eq!(sut, expected, "case {tokens:?} {current}");
         }
     }
 
     #[test]
-    fn as_arguments_rewrites_resolved_inputs_and_keeps_the_rest() {
+    fn push_arguments_rewrites_inputs_and_outputs_and_keeps_the_rest() {
         let updater: &dyn Fn(&Path) -> Cow<Path> = &|path| Cow::Owned(Path::new("/b").join(path));
         let input = Argument {
             tokens: vec!["a.c".to_string()],
             role: Role::Input(FileRef::Resolved { path: PathBuf::from("a.c"), file_type: FileType::Source }),
             provenance: Provenance::CommandLine,
         };
+        let output = output("main.o", &["-omain.o"]);
         let library = Argument {
             tokens: vec!["-lm".to_string()],
             role: Role::Input(unresolved("m")),
@@ -624,11 +618,12 @@ mod tests {
             provenance: Provenance::CommandLine,
         };
 
-        assert_eq!(input.as_arguments(updater), [Path::new("/b").join("a.c").display().to_string()]);
-        assert_eq!(library.as_arguments(updater), ["-lm"]);
-        assert_eq!(flag.as_arguments(updater), ["-O2"]);
-        assert_eq!(file.as_arguments(updater), ["@x.rsp"]);
-        assert_eq!(compiler.as_arguments(updater), ["gcc"]);
+        assert_eq!(written(&input, updater), [Path::new("/b").join("a.c").display().to_string()]);
+        assert_eq!(written(&output, updater), [format!("-o{}", Path::new("/b").join("main.o").display())]);
+        assert_eq!(written(&library, updater), ["-lm"]);
+        assert_eq!(written(&flag, updater), ["-O2"]);
+        assert_eq!(written(&file, updater), ["@x.rsp"]);
+        assert_eq!(written(&compiler, updater), ["gcc"]);
     }
 
     fn words(sut: &Interpretation) -> Vec<String> {

@@ -44,7 +44,7 @@ impl Interpretation {
                     Role::Output { .. } => Item::Output,
                     Role::Flag(effect) => Item::Flag(*effect),
                 };
-                Some((item, argument.as_arguments(&|path| std::borrow::Cow::Borrowed(path))))
+                Some((item, argument.tokens.clone()))
             })
             .collect()
     }
