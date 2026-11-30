@@ -43,6 +43,12 @@ is last.
 Per-family file typing and `-x` are left for later. They would change the
 shared-table rule in the requirement.
 
+`gcc -S foo.S` keeps its entry while `gcc -S foo.s` does not. A `.S` file
+starts at preprocessing, so with `-S` its passes reach compiling, though
+gcc only preprocesses it there. Telling these apart would need per-input
+driver rules beyond first and last pass; the entry is harmless, so it
+stays.
+
 ## References
 
 - [output-compilation-entries](../requirements/output-compilation-entries.md), the requirement this supports
