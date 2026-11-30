@@ -69,6 +69,8 @@ impl Mode {
 
         // Unset inlines response files, unless their files are on another machine.
         let inline_response_files = config.format.arguments.from_response_files.unwrap_or(local_lookups);
+        // The config dump above omits the key when it is unset; say what applies.
+        log::info!("response-file inlining: {}", if inline_response_files { "on" } else { "off" });
 
         // Resolve every configured `as:` spelling once, here, so a typo fails
         // at startup in every mode that reads configuration -- before a build
