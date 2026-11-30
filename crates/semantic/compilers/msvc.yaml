@@ -107,12 +107,16 @@ flags:
     result: configures_compiling
   - match: {pattern: "/Tc{ }*"}
     result: input
+    language: c
   - match: {pattern: "/Tp{ }*"}
     result: input
+    language: c++
   - match: {pattern: "/TC"}
-    result: configures_compiling
+    result: sets_language_of_call
+    language: c
   - match: {pattern: "/TP"}
-    result: configures_compiling
+    result: sets_language_of_call
+    language: c++
   - match: {pattern: "/Zc:*"}
     result: configures_compiling
   - match: {pattern: "/permissive-"}

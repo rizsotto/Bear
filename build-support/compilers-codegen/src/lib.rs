@@ -14,7 +14,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use codegen::{pattern_to_rust, result_to_rust};
+use codegen::{pattern_to_rust, rule_to_rust};
 use env_keys::generate_env_keys;
 use families::generate_families;
 use recognition::{generate_compiler_ids, generate_recognition_patterns};
@@ -81,7 +81,7 @@ impl ResolvedTable {
         for entry in &self.flags {
             entry.validate().with_context(|| format!("flag '{}'", entry.match_.pattern))?;
             let pattern_rust = pattern_to_rust(&entry.match_.pattern, entry.match_.count);
-            let result_rust = result_to_rust(&entry.result, entry.pass.as_deref())
+            let result_rust = rule_to_rust(&entry.result, entry.pass.as_deref(), entry.language.as_deref())
                 .with_context(|| format!("flag '{}'", entry.match_.pattern))?;
             out.push_str(&format!("    FlagRule::new({}, {}),\n", pattern_rust, result_rust));
         }
@@ -536,6 +536,7 @@ mod tests {
                 match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
                 result: result.to_string(),
                 pass: None,
+                language: None,
             };
 
             let sut = entry.validate();
@@ -560,7 +561,7 @@ mod tests {
         }
     }
 
-    // -- result_to_rust tests --
+    // -- rule_to_rust tests --
 
     #[test]
     fn output_pass_is_emitted() {
@@ -571,7 +572,7 @@ mod tests {
         ];
 
         for (pass, expected) in cases {
-            let sut = result_to_rust("output", pass).unwrap();
+            let sut = rule_to_rust("output", pass, None).unwrap();
 
             assert_eq!(sut, expected, "case {pass:?}");
         }
@@ -579,7 +580,58 @@ mod tests {
 
     #[test]
     fn input_is_emitted() {
-        assert_eq!(result_to_rust("input", None).unwrap(), "RuleKind::Input");
+        assert_eq!(rule_to_rust("input", None, None).unwrap(), "RuleKind::Input(None)");
+    }
+
+    #[test]
+    fn language_rules_are_emitted() {
+        let cases = [
+            ("input", Some("c"), "RuleKind::Input(Some(\"c\"))"),
+            ("input", Some("c++"), "RuleKind::Input(Some(\"c++\"))"),
+            ("sets_language_of_call", Some("c"), "RuleKind::SetsCallLanguage(\"c\")"),
+            ("sets_language", None, "RuleKind::SetsLanguage"),
+        ];
+
+        for (result, language, expected) in cases {
+            let sut = rule_to_rust(result, None, language).unwrap();
+
+            assert_eq!(sut, expected, "case {result} {language:?}");
+        }
+    }
+
+    #[test]
+    fn a_language_goes_only_where_it_is_read_and_is_a_plain_word() {
+        let cases = [
+            ("sets_language_of_call", None),
+            ("none", Some("c")),
+            ("output", Some("c")),
+            ("sets_language", Some("c")),
+            ("input", Some("none")),
+            ("input", Some("")),
+            ("sets_language_of_call", Some("c\"x")),
+        ];
+
+        for (result, language) in cases {
+            let sut = rule_to_rust(result, None, language);
+
+            assert!(sut.is_err(), "case {result} {language:?}");
+        }
+    }
+
+    #[test]
+    fn sets_language_needs_one_following_token() {
+        for count in [None, Some(Count::Fixed(0)), Some(Count::Rest)] {
+            let entry = FlagEntry {
+                match_: FlagMatch { pattern: "-x".to_string(), count },
+                result: "sets_language".to_string(),
+                pass: None,
+                language: None,
+            };
+
+            let sut = entry.validate();
+
+            assert!(sut.is_err(), "case {count:?}");
+        }
     }
 
     #[test]
@@ -594,7 +646,7 @@ mod tests {
         ];
 
         for (result, pass) in cases {
-            let sut = result_to_rust(result, Some(pass));
+            let sut = rule_to_rust(result, Some(pass), None);
 
             assert!(sut.is_err(), "case {result} {pass}");
         }
@@ -602,22 +654,22 @@ mod tests {
 
     #[test]
     fn result_known_values() {
-        assert!(result_to_rust("output", None).is_ok());
-        assert!(result_to_rust("configures_preprocessing", None).is_ok());
-        assert!(result_to_rust("configures_compiling", None).is_ok());
-        assert!(result_to_rust("configures_assembling", None).is_ok());
-        assert!(result_to_rust("configures_linking", None).is_ok());
-        assert!(result_to_rust("stops_at_preprocessing", None).is_ok());
-        assert!(result_to_rust("stops_at_compiling", None).is_ok());
-        assert!(result_to_rust("stops_at_assembling", None).is_ok());
-        assert!(result_to_rust("info_and_exit", None).is_ok());
-        assert!(result_to_rust("driver_option", None).is_ok());
-        assert!(result_to_rust("none", None).is_ok());
+        assert!(rule_to_rust("output", None, None).is_ok());
+        assert!(rule_to_rust("configures_preprocessing", None, None).is_ok());
+        assert!(rule_to_rust("configures_compiling", None, None).is_ok());
+        assert!(rule_to_rust("configures_assembling", None, None).is_ok());
+        assert!(rule_to_rust("configures_linking", None, None).is_ok());
+        assert!(rule_to_rust("stops_at_preprocessing", None, None).is_ok());
+        assert!(rule_to_rust("stops_at_compiling", None, None).is_ok());
+        assert!(rule_to_rust("stops_at_assembling", None, None).is_ok());
+        assert!(rule_to_rust("info_and_exit", None, None).is_ok());
+        assert!(rule_to_rust("driver_option", None, None).is_ok());
+        assert!(rule_to_rust("none", None, None).is_ok());
     }
 
     #[test]
     fn result_unknown_is_err() {
-        let err = result_to_rust("bogus", None).unwrap_err();
+        let err = rule_to_rust("bogus", None, None).unwrap_err();
         assert!(err.to_string().contains("unknown result value"), "{}", err);
     }
 
@@ -1147,6 +1199,7 @@ mod tests {
             match_: FlagMatch { pattern: pattern.to_string(), count: None },
             result: result.to_string(),
             pass: None,
+            language: None,
         }
     }
 

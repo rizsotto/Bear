@@ -68,8 +68,15 @@ pub(super) enum RuleKind {
     /// An output flag. `None` means the file belongs to the pass the call
     /// stops at.
     Output(Option<CompilerPass>),
-    /// The value is an input file, typed by its extension.
-    Input,
+    /// The value is an input file. With a language it is a source of that
+    /// language whatever its extension (`/Tc`); without one the extension
+    /// types it.
+    Input(Option<&'static str>),
+    /// The value names the language of the inputs after the flag, until the
+    /// next such flag (`-x`).
+    SetsLanguage,
+    /// The flag sets the language of every input of the call (`/TC`).
+    SetsCallLanguage(&'static str),
     Effect(PassEffect),
 }
 

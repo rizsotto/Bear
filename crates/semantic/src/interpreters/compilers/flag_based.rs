@@ -7,15 +7,15 @@
 //! is parameterized by its generated flag table and optional ignore filters, eliminating
 //! the need for per-compiler structs and trait implementations.
 
-use super::super::matchers::source::file_type_of;
+use super::super::matchers::source::{file_type_of, file_type_of_language};
 use super::super::matchers::{
     EnvMapping, EnvPosition, EnvRule, EnvSeparator, FlagAnalyzer, FlagPattern, FlagRule, RuleKind,
 };
 use super::response_file::{Syntax, read, tokenize_msvc};
 use crate::interpretation::Provenance;
 use crate::{
-    Argument, CompilerPass, Execution, FileRef, Interpretation, PassEffect, RecognizeResult, Recognized,
-    Role, SourceMode, Tool,
+    Argument, CompilerPass, Execution, FileRef, FileType, Interpretation, PassEffect, RecognizeResult,
+    Recognized, Role, SourceMode, Tool,
 };
 use std::path::{Path, PathBuf};
 
@@ -168,7 +168,7 @@ impl FlagBasedInterpreter {
         items: Vec<(Provenance, Parsed)>,
     ) -> Interpretation {
         let (before, after) = if self.from_environment {
-            interpret_environment(
+            environment_items(
                 &execution.environment,
                 self.env_rules,
                 self.syntax,
@@ -180,6 +180,7 @@ impl FlagBasedInterpreter {
         };
 
         let mut arguments: Vec<Argument> = Vec::with_capacity(items.len() + before.len() + after.len() + 1);
+        let mut languages = Languages::new(before.iter().chain(&items).chain(&after).map(|(_, item)| item));
         if launcher_len > 0 {
             let launcher = execution.arguments.get(..launcher_len).unwrap_or_default().to_vec();
             arguments.push(Argument {
@@ -191,17 +192,19 @@ impl FlagBasedInterpreter {
         // The compiler stays first (a launcher always has one after it);
         // environment words that go first follow it.
         if let Some(compiler) = compiler {
-            arguments.push(compiler.into_arguments(executable, Provenance::CommandLine));
+            arguments.push(compiler.into_arguments(executable, Provenance::CommandLine, None));
         }
-        arguments.extend(before);
-        for (provenance, item) in items {
-            arguments.push(item.into_arguments(executable, provenance));
+        for (provenance, item) in before.into_iter().chain(items).chain(after) {
+            let language = languages.next_for(&item, &provenance);
+            arguments.push(item.into_arguments(executable, provenance, language));
         }
-        arguments.extend(after);
 
         Interpretation::new(arguments)
     }
 }
+
+/// A run of tokens and where it came from.
+type Item = (Provenance, Parsed);
 
 /// What the flag tables say about one run of tokens.
 enum Class {
@@ -212,6 +215,17 @@ enum Class {
         path: String,
         pass: Option<CompilerPass>,
     },
+    /// A file named on the command line that is a source of this type,
+    /// whatever its extension.
+    ForcedSource {
+        path: String,
+        file_type: FileType,
+    },
+    /// A flag that sets the type of the inputs after it. `None` brings back
+    /// the extension rule.
+    SetsLanguage(Option<FileType>),
+    /// A flag that sets the type of every input of the call.
+    SetsCallLanguage(FileType),
     Flag(PassEffect),
     /// A `@file` token, with the path as written after the `@`.
     ArgumentsFile(String),
@@ -224,12 +238,25 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn into_arguments(self, executable: &Path, provenance: Provenance) -> Argument {
+    /// `language` is the type a language flag gives a plain input, in place
+    /// of the one its extension tells.
+    fn into_arguments(
+        self,
+        executable: &Path,
+        provenance: Provenance,
+        language: Option<FileType>,
+    ) -> Argument {
         let role = match self.class {
             Class::Compiler => Role::Compiler { path: executable.to_path_buf() },
             Class::Source(path) => {
-                let file_type = file_type_of(&path);
+                let file_type = language.unwrap_or_else(|| file_type_of(&path));
                 Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
+            }
+            Class::ForcedSource { path, file_type } => {
+                Role::Input(FileRef::Resolved { path: PathBuf::from(path), file_type })
+            }
+            Class::SetsLanguage(_) | Class::SetsCallLanguage(_) => {
+                Role::Flag(PassEffect::Configures(CompilerPass::Compiling))
             }
             Class::Output { path, pass } => {
                 return Argument::output(self.tokens, PathBuf::from(path), pass, provenance);
@@ -238,6 +265,49 @@ impl Parsed {
             Class::ArgumentsFile(path) => Role::ArgumentsFile { path: PathBuf::from(path) },
         };
         Argument { tokens: self.tokens, role, provenance }
+    }
+}
+
+/// The language flags of one call, in the order of its items. The type they
+/// give a plain input: the call-wide one, else the latest `-x` of the same
+/// stream (the command line, a response file, or an environment variable),
+/// else none.
+struct Languages {
+    call: Option<FileType>,
+    streams: Vec<(Provenance, Option<FileType>)>,
+}
+
+impl Languages {
+    /// `items` are all the items of the call, in order.
+    fn new<'a>(items: impl Iterator<Item = &'a Parsed>) -> Self {
+        let call = items
+            .filter_map(|item| match item.class {
+                Class::SetsCallLanguage(file_type) => Some(file_type),
+                _ => None,
+            })
+            .last();
+        Self { call, streams: Vec::new() }
+    }
+
+    /// The type for `item`, called for each item in order. A language flag
+    /// updates its stream.
+    fn next_for(&mut self, item: &Parsed, provenance: &Provenance) -> Option<FileType> {
+        let position = match self.streams.iter().position(|(seen, _)| seen == provenance) {
+            Some(position) => position,
+            None => {
+                self.streams.push((provenance.clone(), None));
+                self.streams.len() - 1
+            }
+        };
+        let latest = &mut self.streams[position].1;
+        match item.class {
+            Class::SetsLanguage(file_type) => {
+                *latest = file_type;
+                None
+            }
+            Class::Source(_) => self.call.or(*latest),
+            _ => None,
+        }
     }
 }
 
@@ -280,7 +350,12 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
             let class = match match_result.rule.kind {
-                RuleKind::Output(_) | RuleKind::Input => {
+                RuleKind::SetsLanguage => {
+                    // The flag's rule has `count: 1`, so the language is the next token.
+                    Class::SetsLanguage(args.get(i + 1).and_then(|language| file_type_of_language(language)))
+                }
+                RuleKind::SetsCallLanguage(language) => Class::SetsCallLanguage(forced_type(language)),
+                RuleKind::Output(_) | RuleKind::Input(_) => {
                     let path = match consumed_count {
                         1 => {
                             let flag_str = match_result.rule.pattern.flag();
@@ -300,6 +375,9 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
                     };
                     match match_result.rule.kind {
                         RuleKind::Output(pass) => Class::Output { path, pass },
+                        RuleKind::Input(Some(language)) => {
+                            Class::ForcedSource { path, file_type: forced_type(language) }
+                        }
                         _ => Class::Source(path),
                     }
                 }
@@ -318,6 +396,11 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
     }
 
     result
+}
+
+/// The type a rule's `language` gives. Codegen rejects `none` there.
+fn forced_type(language: &str) -> FileType {
+    file_type_of_language(language).expect("codegen rejects 'none' as the language of a rule")
 }
 
 /// The words of one occurrence of an environment variable. They are
@@ -377,13 +460,13 @@ fn environment_words(
 /// Each variable's words are classified on their own, apart from argv, so a
 /// flag at the end of `CL` does not take its value from argv and a `/link` in
 /// `CL` does not reach argv (the same rule as response files).
-fn interpret_environment(
+fn environment_items(
     environment: &std::collections::HashMap<String, String>,
     rules: &[EnvRule],
     syntax: Syntax,
     analyzer: &FlagAnalyzer,
     slash_prefix: bool,
-) -> (Vec<Argument>, Vec<Argument>) {
+) -> (Vec<Item>, Vec<Item>) {
     let mut before = Vec::new();
     let mut after = Vec::new();
 
@@ -392,10 +475,8 @@ fn interpret_environment(
             EnvPosition::Prepend => &mut before,
             EnvPosition::Append => &mut after,
         };
-        let executable = Path::new("");
         for parsed in classify_tokens(analyzer, &item.words, slash_prefix) {
-            let provenance = Provenance::Environment(item.variable.to_string());
-            target.push(parsed.into_arguments(executable, provenance));
+            target.push((Provenance::Environment(item.variable.to_string()), parsed));
         }
     }
 
@@ -465,7 +546,7 @@ mod flag_table_invariants {
                 flag
             );
 
-            if matches!(rule.kind, RuleKind::Output(_) | RuleKind::Input) {
+            if matches!(rule.kind, RuleKind::Output(_) | RuleKind::Input(_)) {
                 match rule.pattern {
                     FlagPattern::Exactly(_, n) => {
                         assert!(n <= 1, "Output or input rule {:?} must take 0 or 1 extra args", flag)
@@ -725,8 +806,9 @@ mod slash_prefix_tests {
         use crate::interpreters::matchers::FlagPattern;
         use std::sync::LazyLock;
 
-        static INPUT_FLAGS: LazyLock<Vec<FlagRule>> =
-            LazyLock::new(|| vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tc"), RuleKind::Input)]);
+        static INPUT_FLAGS: LazyLock<Vec<FlagRule>> = LazyLock::new(|| {
+            vec![FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("/Tc"), RuleKind::Input(None))]
+        });
 
         let analyzer = FlagAnalyzer::new(&INPUT_FLAGS);
         let glued = classify(&analyzer, &["cl".to_string(), "/Tcfoo.c".to_string()], true);
@@ -788,6 +870,23 @@ mod slash_prefix_tests {
 #[cfg(test)]
 mod environment_mapping_tests {
     use super::*;
+
+    fn interpret_environment(
+        environment: &std::collections::HashMap<String, String>,
+        rules: &[EnvRule],
+        syntax: Syntax,
+        analyzer: &FlagAnalyzer,
+        slash_prefix: bool,
+    ) -> (Vec<Argument>, Vec<Argument>) {
+        let (before, after) = environment_items(environment, rules, syntax, analyzer, slash_prefix);
+        let arguments = |items: Vec<(Provenance, Parsed)>| {
+            items
+                .into_iter()
+                .map(|(provenance, item)| item.into_arguments(Path::new(""), provenance, None))
+                .collect()
+        };
+        (arguments(before), arguments(after))
+    }
     use std::collections::HashMap;
 
     fn collect_args(words: &[Argument]) -> Vec<String> {
@@ -1075,5 +1174,226 @@ mod environment_mapping_tests {
         let (prepend, _append) = interpret_environment(&env, rules, Syntax::Msvc, &analyzer("msvc"), true);
         let args = collect_args(&prepend);
         assert_eq!(args, vec![r"/DPATH=C:\Program Files", "/W4"]);
+    }
+}
+
+#[cfg(test)]
+mod language_flag_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn interpreter(id: &str) -> FlagBasedInterpreter {
+        FlagBasedInterpreter::new(FAMILIES.iter().find(|def| def.id == id).unwrap(), true)
+    }
+
+    type Input = (String, FileType);
+
+    /// The inputs of the call, as `(path, type)`.
+    fn inputs(
+        id: &str,
+        argv: &[&str],
+        environment: &[(&str, &str)],
+        working_dir: &str,
+        inline_response_files: bool,
+    ) -> Vec<Input> {
+        let environment: HashMap<&str, &str> = environment.iter().copied().collect();
+        let execution = Execution::from_strings(argv[0], argv.to_vec(), working_dir, environment);
+        let call = Call { execution, launcher_len: 0, inline_response_files };
+        match interpreter(id).recognize(call) {
+            RecognizeResult::Recognized(Recognized { interpretation, .. }) => interpretation
+                .inputs()
+                .filter_map(|file| match file {
+                    FileRef::Resolved { path, file_type } => {
+                        Some((path.to_string_lossy().to_string(), *file_type))
+                    }
+                    FileRef::UnresolvedLibrary { .. } => None,
+                })
+                .collect(),
+            _ => panic!("expected a recognized command for {argv:?}"),
+        }
+    }
+
+    fn input(path: &str, file_type: FileType) -> Input {
+        (path.to_string(), file_type)
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_dash_x_language_covers_the_inputs_after_it() {
+        let cases: Vec<(&[&str], Vec<Input>)> = vec![
+            (&["gcc", "-x", "c", "a.inc"], vec![input("a.inc", FileType::Source)]),
+            (
+                &["gcc", "a.inc", "-x", "c", "b.inc"],
+                vec![input("a.inc", FileType::Object), input("b.inc", FileType::Source)],
+            ),
+            (
+                &["gcc", "-x", "c", "a.inc", "-x", "none", "b.inc"],
+                vec![input("a.inc", FileType::Source), input("b.inc", FileType::Object)],
+            ),
+            (
+                &["gcc", "-x", "c", "a.inc", "-x", "c++-header", "b.inc"],
+                vec![input("a.inc", FileType::Source), input("b.inc", FileType::SourceHeader)],
+            ),
+            (&["gcc", "-x", "assembler", "a.inc"], vec![input("a.inc", FileType::Assembly)]),
+            (&["gcc", "-x", "none", "a.c"], vec![input("a.c", FileType::Source)]),
+            (&["gcc", "-x", "c++", "a.c"], vec![input("a.c", FileType::Source)]),
+            (&["gcc", "-x", "assembler", "a.c"], vec![input("a.c", FileType::Assembly)]),
+        ];
+
+        for (argv, expected) in cases {
+            let sut = inputs("gcc", argv, &[], "/w", false);
+
+            assert_eq!(sut, expected, "case {argv:?}");
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn the_families_that_extend_gcc_read_dash_x() {
+        let families = [
+            ("clang", "clang"),
+            ("cuda", "nvcc"),
+            ("flang", "flang"),
+            ("mpi", "mpicc"),
+            ("qnx", "qcc"),
+            ("armclang", "armclang"),
+            ("embarcadero", "bcc64"),
+            ("cray_cc", "craycc"),
+        ];
+        for (id, executable) in families {
+            let sut = inputs(id, &[executable, "-x", "c", "a.inc"], &[], "/w", false);
+
+            assert_eq!(sut, vec![input("a.inc", FileType::Source)], "family {id}");
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_forced_file_is_a_source_whatever_its_extension() {
+        let cases: Vec<(&[&str], Vec<Input>)> = vec![
+            (&["cl", "/Tcgen.inc"], vec![input("gen.inc", FileType::Source)]),
+            (&["cl", "/Tp", "gen.inc"], vec![input("gen.inc", FileType::Source)]),
+            (
+                &["cl", "/Tcgen.obj", "b.inc"],
+                vec![input("gen.obj", FileType::Source), input("b.inc", FileType::Object)],
+            ),
+        ];
+
+        for (argv, expected) in cases {
+            for family in ["msvc", "clang_cl", "intel_cl"] {
+                let sut = inputs(family, argv, &[], "/w", false);
+
+                assert_eq!(sut, expected, "case {argv:?} for {family}");
+            }
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_call_language_covers_the_inputs_before_and_after_it() {
+        let cases: Vec<(&[&str], Vec<Input>)> = vec![
+            (&["cl", "/TC", "a.inc"], vec![input("a.inc", FileType::Source)]),
+            (
+                &["cl", "a.inc", "/TP", "b.inc"],
+                vec![input("a.inc", FileType::Source), input("b.inc", FileType::Source)],
+            ),
+            (&["cl", "/TC", "/TP", "a.inc"], vec![input("a.inc", FileType::Source)]),
+        ];
+
+        for (argv, expected) in cases {
+            for family in ["msvc", "clang_cl", "intel_cl"] {
+                let sut = inputs(family, argv, &[], "/w", false);
+
+                assert_eq!(sut, expected, "case {argv:?} for {family}");
+            }
+        }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_call_language_from_the_environment_covers_the_command_line() {
+        let sut = inputs("msvc", &["cl", "a.inc"], &[("CL", "/TC")], "/w", false);
+
+        assert_eq!(sut, vec![input("a.inc", FileType::Source)]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_call_language_from_a_response_file_covers_the_command_line() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lang.rsp"), "/TC").unwrap();
+        let dir = dir.path().to_str().unwrap();
+
+        let sut = inputs("msvc", &["cl", "a.inc", "@lang.rsp"], &[], dir, true);
+
+        assert_eq!(sut, vec![input("a.inc", FileType::Source)]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_dash_x_in_a_response_file_covers_only_that_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lang.rsp"), "-x c a.inc").unwrap();
+        let dir = dir.path().to_str().unwrap();
+
+        let sut = inputs("gcc", &["gcc", "@lang.rsp", "b.inc"], &[], dir, true);
+
+        assert_eq!(sut, vec![input("a.inc", FileType::Source), input("b.inc", FileType::Object)]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_dash_x_on_the_command_line_does_not_reach_a_response_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("files.rsp"), "a.inc").unwrap();
+        let dir = dir.path().to_str().unwrap();
+
+        let sut = inputs("gcc", &["gcc", "-x", "c", "@files.rsp", "b.inc"], &[], dir, true);
+
+        assert_eq!(sut, vec![input("a.inc", FileType::Object), input("b.inc", FileType::Source)]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn the_call_language_beats_the_latest_dash_x() {
+        let parsed = |class| Parsed { tokens: Vec::new(), class };
+        let items = [
+            parsed(Class::SetsLanguage(Some(FileType::Assembly))),
+            parsed(Class::Source("a.inc".to_string())),
+            parsed(Class::SetsCallLanguage(FileType::Source)),
+        ];
+        let mut languages = Languages::new(items.iter());
+
+        let sut: Vec<Option<FileType>> =
+            items.iter().map(|item| languages.next_for(item, &Provenance::CommandLine)).collect();
+
+        assert_eq!(sut, [None, Some(FileType::Source), None]);
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn a_forced_file_keeps_its_type_under_a_call_language() {
+        let items = [
+            Parsed { tokens: Vec::new(), class: Class::SetsCallLanguage(FileType::Assembly) },
+            Parsed {
+                tokens: Vec::new(),
+                class: Class::ForcedSource { path: "a.inc".to_string(), file_type: FileType::Source },
+            },
+            Parsed { tokens: Vec::new(), class: Class::Source("b.inc".to_string()) },
+        ];
+        let mut languages = Languages::new(items.iter());
+
+        let sut: Vec<Option<FileType>> = items
+            .into_iter()
+            .map(|item| {
+                let language = languages.next_for(&item, &Provenance::CommandLine);
+                match item.into_arguments(Path::new(""), Provenance::CommandLine, language).role {
+                    Role::Input(FileRef::Resolved { file_type, .. }) => Some(file_type),
+                    _ => None,
+                }
+            })
+            .collect();
+
+        assert_eq!(sut, [None, Some(FileType::Source), Some(FileType::Assembly)]);
     }
 }

@@ -459,6 +459,35 @@ fn semantic_msvc_environment_words_keep_compiler_first() -> Result<()> {
     Ok(())
 }
 
+// Requirements: output-compilation-entries
+//
+// A language flag makes its file a source whatever its extension.
+#[test]
+fn semantic_language_flag_makes_an_unknown_extension_a_source() -> Result<()> {
+    let env = TestEnvironment::new("semantic_language_flag")?;
+    let temp_dir = env.test_dir().to_str().unwrap();
+
+    let event = json!({
+        "executable": "gcc",
+        "arguments": ["gcc", "-x", "c", "-c", "gen.inc"],
+        "working_dir": temp_dir,
+        "environment": {}
+    });
+    env.create_source_files(&[("events.json", &format!("{event}\n")), ("gen.inc", "")])?;
+
+    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+
+    let sut = env.load_compilation_database("compile_commands.json")?;
+    sut.assert_count(1)?;
+    sut.assert_contains(&compilation_entry!(
+        file: "gen.inc".to_string(),
+        directory: temp_dir.to_string(),
+        arguments: ["gcc", "-x", "c", "-c", "gen.inc"].map(String::from).to_vec()
+    ))?;
+
+    Ok(())
+}
+
 // Requirements: output-env-derived-flags
 //
 // MSVC splits `CL` with Windows command-line rules, so a backslash in an

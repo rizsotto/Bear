@@ -64,13 +64,34 @@ fn pass_to_rust(pass: &str) -> Result<&'static str> {
 }
 
 /// Map a flag result string to its Rust `RuleKind` expression. `pass` names
-/// the pass that writes the file of an `output` rule.
-pub fn result_to_rust(result: &str, pass: Option<&str>) -> Result<String> {
-    match (result, pass) {
-        ("input", None) => Ok("RuleKind::Input".to_string()),
-        ("output", None) => Ok("RuleKind::Output(None)".to_string()),
-        ("output", Some(pass)) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
-        (_, Some(_)) => bail!("'pass' goes only with 'result: output'"),
-        (other, None) => Ok(format!("RuleKind::Effect({})", effect_to_rust(other)?)),
+/// the pass that writes the file of an `output` rule. `language` is the
+/// language an `input` rule forces, or the one a `sets_language_of_call`
+/// rule sets.
+pub fn rule_to_rust(result: &str, pass: Option<&str>, language: Option<&str>) -> Result<String> {
+    match (result, pass, language) {
+        ("output", Some(pass), None) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
+        (_, Some(_), _) => bail!("'pass' goes only with 'result: output'"),
+        ("input", None, None) => Ok("RuleKind::Input(None)".to_string()),
+        ("input", None, Some(language)) => {
+            Ok(format!("RuleKind::Input(Some(\"{}\"))", checked_language(language)?))
+        }
+        ("sets_language_of_call", None, Some(language)) => {
+            Ok(format!("RuleKind::SetsCallLanguage(\"{}\")", checked_language(language)?))
+        }
+        ("sets_language_of_call", None, None) => bail!("'sets_language_of_call' needs a 'language'"),
+        (_, _, Some(_)) => bail!("'language' goes only with 'result: input' or 'sets_language_of_call'"),
+        ("sets_language", None, None) => Ok("RuleKind::SetsLanguage".to_string()),
+        ("output", None, None) => Ok("RuleKind::Output(None)".to_string()),
+        (other, None, None) => Ok(format!("RuleKind::Effect({})", effect_to_rust(other)?)),
     }
+}
+
+/// A language that names the files a flag forces: a plain word, not `none`.
+fn checked_language(language: &str) -> Result<&str> {
+    let plain =
+        !language.is_empty() && language.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-'));
+    if !plain || language == "none" {
+        bail!("language '{}' must be a word of letters, digits, '+' and '-', and not 'none'", language);
+    }
+    Ok(language)
 }

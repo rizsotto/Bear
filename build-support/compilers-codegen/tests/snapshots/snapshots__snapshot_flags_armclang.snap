@@ -177,7 +177,7 @@ static ARMCLANG_FLAGS: [FlagRule; 207] = [
     FlagRule::new(FlagPattern::Exactly("-Z", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("-a", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Prefix("-r", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
-    FlagRule::new(FlagPattern::Exactly("-x", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-x", 1), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("-c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("-S", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),

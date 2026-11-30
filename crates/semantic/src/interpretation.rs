@@ -195,6 +195,17 @@ impl FileRef {
             Self::UnresolvedLibrary { .. } => CompilerPass::Linking,
         }
     }
+
+    /// The null device, which option probes compile (`cc -x c -c /dev/null`).
+    /// It is never a translation unit, whatever the language flags say.
+    fn is_null_device(&self) -> bool {
+        match self {
+            Self::Resolved { path, .. } => {
+                path == Path::new("/dev/null") || path.to_str().is_some_and(|p| p.eq_ignore_ascii_case("NUL"))
+            }
+            Self::UnresolvedLibrary { .. } => false,
+        }
+    }
 }
 
 impl Argument {
@@ -337,6 +348,7 @@ impl Interpretation {
                 _ => None,
             })
             .filter(|(_, input)| input.first_pass() < CompilerPass::Linking)
+            .filter(|(_, input)| !input.is_null_device())
             .filter(|(_, input)| {
                 self.passes(input).is_some_and(|range| *range.end() > CompilerPass::Preprocessing)
             })

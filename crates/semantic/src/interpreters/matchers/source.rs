@@ -78,6 +78,19 @@ pub(crate) fn file_type_of(argument: &str) -> FileType {
     }
 }
 
+/// The type of an input in the language a flag names. The names follow gcc's
+/// `-x` languages. `None` is `none`: the extension rule applies again.
+pub(crate) fn file_type_of_language(language: &str) -> Option<FileType> {
+    match language {
+        "none" => None,
+        "assembler" => Some(FileType::Assembly),
+        "assembler-with-cpp" => Some(FileType::AssemblyWithCpp),
+        _ if language.ends_with("-header") => Some(FileType::SourceHeader),
+        _ if language.ends_with("cpp-output") => Some(FileType::PreprocessedSource),
+        _ => Some(FileType::Source),
+    }
+}
+
 /// True when the path's extension is a C-family header (.h, .hpp, ...).
 pub fn is_header_file(path: &Path) -> bool {
     matches!(kind_of(path), Some(FileKind::CFamilyHeader))
@@ -101,6 +114,31 @@ fn kind_of(path: &Path) -> Option<FileKind> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn language_values_map_to_file_types() {
+        let cases = [
+            ("none", None),
+            ("c", Some(FileType::Source)),
+            ("c++", Some(FileType::Source)),
+            ("objective-c", Some(FileType::Source)),
+            ("f95", Some(FileType::Source)),
+            ("cuda", Some(FileType::Source)),
+            ("c-header", Some(FileType::SourceHeader)),
+            ("c++-header", Some(FileType::SourceHeader)),
+            ("cpp-output", Some(FileType::PreprocessedSource)),
+            ("c++-cpp-output", Some(FileType::PreprocessedSource)),
+            ("assembler", Some(FileType::Assembly)),
+            ("assembler-with-cpp", Some(FileType::AssemblyWithCpp)),
+        ];
+
+        for (language, expected) in cases {
+            let sut = file_type_of_language(language);
+
+            assert_eq!(sut, expected, "case {language}");
+        }
+    }
 
     // Requirements: recognition-cpp20-modules
     #[test]

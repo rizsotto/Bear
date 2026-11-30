@@ -251,6 +251,58 @@ fn cases() -> Vec<Case> {
             &[("CPATH", "/inc")],
         ),
         case(
+            "gcc language flag names a file",
+            gcc,
+            &["gcc", "-x", "c", "-c", "gen.inc"],
+            vec![entry("gen.inc", &[gcc, "-x", "c", "-c", "gen.inc"], None)],
+        ),
+        case(
+            "gcc language flag covers the files after it",
+            gcc,
+            &["gcc", "-c", "a.inc", "-x", "c", "b.inc"],
+            vec![entry("b.inc", &[gcc, "-c", "-x", "c", "b.inc"], None)],
+        ),
+        case(
+            "gcc language none brings back the extension rule",
+            gcc,
+            &["gcc", "-x", "c", "-c", "a.inc", "-x", "none", "b.inc"],
+            vec![entry("a.inc", &[gcc, "-x", "c", "-c", "a.inc", "-x", "none"], None)],
+        ),
+        case(
+            "gcc option probe on the null device",
+            gcc,
+            &["gcc", "-x", "c", "-c", "/dev/null", "-o", "/dev/null"],
+            vec![],
+        ),
+        case(
+            "gcc output to the null device keeps the entry",
+            gcc,
+            &["gcc", "-c", "a.c", "-o", "/dev/null"],
+            vec![entry("a.c", &[gcc, "-c", "a.c", "-o", "/dev/null"], Some("/dev/null"))],
+        ),
+        case("msvc option probe on the null device", "cl", &["cl", "/c", "/TC", "NUL"], vec![]),
+        case(
+            "msvc source flag names a file",
+            "cl",
+            &["cl", "/c", "/Tcgen.inc"],
+            vec![entry("gen.inc", &["cl", "/c", "/Tcgen.inc"], None)],
+        ),
+        case(
+            "msvc language flag covers every file",
+            "cl",
+            &["cl", "/c", "/TC", "gen.inc"],
+            vec![entry("gen.inc", &["cl", "/c", "/TC", "gen.inc"], None)],
+        ),
+        with_environment(
+            case(
+                "msvc language variable covers every file",
+                "cl",
+                &["cl", "/c", "gen.inc"],
+                vec![entry("gen.inc", &["cl", "/TC", "/c", "gen.inc"], None)],
+            ),
+            &[("CL", "/TC")],
+        ),
+        case(
             "swift multi-source",
             "/usr/bin/swiftc",
             &["swiftc", "-module-name", "m", "a.swift", "b.swift", "-o", "app"],

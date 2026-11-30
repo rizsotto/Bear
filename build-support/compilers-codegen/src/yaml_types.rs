@@ -206,6 +206,10 @@ pub struct FlagEntry {
     /// The pass that writes the file of an `output` rule.
     #[serde(default)]
     pub pass: Option<String>,
+    /// The language an `input` rule forces, or the one a
+    /// `sets_language_of_call` rule sets.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// How many argv tokens follow a matched flag: a number, or `rest` for all
@@ -250,6 +254,12 @@ impl FlagEntry {
                 "pattern '{}': 'count: rest' cannot go with 'result: {}'",
                 self.match_.pattern,
                 self.result
+            );
+        }
+        if self.result == "sets_language" && self.match_.count != Some(Count::Fixed(1)) {
+            bail!(
+                "pattern '{}': 'sets_language' needs 'count: 1', the language is the next token",
+                self.match_.pattern
             );
         }
         Ok(())

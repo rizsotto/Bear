@@ -110,6 +110,8 @@ The `result` field describes what the flag means semantically:
 |-----------------------------|---------------------------------------------|
 | `output`                    | Output file specification                   |
 | `input`                     | Input file specification (e.g. `/Tc`)       |
+| `sets_language`             | Its value is the language of the inputs after it (`-x`) |
+| `sets_language_of_call`     | Sets the language of every input of the call (`/TC`) |
 | `configures_preprocessing`  | Affects the preprocessing pass              |
 | `configures_compiling`      | Affects the compilation pass                |
 | `configures_assembling`     | Affects the assembly pass                   |
@@ -123,6 +125,26 @@ The `result` field describes what the flag means semantically:
 
 An `output` rule can add `pass:` (`compiling` or `linking`): its file belongs to
 that pass, an object or a program. Without it the file belongs to the pass the call stops at.
+
+An `input` rule can add `language:` (for example `c` or `c++`): its file is a
+source of that language whatever its extension (`/Tc{ }*` with `language: c`).
+
+`sets_language` goes with `count: 1`. The value is a language name as gcc's `-x`
+takes it. `none` brings back the extension rule, a name ending in `-header` gives
+a header, one ending in `cpp-output` a preprocessed source, `assembler` and
+`assembler-with-cpp` an assembly file, and any other name a source. The language
+covers the inputs after the flag, until the next `sets_language`. A value read in
+a response file or an environment word covers only the later items of that file
+or variable. The glued form (`-xc`) is not read.
+
+`sets_language_of_call` needs `language:` (not `none`, same names as above). It
+sets the language of every input of the call, before or after the flag, whether
+the flag comes from argv, a response file that is read, or an environment
+variable. The flag itself stays in the entry as a flag that configures compiling.
+
+How an input gets its type, first match wins: a file of an `input` rule with
+`language:`, the language of a `sets_language_of_call` flag, the latest
+`sets_language` before it, the extension.
 
 ## Ignore filters
 

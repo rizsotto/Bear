@@ -5,7 +5,7 @@
 //! These tests validate all YAML compiler definitions at test time,
 //! providing better error messages than build-time panics.
 
-use compilers_codegen::codegen::{pattern_to_rust, result_to_rust};
+use compilers_codegen::codegen::{pattern_to_rust, rule_to_rust};
 use compilers_codegen::resolve::resolve_environment;
 use compilers_codegen::tables::CompilerFile;
 use compilers_codegen::{
@@ -46,7 +46,7 @@ fn all_flag_results_are_valid() {
     let tables = load_tables().unwrap();
     for (id, table) in &tables {
         for entry in &table.flags {
-            result_to_rust(&entry.result, entry.pass.as_deref())
+            rule_to_rust(&entry.result, entry.pass.as_deref(), entry.language.as_deref())
                 .unwrap_or_else(|e| panic!("{}: flag '{}': {}", id, entry.match_.pattern, e));
         }
     }

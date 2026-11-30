@@ -29,7 +29,7 @@ ignore_when:
 slash_prefix: false
 flags:
   - match: {pattern: "-x", count: 1}
-    result: configures_compiling
+    result: sets_language
   - match: {pattern: "-c"}
     result: stops_at_assembling
   - match: {pattern: "-S"}
