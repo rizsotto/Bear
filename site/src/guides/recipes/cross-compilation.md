@@ -12,11 +12,11 @@ Bear records the cross compiler the same way it records a native one: the
 executable path the build actually invoked, and every argument verbatim,
 including a cross-compilation target prefix in the name
 (`arm-none-eabi-gcc`, `aarch64-linux-gnu-g++`) and flags such as
-`--sysroot` or a target-specific `-I`. Bear does not interpret or rewrite
-argument values (only `@file` response-file expansion and a couple of
-environment-variable foldings are optional exceptions, see
-`format.arguments` in [Configure Bear](../../reference/configuration.md)),
-so a value like `--sysroot=/opt/arm-sdk/sysroot` lands in the entry's
+`--sysroot` or a target-specific `-I`. Bear does not rewrite argument
+values. It inlines `@file` response files by default and folds a couple
+of environment variables into the arguments, both set under
+`format.arguments` in [Configure Bear](../../reference/configuration.md).
+So a value like `--sysroot=/opt/arm-sdk/sysroot` lands in the entry's
 `arguments` exactly as the build passed it. Nothing about the build
 changes; what is worth knowing is which names get recognized as
 cross-compiled, and one limitation of the default interception method

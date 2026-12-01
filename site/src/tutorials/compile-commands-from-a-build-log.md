@@ -97,20 +97,24 @@ and each entry looks like this:
 
 The scenario this page is really for is a log you did not just
 produce: someone hands you `build.log` from a build that ran elsewhere,
-or ran an hour ago on a machine that is gone now. Copy it somewhere
-that has never seen the Lua checkout, and parse it from there:
+or ran an hour ago on a machine that is gone now. Its sources and
+compilers are not on your machine, so tell Bear not to look for them.
+Copy the log somewhere that has never seen the Lua checkout, and parse
+it from there:
 
 ```shell
 $ mkdir ~/handed-a-log
 $ cp lua-5.4.8/build.log ~/handed-a-log/
 $ cd ~/handed-a-log
-$ bear parse-sh -i build.log
+$ bear parse-sh --no-local-lookups -i build.log
 $ grep -m1 '"directory"' compile_commands.json
     "directory": "/home/you/lua-5.4.8/src",
 ```
 
 Same 34 entries, same directory, even though `~/handed-a-log` has no
-`lua-5.4.8` anywhere near it. `parse-sh` gets `directory` from the `cd`
+`lua-5.4.8` anywhere near it. Without `--no-local-lookups`, Bear drops
+every entry whose source file it cannot find, and for a log from
+another machine that is all of them. `parse-sh` gets `directory` from the `cd`
 and `Entering directory` text inside the log itself, never from where
 you happen to run it; that is what makes a saved log portable. Capture
 with `-nw` as a habit: it costs nothing and guarantees the log names
@@ -119,8 +123,9 @@ directly instead of only delegating, which the
 [Makefile recipe](../guides/recipes/compile-commands-for-makefile.md) covers in
 more detail.
 
-For a log from a machine whose sources are not here, see [a log that
-came from another machine](../guides/recipes/dry-run-capture.md#a-log-that-was-captured-without-these-flags).
+[A log that came from another
+machine](../guides/recipes/dry-run-capture.md#a-log-that-was-captured-without-these-flags)
+says what else `--no-local-lookups` changes.
 
 ## Limits of reconstructing from text
 
