@@ -18,6 +18,17 @@ for the common case. See [Supported
 compilers](../reference/supported-compilers.md#ambiguous-names) to
 override when the probe cannot classify a compiler.
 
+## Reports lost in a burst on FreeBSD
+
+Bear normally collects reports over a UNIX socket. When it cannot make
+one in `XDG_RUNTIME_DIR`, `TMPDIR` or `/tmp`, it falls back to the
+loopback interface. On FreeBSD that fallback can lose reports with no
+warning when many compilers start at once, so the database misses
+entries. Point
+[`intercept.socket.dir`](../reference/configuration.md#intercept) at a
+directory where Bear can make the socket; with that key set, Bear does
+not fall back.
+
 ## Installing
 
 FreeBSD packages Bear (`pkg install bear`). On OpenBSD, NetBSD, and
