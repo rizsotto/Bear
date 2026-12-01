@@ -43,8 +43,7 @@ Four formats are supported for `file`, and all but the relative one for
 - **Given** a configuration that selects the relative format for
   `directory`, **when** Bear starts, **then** it exits non-zero before
   any work starts, and the diagnostic names the setting and the
-  absolute format as the alternative. Released clang tools do not use
-  an entry whose `directory` and `file` are both relative.
+  absolute format as the alternative.
 - **Given** a source reached through a symlink, **when** `file` uses the
   symlink-resolving format, **then** `file` is the real path.
 - **Given** a build on Windows, **when** a field uses the

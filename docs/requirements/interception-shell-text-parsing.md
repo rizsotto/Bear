@@ -218,13 +218,8 @@ dry-run text itself. The man page must state them too.
   `sh` commands. Interleaved compiler output is skipped like any other
   unsupported line.
 - Entries come from the text, but the output filters still see the
-  parsing machine's file system. With the missing-source filter on, the
-  default, a log whose sources are absent gives an empty database
-  (`output-missing-source-filter`); turning the filter off, or declaring
-  the input as coming from another machine
-  (`cli-input-from-another-machine`), gives a full one. The
-  symlink-resolving path format also needs the sources present, and is
-  rejected for input declared to come from another machine
+  parsing machine's file system (`output-missing-source-filter`).
+  Declaring the input as coming from another machine stops that
   (`cli-input-from-another-machine`).
 
 ## Rationale
