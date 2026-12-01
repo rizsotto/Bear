@@ -134,8 +134,8 @@ the skip report Bear writes on standard error.
 
 For a log from another machine, an empty database can also mean Bear
 dropped entries whose sources are not on this one. Pass
-`--no-local-lookups` (see [a log that was captured without these
-flags](recipes/dry-run-capture.md#a-log-that-was-captured-without-these-flags)).
+`--no-local-lookups` (see [a log that came from another
+machine](recipes/dry-run-capture.md#a-log-that-came-from-another-machine)).
 
 ## The output has duplicate entries
 

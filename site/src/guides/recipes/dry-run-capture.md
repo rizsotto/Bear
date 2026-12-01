@@ -210,6 +210,8 @@ machine or another checkout:
 bear parse-sh -i build.log -C /home/you/project
 ```
 
+## A log that came from another machine
+
 A log from another machine names sources and compilers that are not on
 this one. Pass `--no-local-lookups` and Bear stops looking for them: it
 keeps entries whose source file is missing, and it runs no compiler to

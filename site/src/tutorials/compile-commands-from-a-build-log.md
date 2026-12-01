@@ -124,7 +124,7 @@ directly instead of only delegating, which the
 more detail.
 
 [A log that came from another
-machine](../guides/recipes/dry-run-capture.md#a-log-that-was-captured-without-these-flags)
+machine](../guides/recipes/dry-run-capture.md#a-log-that-came-from-another-machine)
 says what else `--no-local-lookups` changes.
 
 ## Limits of reconstructing from text
