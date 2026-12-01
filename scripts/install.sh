@@ -97,24 +97,6 @@ else
     exit 1
 fi
 
-# --- platform detection -------------------------------------------------------
-
-OS="$(uname -s)"
-case "$OS" in
-    Linux|FreeBSD|NetBSD|OpenBSD|DragonFly)
-        PRELOAD_NAME="libexec.so"
-        HAS_PRELOAD=true
-        ;;
-    Darwin)
-        PRELOAD_NAME="libexec.dylib"
-        HAS_PRELOAD=true
-        ;;
-    *)
-        PRELOAD_NAME=""
-        HAS_PRELOAD=false
-        ;;
-esac
-
 # --- install ------------------------------------------------------------------
 
 # bear-driver and bear-wrapper
@@ -122,11 +104,14 @@ mkdir -p "$DESTDIR$LIBEXECDIR/bear/bin"
 install -m 755 "$SRCDIR/bear-driver" "$DESTDIR$LIBEXECDIR/bear/bin/bear-driver"
 install -m 755 "$SRCDIR/bear-wrapper" "$DESTDIR$LIBEXECDIR/bear/bin/bear-wrapper"
 
-# preload library (Unix only)
-if [ "$HAS_PRELOAD" = true ] && [ -f "$SRCDIR/$PRELOAD_NAME" ]; then
-    mkdir -p "$DESTDIR$LIBEXECDIR/bear/$INTERCEPT_LIBDIR"
-    install -m 755 "$SRCDIR/$PRELOAD_NAME" "$DESTDIR$LIBEXECDIR/bear/$INTERCEPT_LIBDIR/$PRELOAD_NAME"
-fi
+# preload library (Unix only). Take the one the build made: when cross
+# compiling, the host OS does not tell which one that is.
+for PRELOAD_NAME in libexec.so libexec.dylib; do
+    if [ -f "$SRCDIR/$PRELOAD_NAME" ]; then
+        mkdir -p "$DESTDIR$LIBEXECDIR/bear/$INTERCEPT_LIBDIR"
+        install -m 755 "$SRCDIR/$PRELOAD_NAME" "$DESTDIR$LIBEXECDIR/bear/$INTERCEPT_LIBDIR/$PRELOAD_NAME"
+    fi
+done
 
 # bear entry script
 mkdir -p "$DESTDIR$PREFIX/bin"
