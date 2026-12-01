@@ -398,7 +398,10 @@ compiler they wrap; Clang tooling that needs the wrapper's baked-in
 include paths can point at it directly, for example with clangd's
 `--query-driver`. C++20 module-interface units (`.cppm`, `.ixx`, and
 similar) are recognized as sources, while precompiled `.pcm` artifacts
-never appear as an entry's `file`.
+never appear as an entry's `file`. Sources are known by extension,
+unless the call names their language with the compiler's own flag
+(`-x c`, `/Tc`, `/TC`): then the files it covers are sources whatever
+their extension, so `cc -x c -c gen.inc` gets an entry.
 
 In wrapper mode this section also decides what gets wrapped. With no
 entry other than `ignore` ones, Bear scans PATH at startup and wraps
@@ -413,7 +416,8 @@ this section.
 Use this section when a compiler at a given path is not recognized, or
 is recognized wrongly:
 
-- **path**: Path of the compiler executable. Required.
+- **path**: Path of the compiler executable. Required. It must exist,
+except with `--no-local-lookups`, and each path may appear only once.
 - **as**: Compiler type hint for semantic analysis. Optional; when
 omitted, Bear guesses the family from the executable's filename and
 falls back to `gcc` when nothing matches. The accepted values are the
@@ -525,7 +529,8 @@ header path and the output flag removed. Off by default. Rejected with
 - **strategy**: How headers are discovered and which translation unit
 donates the flags:
   - `siblings` (default): headers receive an entry cloned from a
-compiled source in the same directory. Zero prerequisites, but the flags
+compiled source in the same directory. A symlink to a header gets an
+entry under the symlink's path. Zero prerequisites, but the flags
 are approximate, and headers in directories without compiled sources
 (the split `include/` + `src/` layout) get nothing.
   - `dependency-files`: reads the make-style `.d` dependency files the
@@ -649,6 +654,10 @@ locations, in order; the first file found is loaded:
 
 **`%APPDATA%\bear.yml`**, **`%APPDATA%\Bear\bear.yml`** (Windows)
 : When `%APPDATA%` is set.
+
+A file found by search that is not valid YAML, or does not match the
+configuration format, is an error. Bear does not skip it for the next
+location.
 
 
 # EXAMPLES

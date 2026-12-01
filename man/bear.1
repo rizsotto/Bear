@@ -435,6 +435,10 @@ include paths can point at it directly, for example with clangd\(cqs
 C++20 module\-interface units (\f[CR].cppm\f[R], \f[CR].ixx\f[R], and
 similar) are recognized as sources, while precompiled \f[CR].pcm\f[R]
 artifacts never appear as an entry\(cqs \f[CR]file\f[R].
+Sources are known by extension, unless the call names their language
+with the compiler\(cqs own flag (\f[CR]\-x c\f[R], \f[CR]/Tc\f[R],
+\f[CR]/TC\f[R]): then the files it covers are sources whatever their
+extension, so \f[CR]cc \-x c \-c gen.inc\f[R] gets an entry.
 .PP
 In wrapper mode this section also decides what gets wrapped.
 With no entry other than \f[CR]ignore\f[R] ones, Bear scans PATH at
@@ -452,6 +456,8 @@ is recognized wrongly:
 .IP \(bu 2
 \f[B]path\f[R]: Path of the compiler executable.
 Required.
+It must exist, except with \f[CR]\-\-no\-local\-lookups\f[R], and each
+path may appear only once.
 .IP \(bu 2
 \f[B]as\f[R]: Compiler type hint for semantic analysis.
 Optional; when omitted, Bear guesses the family from the executable\(cqs
@@ -595,6 +601,7 @@ unit donates the flags:
 .IP \(bu 2
 \f[CR]siblings\f[R] (default): headers receive an entry cloned from a
 compiled source in the same directory.
+A symlink to a header gets an entry under the symlink\(cqs path.
 Zero prerequisites, but the flags are approximate, and headers in
 directories without compiled sources (the split \f[CR]include/\f[R] +
 \f[CR]src/\f[R] layout) get nothing.
@@ -731,6 +738,10 @@ When \f[CR]%LOCALAPPDATA%\f[R] is set.
 .TP
 \f[B]\f[CB]%APPDATA%\(rsbear.yml\f[B]\f[R], \f[B]\f[CB]%APPDATA%\(rsBear\(rsbear.yml\f[B]\f[R] (Windows)
 When \f[CR]%APPDATA%\f[R] is set.
+.PP
+A file found by search that is not valid YAML, or does not match the
+configuration format, is an error.
+Bear does not skip it for the next location.
 .SH EXAMPLES
 Generate a database for a Make project:
 .IP
