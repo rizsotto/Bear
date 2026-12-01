@@ -22,15 +22,17 @@ events file.
   and renames it over the output, so a reader never sees a truncated or
   partly written file, and no temporary file remains after the run.
 - **Given** a build that runs and fails, **when** Bear finishes, **then**
-  the output is replaced with what was captured. A failed build is not an
-  error of Bear's own.
+  the output is published as for a successful build. A failed build is
+  not an error of Bear's own. What publishing does to an existing
+  database when appending is owned by [`output-append`](output-append.md).
 - **Given** a run that is interrupted by a termination signal, in any
   mode, **when** Bear ends, **then** no temporary artifact is left
   behind: not the temporary file, not the wrapper directory.
 - **Given** an existing output and a termination signal that reaches
   Bear while Bear writes the output, or in semantic mode or parse-sh
-  mode, **when** Bear ends, **then** the previous output is unchanged.
-  Whether a build interrupted while it runs publishes is owned by
+  mode, **when** Bear ends, **then** the previous output is unchanged. If
+  the rename already happened when the signal arrives, the new output is
+  whole and in place. Whether a build interrupted while it runs publishes is owned by
   [`output-append`](output-append.md) and, for intercept mode, by
   [`interception-events-format`](interception-events-format.md).
 - **Given** a run that ends in an error of Bear's own (the build command

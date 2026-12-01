@@ -93,8 +93,8 @@ owned by
   rules as Bear: it passes the signal on to the compiler, sends no
   signal of its own, and waits for the compiler.
 - **Given** Windows, **when** Ctrl-C reaches Bear while a build runs,
-  **then** Bear waits for the build, cleans up, and ends with the
-  build's exit code.
+  **then** Bear waits for the build and cleans up. How Bear ends is
+  owned by [`cli-exit-codes`](cli-exit-codes.md).
 
 ## Non-functional constraints
 
