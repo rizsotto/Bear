@@ -29,6 +29,20 @@ with the build's full exit code, and with `0xC000013A` when no build ran.
 **Exit `0` means the output was published.** A build that handles an
 interrupt and exits `0` still publishes.
 
+**An interrupted build that does not exit `0` publishes by write mode.**
+When Ctrl-C or another signal reaches Bear while the build runs:
+
+| Run | Output |
+|---|---|
+| `bear -- <build>` (overwrite, the default) | Replaced with the entries captured so far, a partial database. |
+| `bear --append -- <build>`, output exists | Left as it was. |
+| `bear --append -- <build>`, no output yet | Not written. |
+| `bear intercept -- <build>` | Holds the events captured so far. |
+
+Bear prints one warning on standard error that starts with
+`bear: warning: the build was interrupted;` and names the case. Run the
+build again to get a full database.
+
 **Empty input is not an error.** An empty `semantic` or `parse-sh` run
 writes an empty database, exits `0`, and prints a notice on standard
 error so an accidentally empty pipeline does not pass unnoticed. The

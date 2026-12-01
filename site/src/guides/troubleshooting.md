@@ -66,10 +66,13 @@ makes Bear end with `cannot reach the report socket` and write no
 output. Point the socket at a directory the build leaves alone, as
 above.
 
-An interrupted run that appends adds nothing. Ctrl-C while the build runs
-leaves the database as it was, and Bear prints a warning that the output
-is unchanged (or was not written, when no database existed). The
-[exit status](../reference/exit-status.md) page says how such a run ends.
+An interrupted run that appends adds nothing, unless the build handles
+the interrupt and exits `0`. Ctrl-C while the build runs leaves the
+database as it was, and Bear prints a warning that the output is
+unchanged (or was not written, when no database existed). Without
+`--append`, the same Ctrl-C replaces the database with a partial one.
+The [exit status](../reference/exit-status.md) page says how each kind
+of run ends.
 
 ### A file you know is compiled twice shows up once
 
