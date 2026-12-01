@@ -33,7 +33,9 @@ fn main() {
     platform_checks::emit_cfg(&detected);
     platform_checks::emit_check_cfg();
 
-    if cfg!(target_family = "unix") {
+    // cfg!() in a build script describes the host, not the target.
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if std::env::var_os("CARGO_CFG_UNIX").is_some() {
         let out_dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR for build scripts");
 
         let mut intercept_symbols: Vec<&str> =
@@ -43,8 +45,7 @@ fn main() {
         // functions (posix_spawnattr_init, ...), which the libc crate does not
         // bind for Android. Leave these calls to bionic there; the matching
         // Rust implementations are gated off in src/implementation.rs.
-        let is_android = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android");
-        if is_android {
+        if target_os == "android" {
             intercept_symbols.retain(|s| !matches!(*s, "popen" | "pclose" | "system"));
         }
 
@@ -80,7 +81,7 @@ fn main() {
         // are included in the shared library, even if they're not referenced from Rust.
         // This is critical because the C shim exports need to be available for
         // LD_PRELOAD interception to work.
-        if cfg!(target_os = "macos") {
+        if target_os == "macos" {
             // Generate macOS export file
             let exports_path = format!("{}/exports.txt", out_dir);
             generate_macos_exports(&exports_path, &intercept_symbols);
