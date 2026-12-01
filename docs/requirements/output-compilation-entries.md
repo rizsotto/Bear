@@ -101,7 +101,7 @@ the linker and gets no entry.
   stays at `arguments[0]`.
 - **Given** the `output` field is turned on in the configuration and a
   build that runs `cc -o a.out src1.c src2.c`, **when** Bear finishes,
-  **then** every entry's `output` is `a.out`. The `output` field is off
+  **then** every entry's `output` is `a.out`. The `output` field is on
   by default. Its path spelling is owned by `output-path-format`.
 - **Given** the `output` field is turned on and a build that runs
   `cl /Feapp.exe /Foa.obj a.c`, which names both the object it compiles

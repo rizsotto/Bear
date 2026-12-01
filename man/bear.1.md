@@ -494,7 +494,7 @@ relative to the `directory` field; `paths.directory` rejects it), or
 instead of the `command` string. Set to `false` for consumers that read
 only the `command` field.
 - **entries.include_output_field**: Include the `output` field in
-entries.
+entries. Enabled by default.
 - **arguments.from_response_files**: Replace `@file` response-file
 references with the file's tokenized contents (resolved relative to the
 compilation's working directory, expanded recursively, using the
