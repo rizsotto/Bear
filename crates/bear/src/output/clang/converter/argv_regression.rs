@@ -648,3 +648,14 @@ fn nvcc_dryrun_gets_no_entry() {
 
     assert!(sut.is_empty(), "entries: {sut:?}");
 }
+
+// Requirements: output-compilation-entries
+// `gcc -###` prints the commands without running them, so it gets no entry.
+#[test]
+fn gcc_print_commands_gets_no_entry() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("gcc", &["gcc", "-###", "-c", "a.c"], &[], false);
+
+    assert!(sut.is_empty(), "entries: {sut:?}");
+}

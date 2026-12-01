@@ -49,7 +49,7 @@ flags:
   - match: {pattern: "-v"}
     result: driver_option
   - match: {pattern: "-###"}
-    result: driver_option
+    result: info_and_exit
   - match: {pattern: "--help*"}
     result: info_and_exit
   - match: {pattern: "--target-help"}

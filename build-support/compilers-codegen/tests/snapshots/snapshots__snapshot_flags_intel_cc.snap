@@ -206,7 +206,7 @@ static INTEL_CC_FLAGS: [FlagRule; 264] = [
     FlagRule::new(FlagPattern::Exactly("-ftz", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-vec", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-sox", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-MMD", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-Wp,", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),

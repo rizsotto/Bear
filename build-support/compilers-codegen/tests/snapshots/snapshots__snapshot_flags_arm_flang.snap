@@ -81,7 +81,7 @@ static ARM_FLANG_FLAGS: [FlagRule; 129] = [
     FlagRule::new(FlagPattern::Exactly("-ansi", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Prefix("-save", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-cpp", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
-    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-MMD", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-Wp,", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),

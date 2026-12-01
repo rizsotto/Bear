@@ -313,7 +313,7 @@ static CUDA_FLAGS: [FlagRule; 376] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-idp"), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-ddp"), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-jtd"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-MMD", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-Wp,", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),

@@ -57,7 +57,7 @@ static QNX_FLAGS: [FlagRule; 105] = [
     FlagRule::new(FlagPattern::Exactly("-arch", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-ansi", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Prefix("-save", 0), RuleKind::Effect(PassEffect::DriverOption)),
-    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("-###", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-MMD", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Prefix("-Wp,", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),

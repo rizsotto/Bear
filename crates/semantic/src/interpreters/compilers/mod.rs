@@ -562,6 +562,22 @@ mod tests {
             );
         }
 
+        // Requirements: output-compilation-entries
+        #[test]
+        fn print_commands_flag_is_info_and_exit() {
+            let sut = CompilerInterpreter::default();
+            let execution = create_execution("gcc", vec!["gcc", "-###", "-c", "main.c"], "/project");
+            assert_command(
+                sut.recognize(execution),
+                vec![
+                    (Compiler, vec!["gcc"]),
+                    (info(), vec!["-###"]),
+                    (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                    (source(), vec!["main.c"]),
+                ],
+            );
+        }
+
         #[test]
         fn warning_flags() {
             let sut = CompilerInterpreter::default();

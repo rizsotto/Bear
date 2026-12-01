@@ -792,6 +792,26 @@ fn info_only_invocation_produces_no_entries() -> Result<()> {
     Ok(())
 }
 
+/// Given cc -### -c src.c (prints the commands, runs nothing), no entry is produced.
+// Requirements: output-compilation-entries
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn print_commands_invocation_produces_no_entries() -> Result<()> {
+    let env = TestEnvironment::new("print_commands_no_entries")?;
+    env.create_source_files(&[("src.c", "int main(void) { return 0; }")])?;
+
+    let build = format!("{} -### -c src.c", filename_of(COMPILER_C_PATH));
+    let script = env.create_shell_script("build.sh", &build)?;
+
+    env.run_bear(&["--output", "compile_commands.json", "--", SHELL_PATH, script.to_str().unwrap()])?;
+
+    let content = env.read_file("compile_commands.json")?;
+    assert_eq!(content.trim(), "[]", "-### must produce zero entries");
+
+    Ok(())
+}
+
 /// Given a successful build, Bear's atomic-write step removes the deterministic
 /// temp file (a hidden, randomly named file next to it) so only the final
 /// compile_commands.json remains in the output directory.
