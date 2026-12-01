@@ -50,15 +50,13 @@ intercept:
   report socket. An absolute path to a directory that exists. Default:
   the first of `XDG_RUNTIME_DIR`, `TMPDIR` and `/tmp` that is set and
   works.
-- **`intercept.socket.access`**: `owner` or `all`. `owner` lets only the
-  user who runs Bear connect. `all` lets every user connect, so the base
-  directory and every directory above it must let other users enter. A
-  default base that does not is skipped, a configured `dir` that does not
-  is an error. Default: `owner`, or `all` when Bear runs as root.
+- **`intercept.socket.access`**: `owner` or `all`. `all` lets a build
+  step that runs as another user report. Default: `owner`, or `all` when
+  Bear runs as root.
 
-The socket is on Linux, macOS and the BSDs. On Windows the section is a
-configuration error. Any key in the section turns off the fallback to
-the loopback interface, so a socket that cannot be made stops the build.
+On Windows the section is a configuration error. Any key in it turns
+off the fallback to the loopback interface. The man page has the
+directory permission rules.
 
 ## compilers
 
@@ -115,14 +113,11 @@ sources:
 Default: `only_existing_files: true` and both lists empty.
 
 - **`sources.only_existing_files`**: drop an entry whose source file is
-  known to be missing from the file system. A relative `file` is checked
-  against the entry's `directory`. A file that cannot be checked (for
-  example, access to a parent directory is denied) is kept. The check
-  runs when each entry is written, so in combined mode a file the build
-  deletes after compiling it is usually kept, while in semantic and
-  parse-sh mode it is dropped. Entries read with `--append` are checked
-  the same way. The `--no-local-lookups` option of `semantic` and
-  `parse-sh` turns the check off.
+  missing. Entries read from the existing database when appending are
+  checked too. The
+  `--no-local-lookups` option of `semantic` and `parse-sh` turns it off.
+  The man page says when the check runs and which files count as
+  missing.
 - **`sources.directories.path`**, **`sources.directories.action`**: list
   of directory rules; `action` is `include` or `exclude`.
 - **`sources.files.pattern`**, **`sources.files.action`**: list of
