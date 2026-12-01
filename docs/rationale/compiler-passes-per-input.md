@@ -34,13 +34,14 @@ Options considered:
 ## Decision
 
 Passes are worked out per input, as a driver does. File types come from
-one extension table shared by every compiler family, as the requirement
+one extension table shared by every compiler family, unless the family's
+language flag (`-x`, `/Tc`, `/TC`) names the type, as the requirement
 says. An unused input gets no entry. The flag tables now say which pass
 is last.
 
 ## Consequences
 
-Per-family file typing and `-x` are left for later. They would change the
+Per-family extension tables are left for later. They would change the
 shared-table rule in the requirement.
 
 `gcc -S foo.S` keeps its entry while `gcc -S foo.s` does not. A `.S` file

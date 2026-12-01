@@ -39,6 +39,9 @@ options considered:
   filter is on by default and the configuration cannot tell "not set"
   from "on", so every run with the option would fail. Turning it off is
   the main point of the option, so it is turned off without a message.
+  Response-file inlining is also on by default, but its setting keeps
+  "not set" apart from "on". So an unset value is turned off without a
+  message, and only a value the user set to on is an error.
 - **No entry for an unconfigured `cc`, `c++` or `CC`.** Without the
   probe, these names cannot be identified. Rejected: GNU make's default
   `CC` is `cc`, so a plain dry-run log from Linux would give an empty
@@ -67,7 +70,8 @@ One command-line option, offered in the modes that do not run the
 build. With it, Bear opens none of the build's files, runs none of its
 programs, and reads none of its own environment to shape an entry.
 Configuration that needs the build's files is an error, except the
-missing-source filter, which is turned off.
+missing-source filter, which is turned off. Response-file inlining is
+turned off too when the user did not set it.
 
 ## Consequences
 
@@ -88,5 +92,6 @@ allowed), or if users report GCC calls misread by the Clang table.
 
 - [cli-input-from-another-machine](../requirements/cli-input-from-another-machine.md), the requirement this supports
 - [missing-source-filter-default-on](missing-source-filter-default-on.md), the default this option turns off
+- [response-file-inlining-on-by-default](response-file-inlining-on-by-default.md), the other default this option turns off
 - [ambiguous-cc-version-probe](ambiguous-cc-version-probe.md), the probe this option skips
 - [compiledb-go](https://github.com/fcying/compiledb-go), prior art for `--no-strict`
