@@ -31,6 +31,6 @@ pub static LIBEXEC_VERSION: [u8; PKG_VERSION.len() + 1] = {
         buf[i] = src[i];
         i += 1;
     }
-    // buf[src.len()] is already 0 from zero-initialization — the null terminator.
+    // buf[src.len()] is already 0 from zero-initialization: the null terminator.
     buf
 };

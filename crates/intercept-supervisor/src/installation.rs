@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn test_layout_rom_bare_executable_name_fails() {
-        // A bare filename is not absolute — must be rejected.
+        // A bare filename is not absolute, so it must be rejected.
         let bare = Path::new(DRIVER_NAME);
         let err = InstallationLayout::try_from(bare).unwrap_err();
         assert!(matches!(err, LayoutError::NotAbsolute(_)));

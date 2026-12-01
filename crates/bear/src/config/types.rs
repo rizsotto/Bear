@@ -162,9 +162,9 @@ pub struct FileRule {
 /// 4. **Path matching**: Simple prefix matching for directory rules, no normalization.
 /// 5. **Case sensitivity**: Always case-sensitive on all platforms.
 /// 6. **Path separators**: Platform-specific (`/` on Unix, `\` on Windows).
-/// 7. **Symlinks**: No symlink resolution — match literal paths only.
+/// 7. **Symlinks**: No symlink resolution; match literal paths only.
 /// 8. **Directory matching**: A rule matches both files directly in the directory and files in subdirectories.
-/// 9. **Empty path/pattern fields**: Invalid — validation must fail.
+/// 9. **Empty path/pattern fields**: Invalid; validation must fail.
 /// 10. **Filename-pattern matching**: A pattern without a path separator matches the source
 ///     file's basename; a pattern containing a separator matches the full source path as it
 ///     appears in the entry.

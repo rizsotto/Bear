@@ -9,7 +9,7 @@ This crate provides a dynamic library for Unix systems that can be used with Bea
 The library is split into a C shim (`src/c/shim.c`) and Rust implementation (`src/implementation.rs`). This separation exists because:
 
 1. Stable Rust cannot handle C variadic arguments (`execl` family)
-2. On FreeBSD, libc functions may call each other internally — having all exported symbols in C call into Rust (which uses `dlsym(RTLD_NEXT, ...)`) avoids recursive interception issues
+2. On FreeBSD, libc functions may call each other internally. Having all exported symbols in C call into Rust (which uses `dlsym(RTLD_NEXT, ...)`) avoids recursive interception issues
 
 ## Supported Platforms
 

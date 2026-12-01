@@ -37,12 +37,12 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 ///    regex. A bare executable spelling also matches a configured entry by
 ///    filename, because config paths must exist on disk while builds often
 ///    spell only the name.
-/// 2. **Probe** — for ambiguous basenames (`cc`, `c++`, `CC`) the binary is
+/// 2. **Probe**: for ambiguous basenames (`cc`, `c++`, `CC`) the binary is
 ///    invoked with `--version` and classified by signature. Memoization
 ///    of probe results lives in the probe itself (see
 ///    `CachingProbe`); the recognizer only owns the
 ///    dispatch policy.
-/// 3. **Regex fallback** — filename is matched against patterns generated
+/// 3. **Regex fallback**: filename is matched against patterns generated
 ///    from `interpreters/*.yaml`. Note that the ambiguous names above are
 ///    intentionally omitted from the regex; if the probe declines,
 ///    recognition returns `None` rather than guessing.
@@ -1277,7 +1277,7 @@ mod tests {
         // returns None and the dispatcher will surface NotRecognized.
         // This matters because the previous "default to gcc" behavior
         // produced silently wrong entries on BSD/macOS hosts where cc is
-        // Clang — exactly the bug this whole mechanism exists to fix.
+        // Clang. That is exactly the bug this whole mechanism exists to fix.
         let probe = Box::new(FakeProbe::new());
         let recognizer = CompilerRecognizer::with_probe(CompilerHints::new(), probe);
 

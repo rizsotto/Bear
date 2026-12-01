@@ -47,13 +47,13 @@
 //! **When this would fail:**
 //!
 //! - The competing library modifies the envp (strips `LD_PRELOAD`) before
-//!   delegating — our doctoring would have already run, but the downstream
+//!   delegating; our doctoring would have already run, but the downstream
 //!   library could undo it.
 //! - The competing library calls the `execve` **syscall** directly (via
 //!   `syscall(SYS_execve, ...)`) instead of using `dlsym(RTLD_NEXT)`.
 //! - On architectures with different calling conventions for variadic
 //!   functions (e.g., i686), two chained shim layers for `execle` may
-//!   corrupt the stack — this is the likely cause of the SIGSEGV in
+//!   corrupt the stack; this is the likely cause of the SIGSEGV in
 //!   issue #675 on x86 (32-bit).
 //!
 //! Confirmed in the field by issue #699 (bugs.gentoo.org/973619): when
@@ -338,7 +338,7 @@ fn hardened_system_after_unsetenv() -> Result<()> {
         r#"#include <stdlib.h>
 
 int main() {{
-    /* Strip Bear's environment variables — simulates a build tool
+    /* Strip Bear's environment variables: simulates a build tool
        that sanitizes the environment before spawning sub-processes. */
     unsetenv("LD_PRELOAD");
     unsetenv("BEAR_INTERCEPT");
@@ -459,7 +459,7 @@ int main() {{
 /// The real #675 issue involves additional complexity:
 /// - `libsandbox.so` may modify the environment or refuse certain exec calls.
 /// - On i686 (32-bit), chained variadic function overrides (`execle`) can
-///   corrupt the stack — likely the cause of the SIGSEGV reported in #675.
+///   corrupt the stack, likely the cause of the SIGSEGV reported in #675.
 ///   This test covers the basic "chain of RTLD_NEXT" scenario only.
 ///
 /// See also HI-9 which tests the harder case: competing library + `env -i`.
@@ -549,7 +549,7 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
 /// Simulates the core #675 failure: a competing LD_PRELOAD library (like
 /// Gentoo's `libsandbox.so`) coexists with Bear's, and a program calls
 /// `execve` with a completely empty envp. When Bear's doctoring restores
-/// `LD_PRELOAD`, it must include the competing library — not just its own.
+/// `LD_PRELOAD`, it must include the competing library, not just its own.
 ///
 /// The competing library here **enforces** its presence: its `execve`
 /// override checks that its path appears in the envp's `LD_PRELOAD` and
@@ -594,7 +594,7 @@ int execve(const char *path, char *const argv[], char *const envp[]) {{
     if (!real_execve) return -1;
 
     /* Check that our library is still in LD_PRELOAD.
-       If not, reject the exec — simulating sandbox self-protection. */
+       If not, reject the exec, simulating sandbox self-protection. */
     int found = 0;
     for (char *const *e = envp; *e; e++) {{
         if (strstr(*e, "LD_PRELOAD=") == *e) {{

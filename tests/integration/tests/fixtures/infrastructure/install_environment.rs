@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Install environment for Bear
 ///
 /// On Unix, uses `scripts/install.sh` to create a proper installation layout
-/// in a temp directory — this exercises the install script on every test run.
+/// in a temp directory; this exercises the install script on every test run.
 ///
 /// On Windows, runs `bear-driver.exe` directly (no preload library, no shell
 /// entry script).

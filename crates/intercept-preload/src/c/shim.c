@@ -100,12 +100,12 @@ static size_t va_count_args(va_list ap)
 }
 
 //
-// Variadic exec helpers — why we inline va_arg extraction
+// Variadic exec helpers: why we inline va_arg extraction
 //
 // The C standard says that after a va_list is passed to a function that calls
 // va_arg on it, the va_list's value in the caller is indeterminate. On x86_64
 // va_list is an array type (effectively passed by reference), so the caller's
-// copy happens to be advanced — but on i686 (32-bit) va_list is a plain char*
+// copy happens to be advanced, but on i686 (32-bit) va_list is a plain char*
 // passed by value, so the caller's copy is NOT advanced. To avoid undefined
 // behavior on any platform, all va_arg extraction is done directly in the
 // calling function rather than delegated to a helper.

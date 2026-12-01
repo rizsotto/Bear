@@ -411,7 +411,7 @@ impl TestEnvironment {
     /// Dump the last captured bear output unconditionally; cargo's per-test
     /// capture discards it for passing tests and surfaces it for failing
     /// ones (both `Err` returns and panics). Optionally preserve the temp
-    /// dir, but only on actual panic — `BEAR_TEST_PRESERVE_FAILURES` has
+    /// dir, but only on actual panic; `BEAR_TEST_PRESERVE_FAILURES` has
     /// always been panic-gated.
     fn preserve_on_panic(&self) {
         if let Some(ref output) = *self.last_bear_output.borrow() {

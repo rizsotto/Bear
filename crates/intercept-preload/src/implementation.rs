@@ -149,7 +149,7 @@ static POPEN_CHILDREN: std::sync::Mutex<std::collections::BTreeMap<usize, pid_t>
 /// Initialized once by `rust_session_init` when called from the C shim constructor.
 /// Using `OnceLock` ensures safe single-initialization without raw pointers and
 /// provides `&SocketReporter` references that are sound across threads (since
-/// `SocketReporter` is `Sync` — it only holds an `Address` and creates a fresh
+/// `SocketReporter` is `Sync`: it only holds an `Address` and creates a fresh
 /// connection per report call).
 static REPORTER: OnceLock<SocketReporter> = OnceLock::new();
 
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn rust_posix_spawnp(
 ///
 /// Instead of calling the real `popen` (which uses `environ` internally and
 /// may bypass our LD_PRELOAD on older glibc), we reimplement it using
-/// `posix_spawnp` with a doctored envp — the same path as exec-family calls.
+/// `posix_spawnp` with a doctored envp, the same path as exec-family calls.
 /// This eliminates the need for `ensure_environ_has_session_vars` / `setenv`.
 ///
 /// # Safety
@@ -835,7 +835,7 @@ pub unsafe extern "C" fn rust_pclose(stream: *mut libc::FILE) -> c_int {
 ///
 /// Instead of calling the real `system` (which uses `environ` internally and
 /// may bypass our LD_PRELOAD on older glibc), we reimplement it using
-/// `posix_spawnp` with a doctored envp — the same path as exec-family calls.
+/// `posix_spawnp` with a doctored envp, the same path as exec-family calls.
 /// This eliminates the need for `ensure_environ_has_session_vars` / `setenv`.
 ///
 /// Follows POSIX system() semantics: blocks SIGCHLD, ignores SIGINT/SIGQUIT
@@ -987,7 +987,7 @@ pub unsafe extern "C" fn rust_system(command: *const c_char) -> c_int {
     unsafe { libc::posix_spawnattr_destroy(&mut attr) };
 
     let status = if spawn_result != 0 {
-        // Spawn failed — return as if the shell exited with 127
+        // Spawn failed: return as if the shell exited with 127
         set_errno(spawn_result);
         -1
     } else {
