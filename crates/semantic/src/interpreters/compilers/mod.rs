@@ -3123,6 +3123,38 @@ mod tests {
                         (source(), vec!["a.f90"]),
                     ],
                 ),
+                (
+                    vec!["pgfortran", "-Mipa", "a.f90"],
+                    vec![
+                        (Compiler, vec!["pgfortran"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mipa"]),
+                        (source(), vec!["a.f90"]),
+                    ],
+                ),
+                (
+                    vec!["pgfortran", "-Mipa=fast", "a.f90"],
+                    vec![
+                        (Compiler, vec!["pgfortran"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mipa=fast"]),
+                        (source(), vec!["a.f90"]),
+                    ],
+                ),
+                (
+                    vec!["pgcc", "-Mprof", "a.c"],
+                    vec![
+                        (Compiler, vec!["pgcc"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mprof"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
+                    vec!["pgcc", "-Mprof=ccff", "a.c"],
+                    vec![
+                        (Compiler, vec!["pgcc"]),
+                        (configures(CompilerPass::Compiling), vec!["-Mprof=ccff"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
                 (vec!["nvc", "--version"], vec![(Compiler, vec!["nvc"]), (info(), vec!["--version"])]),
             ]);
         }

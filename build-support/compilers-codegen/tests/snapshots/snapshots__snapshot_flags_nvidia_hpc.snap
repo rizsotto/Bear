@@ -3,7 +3,7 @@ source: bear-codegen/tests/snapshots.rs
 expression: "generate_flag_file(\"nvidia_hpc\")"
 ---
 // Generated from compilers/nvidia_hpc.yaml -- DO NOT EDIT
-static NVIDIA_HPC_FLAGS: [FlagRule; 96] = [
+static NVIDIA_HPC_FLAGS: [FlagRule; 98] = [
     FlagRule::new(FlagPattern::Exactly("-Mnostack_arrays", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Mnoautoinline", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-nodefaultlibs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
@@ -56,13 +56,15 @@ static NVIDIA_HPC_FLAGS: [FlagRule; 96] = [
     FlagRule::new(FlagPattern::ExactlyWithEq("-Mcuda"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Minfo", 0), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::ExactlyWithEq("-Minfo"), RuleKind::Effect(PassEffect::None)),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-Mprof"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-Mprof", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEq("-Mprof"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-rpath"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-Msave", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("--help", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("-Manno", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fast", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-Mipa"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::Exactly("-Mipa", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEq("-Mipa"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-Mlre", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-cuda", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-nomp", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),

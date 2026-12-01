@@ -462,6 +462,20 @@ fn cases() -> Vec<Case> {
         ),
         // Requirements: output-compilation-entries
         case(
+            "pgfortran bare -Mipa before a source",
+            "/usr/bin/pgfortran",
+            &["pgfortran", "-Mipa", "a.f90"],
+            vec![entry("a.f90", &["/usr/bin/pgfortran", "-Mipa", "a.f90"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "pgcc bare -Mprof before a source",
+            "/usr/bin/pgcc",
+            &["pgcc", "-Mprof", "a.c"],
+            vec![entry("a.c", &["/usr/bin/pgcc", "-Mprof", "a.c"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
             "nvc -acc=gpu with a value",
             "/usr/bin/nvc",
             &["nvc", "-acc=gpu", "-c", "a.c"],

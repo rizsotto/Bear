@@ -61,7 +61,12 @@ flags:
     result: configures_compiling
   - match: {pattern: "-Mnoconcur"}
     result: configures_compiling
-  - match: {pattern: "-Mipa{=}*"}
+  # -Mipa and -Mprof are PGI-era options, not in the current NVIDIA guide.
+  # Both take a value only after "=" (PGI Compiler Reference Manual 19.1,
+  # https://docs.nvidia.com/hpc-sdk/pgi-compilers/19.1/openpower/pgi-ref-guide/index.htm).
+  - match: {pattern: "-Mipa"}
+    result: configures_compiling
+  - match: {pattern: "-Mipa=*"}
     result: configures_compiling
   - match: {pattern: "-Mnoipa"}
     result: configures_compiling
@@ -126,7 +131,9 @@ flags:
     result: configures_compiling
   - match: {pattern: "-pg"}
     result: configures_compiling
-  - match: {pattern: "-Mprof{=}*"}
+  - match: {pattern: "-Mprof"}
+    result: configures_compiling
+  - match: {pattern: "-Mprof=*"}
     result: configures_compiling
   # Linking
   - match: {pattern: "-L{ }*"}
