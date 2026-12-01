@@ -1,4 +1,4 @@
-# Supervise a compiler call
+# The wrapper handles signals like Bear
 
 ## Context
 

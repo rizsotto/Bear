@@ -4,8 +4,9 @@
 
 Bear used to drop entries whose source file did not exist, and did so by
 default. The option was removed in 4.0.3 with no recorded reason, but
-configurations kept the key. Bear ignores unknown keys, so since then
-those configurations parse and the filter silently does nothing.
+configurations kept the key. Bear did not reject the key it no longer
+knew, so since then those configurations parsed and the filter silently
+did nothing.
 
 Off by default was considered, to keep this out of the release that
 makes append the default. It was not chosen. An entry for a file that
