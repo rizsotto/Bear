@@ -533,3 +533,118 @@ fn nvidia_mcuda_does_not_swallow_the_source() {
 
     assert_eq!(sut, [entry("a.f90", &["nvfortran", "-Mcuda", "a.f90"], None)]);
 }
+
+// Requirements: output-compilation-entries
+// `-odir` is an nvcc option with a value, not gcc's `-o` glued to "dir".
+#[test]
+fn nvcc_odir_keeps_its_value_and_is_not_the_output() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "-odir", "build", "-c", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "-odir", "build", "-c", "a.cu"], None)]);
+}
+
+// Requirements: output-compilation-entries
+// `-Werror` takes a kind in nvcc.
+#[test]
+fn nvcc_werror_keeps_its_value() {
+    let fixture = Fixture::new();
+
+    let sut =
+        fixture.entries("nvcc", &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"], None)]);
+}
+
+// Requirements: output-compilation-entries
+#[test]
+fn nvcc_threads_keeps_its_value() {
+    for threads in [&["--threads", "4"][..], &["-t", "4"][..]] {
+        let fixture = Fixture::new();
+        let mut argv = vec!["nvcc"];
+        argv.extend(threads);
+        argv.extend(["-c", "a.cu"]);
+
+        let sut = fixture.entries("nvcc", &argv, &[], false);
+
+        assert_eq!(sut, [entry("a.cu", &argv, None)]);
+    }
+}
+
+// Requirements: output-compilation-entries
+// `--cuda` writes a `.cu.cpp.ii` file and stops after compiling.
+#[test]
+fn nvcc_cuda_phase_keeps_its_entry() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "--cuda", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "--cuda", "a.cu"], None)]);
+}
+
+// Requirements: output-compilation-entries
+// `-ldir` is the libdevice directory, not the library "dir".
+#[test]
+fn nvcc_ldir_keeps_its_value() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "-ldir", "libdevice", "-c", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "-ldir", "libdevice", "-c", "a.cu"], None)]);
+}
+
+// Requirements: output-compilation-entries
+// A value joined with `=` stays in its option; the source after it is kept.
+#[test]
+fn nvcc_tool_options_with_equals_do_not_swallow_the_source() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"], None)]);
+}
+
+// Requirements: output-compilation-entries
+// `-Xptxas -c` is a ptxas option, so it does not stop nvcc.
+#[test]
+fn nvcc_ptxas_options_do_not_stop_the_call() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"], &[], false);
+
+    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"], Some("a.o"))]);
+}
+
+// Requirements: output-compilation-entries
+// `--clean-targets` runs no phase.
+#[test]
+fn nvcc_clean_targets_gets_no_entry() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "--clean-targets", "a.cu"], &[], false);
+
+    assert!(sut.is_empty(), "entries: {sut:?}");
+}
+
+// Requirements: output-compilation-entries
+// `--generate-dependencies` only writes a dependency file, like `-M`.
+#[test]
+fn nvcc_generate_dependencies_gets_no_entry() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "--generate-dependencies", "a.cu"], &[], false);
+
+    assert!(sut.is_empty(), "entries: {sut:?}");
+}
+
+// Requirements: output-compilation-entries
+// `--dryrun` lists the commands without running them, like `-###`.
+#[test]
+fn nvcc_dryrun_gets_no_entry() {
+    let fixture = Fixture::new();
+
+    let sut = fixture.entries("nvcc", &["nvcc", "--dryrun", "-c", "a.cu"], &[], false);
+
+    assert!(sut.is_empty(), "entries: {sut:?}");
+}

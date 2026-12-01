@@ -1971,6 +1971,167 @@ mod tests {
             }
         }
 
+        /// Each row is one option (as tokens) and the item it becomes in
+        /// `nvcc <option> a.cu`. A value must stay with its option, so the
+        /// source after it is still `a.cu`.
+        // Requirements: output-compilation-entries
+        #[test]
+        fn documented_options() {
+            use CompilerPass::*;
+            let rows: Vec<(Vec<&str>, Item)> = vec![
+                // Phases (4.2.2)
+                (vec!["--cuda"], stops_at(Compiling)),
+                (vec!["-cuda"], stops_at(Compiling)),
+                (vec!["--optix-ir"], stops_at(Compiling)),
+                (vec!["-optix-ir"], stops_at(Compiling)),
+                (vec!["--ltoir"], stops_at(Compiling)),
+                (vec!["-ltoir"], stops_at(Compiling)),
+                (vec!["--tilefatbin"], stops_at(Compiling)),
+                (vec!["-tilefatbin"], stops_at(Compiling)),
+                (vec!["--tilecubin"], stops_at(Compiling)),
+                (vec!["-tilecubin"], stops_at(Compiling)),
+                (vec!["--tilebc"], stops_at(Compiling)),
+                (vec!["-tilebc"], stops_at(Compiling)),
+                (vec!["-link"], configures(Linking)),
+                (vec!["-lib"], configures(Linking)),
+                (vec!["-lto"], configures(Compiling)),
+                (vec!["--generate-dependencies"], stops_at(Preprocessing)),
+                (vec!["--generate-nonsystem-dependencies"], stops_at(Preprocessing)),
+                (vec!["--generate-dependencies-with-compile"], configures(Preprocessing)),
+                // Files and paths (4.2.1)
+                (vec!["-odir", "build"], driver()),
+                (vec!["-odir=build"], driver()),
+                (vec!["--output-directory", "build"], driver()),
+                (vec!["--pre-include", "pre.h"], configures(Preprocessing)),
+                (vec!["--define-macro", "X=1"], configures(Preprocessing)),
+                (vec!["--system-include", "inc"], configures(Preprocessing)),
+                (vec!["-isystem=inc"], configures(Preprocessing)),
+                (vec!["--library", "m"], configures(Linking)),
+                (vec!["--library-path", "lib"], configures(Linking)),
+                (vec!["-MF", "a.d"], configures(Preprocessing)),
+                (vec!["-MF=a.d"], configures(Preprocessing)),
+                (vec!["-MT", "a.o"], configures(Preprocessing)),
+                (vec!["-arbin", "ar"], configures(Linking)),
+                (vec!["-cudart", "static"], configures(Linking)),
+                (vec!["-cudart=static"], configures(Linking)),
+                (vec!["-cudadevrt", "none"], configures(Linking)),
+                (vec!["-ldir", "libdevice"], configures(Compiling)),
+                (vec!["--libdevice-directory=libdevice"], configures(Compiling)),
+                (vec!["-target-dir", "x86_64-linux"], driver()),
+                (vec!["-allow-unsupported-compiler"], driver()),
+                // Behavior (4.2.3)
+                (vec!["-Ofc", "max"], configures(Compiling)),
+                (vec!["-dopt", "on"], configures(Compiling)),
+                (vec!["-dopt=on"], configures(Compiling)),
+                (vec!["-compress-mode", "size"], configures(Compiling)),
+                (vec!["-opt-info", "inline"], configures(Compiling)),
+                (vec!["-split-compile", "4"], configures(Compiling)),
+                (vec!["-split-compile=4"], configures(Compiling)),
+                (vec!["-ftemplate-depth", "512"], configures(Compiling)),
+                (vec!["-ftemplate-backtrace-limit", "0"], configures(Compiling)),
+                (vec!["-hls", "use-lcs"], configures(Linking)),
+                (vec!["--host-linker-script=gen-lcs"], configures(Linking)),
+                (vec!["-noeh"], configures(Compiling)),
+                (vec!["-nohdinitlist"], configures(Compiling)),
+                (vec!["-expt-relaxed-constexpr"], configures(Compiling)),
+                (vec!["--m64"], configures(Compiling)),
+                (vec!["--shared"], configures(Linking)),
+                (vec!["--frandom-seed=7"], configures(Compiling)),
+                // Options for the tools (4.2.4)
+                (vec!["-Xcompiler=-Wall"], configures(Compiling)),
+                (vec!["-Xlinker=-rpath"], configures(Linking)),
+                (vec!["--compiler-options", "-Wall"], configures(Compiling)),
+                (vec!["--compiler-options=-Wall"], configures(Compiling)),
+                (vec!["--linker-options", "-rpath"], configures(Linking)),
+                (vec!["-Xptxas", "-v"], configures(Assembling)),
+                (vec!["-Xptxas", "-c"], configures(Assembling)),
+                (vec!["-Xptxas=-v"], configures(Assembling)),
+                (vec!["--ptxas-options", "-v"], configures(Assembling)),
+                (vec!["-Xnvlink", "--verbose"], configures(Linking)),
+                (vec!["-Xarchive", "-s"], configures(Linking)),
+                (vec!["-Xtileiras", "-v"], configures(Assembling)),
+                // Driver (4.2.5)
+                (vec!["--threads", "4"], driver()),
+                (vec!["--threads=4"], driver()),
+                (vec!["-t", "4"], driver()),
+                (vec!["-t4"], driver()),
+                (vec!["-keep"], driver()),
+                (vec!["-keep-dir", "tmp"], driver()),
+                (vec!["--save-temps"], driver()),
+                (vec!["--run-args", "1,2"], driver()),
+                (vec!["-dp", "/cygdrive"], driver()),
+                (vec!["-idp", "/cygdrive"], driver()),
+                (vec!["-ddp", "/cygdrive"], driver()),
+                (vec!["-default-stream", "per-thread"], configures(Compiling)),
+                (vec!["-nodlink"], configures(Linking)),
+                (vec!["-forward-unknown-opts"], driver()),
+                (vec!["--clean-targets"], info()),
+                (vec!["--static-global-template-stub=false"], configures(Compiling)),
+                (vec!["-static-global-template-stub", "false"], configures(Compiling)),
+                // Code generation (4.2.7)
+                (vec!["-rdc=true"], configures(Compiling)),
+                (vec!["-rdc", "true"], configures(Compiling)),
+                (vec!["-ftz=true"], configures(Compiling)),
+                (vec!["--ftz=true"], configures(Compiling)),
+                (vec!["-prec-div", "false"], configures(Compiling)),
+                (vec!["--fmad=false"], configures(Compiling)),
+                (vec!["-e", "_Z3foov"], configures(Compiling)),
+                (vec!["--entries", "_Z3foov"], configures(Compiling)),
+                (vec!["-jtd", "50"], configures(Compiling)),
+                // Generic (4.2.8)
+                (vec!["-Werror", "cross-execution-space-call"], none()),
+                (vec!["--Werror=all-warnings"], none()),
+                (vec!["-diag-suppress", "177"], none()),
+                (vec!["--diag-error=177"], none()),
+                (vec!["-w"], none()),
+                (vec!["-fmax-errors", "5"], configures(Compiling)),
+                (vec!["-device-stack-protector", "true"], configures(Compiling)),
+                (vec!["-optf", "opts.txt"], driver()),
+                (vec!["-time", "t.csv"], driver()),
+                (vec!["-h"], info()),
+                (vec!["-V"], info()),
+                (vec!["--list-gpu-arch"], info()),
+                (vec!["-arch-ls"], info()),
+                (vec!["--list-gpu-code"], info()),
+                (vec!["-code-ls"], info()),
+            ];
+            let table = rows
+                .into_iter()
+                .map(|(option, item)| {
+                    let mut argv = vec!["nvcc"];
+                    argv.extend(&option);
+                    argv.push("a.cu");
+                    (argv, vec![(Compiler, vec!["nvcc"]), (item, option), (source(), vec!["a.cu"])])
+                })
+                .collect();
+            assert_calls(table);
+        }
+
+        // Requirements: output-compilation-entries
+        #[test]
+        fn output_options() {
+            assert_calls(vec![
+                (
+                    vec!["nvcc", "-o=a.o", "-c", "a.cu"],
+                    vec![
+                        (Compiler, vec!["nvcc"]),
+                        (Output, vec!["-o=a.o"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (source(), vec!["a.cu"]),
+                    ],
+                ),
+                (
+                    vec!["nvcc", "--output-file=a.o", "-c", "a.cu"],
+                    vec![
+                        (Compiler, vec!["nvcc"]),
+                        (Output, vec!["--output-file=a.o"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (source(), vec!["a.cu"]),
+                    ],
+                ),
+            ]);
+        }
+
         #[test]
         fn specific_flags() {
             let sut = CompilerInterpreter::default();

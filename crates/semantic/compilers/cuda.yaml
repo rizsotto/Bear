@@ -1,3 +1,24 @@
+# https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html
+# (NVCC Command Options, section 4.2, CUDA 13.5 edition) is the option table
+# this file is verified against. The ptxas and nvlink option tables in 4.2.9
+# are values of -Xptxas and -Xnvlink, not nvcc options, and are not modeled.
+#
+# nvcc takes every value option as `--opt=value`, `--opt value`, `-o value`
+# or `-o=value`, so value options use `{=}*` (or `{ }*` for the one-letter
+# short names, which may also be glued). A value option left out of this file
+# would lose its value: the value would be read as an input file. nvcc
+# short names that start with `-o`, `-l`, `-d`, `-e`, `-t` also collide with
+# gcc's prefix rules (`-odir` as output "dir", `-ldir` as library "dir"),
+# so they are listed here explicitly.
+#
+# Left to the inherited gcc rules: -D, -U, -I, -L, -l, -include, -g, -std,
+# -O, the `-W*` warning switches and `--*` long switches (both "none"), and
+# `-m64` (`-m*`).
+#
+# Not checked against the page: --cuda-path (not on the page, kept as it was).
+# The page shows no value for --apply-controls, --frandom-seed,
+# --fdevice-time-trace and --fdevice-sanitize, so they are prefix rules and
+# a value in the next argument is not read as theirs.
 type: compiler
 compiler:
   id: cuda
@@ -53,8 +74,14 @@ flags:
     result: configures_compiling
   - match: {pattern: "-ccbin{=}*"}
     result: configures_compiling
+  # `-Xcompiler=-Wall` carries its value; the prefix rule below would also
+  # swallow the next argument.
+  - match: {pattern: "-Xcompiler=*"}
+    result: configures_compiling
   - match: {pattern: "-Xcompiler*", count: 1}
     result: configures_compiling
+  - match: {pattern: "-Xlinker=*"}
+    result: configures_linking
   - match: {pattern: "-Xlinker*", count: 1}
     result: configures_linking
   - match: {pattern: "--maxrregcount{=}*"}
@@ -65,15 +92,25 @@ flags:
     result: configures_compiling
   - match: {pattern: "-use_fast_math"}
     result: configures_compiling
-  - match: {pattern: "--ftz", count: 1}
+  - match: {pattern: "--ftz{=}*"}
     result: configures_compiling
-  - match: {pattern: "--prec-div", count: 1}
+  - match: {pattern: "-ftz{=}*"}
     result: configures_compiling
-  - match: {pattern: "--prec-sqrt", count: 1}
+  - match: {pattern: "--prec-div{=}*"}
     result: configures_compiling
-  - match: {pattern: "--fmad", count: 1}
+  - match: {pattern: "-prec-div{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--prec-sqrt{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-prec-sqrt{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--fmad{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-fmad{=}*"}
     result: configures_compiling
   # Device code only: nvcc stops after compiling and links nothing.
+  # With -dlink, -cubin and -fatbin pick the device-link output format; the
+  # model still reads them as a stop at compiling (accepted limitation).
   - match: {pattern: "--ptx"}
     result: stops_at_compiling
   - match: {pattern: "-ptx"}
@@ -104,7 +141,7 @@ flags:
     result: configures_compiling
   - match: {pattern: "--relocatable-device-code{=}*"}
     result: configures_compiling
-  - match: {pattern: "-rdc", count: 1}
+  - match: {pattern: "-rdc{=}*"}
     result: configures_compiling
   - match: {pattern: "--extended-lambda"}
     result: configures_compiling
@@ -143,4 +180,429 @@ flags:
   - match: {pattern: "--machine{=}*"}
     result: configures_compiling
   - match: {pattern: "-m{=}*"}
+    result: configures_compiling
+  # Compilation phases (4.2.2). Each stops after compiling and links nothing.
+  - match: {pattern: "--cuda"}
+    result: stops_at_compiling
+  - match: {pattern: "-cuda"}
+    result: stops_at_compiling
+  - match: {pattern: "--optix-ir"}
+    result: stops_at_compiling
+  - match: {pattern: "-optix-ir"}
+    result: stops_at_compiling
+  - match: {pattern: "--ltoir"}
+    result: stops_at_compiling
+  - match: {pattern: "-ltoir"}
+    result: stops_at_compiling
+  - match: {pattern: "--tilefatbin"}
+    result: stops_at_compiling
+  - match: {pattern: "-tilefatbin"}
+    result: stops_at_compiling
+  - match: {pattern: "--tilecubin"}
+    result: stops_at_compiling
+  - match: {pattern: "-tilecubin"}
+    result: stops_at_compiling
+  - match: {pattern: "--tilebc"}
+    result: stops_at_compiling
+  - match: {pattern: "-tilebc"}
+    result: stops_at_compiling
+  - match: {pattern: "-link"}
+    result: configures_linking
+  - match: {pattern: "-lib"}
+    result: configures_linking
+  - match: {pattern: "-run"}
+    result: none
+  - match: {pattern: "--generate-dependencies"}
+    result: stops_at_preprocessing
+  - match: {pattern: "--generate-nonsystem-dependencies"}
+    result: stops_at_preprocessing
+  - match: {pattern: "--generate-dependencies-with-compile"}
+    result: configures_preprocessing
+  - match: {pattern: "--generate-nonsystem-dependencies-with-compile"}
+    result: configures_preprocessing
+  - match: {pattern: "--generate-dependency-targets"}
+    result: configures_preprocessing
+  # File and path options (4.2.1)
+  - match: {pattern: "-o=*"}
+    result: output
+  - match: {pattern: "--objdir-as-tempdir"}
+    result: driver_option
+  - match: {pattern: "-objtemp"}
+    result: driver_option
+  - match: {pattern: "--pre-include{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--library{=}*"}
+    result: configures_linking
+  - match: {pattern: "--define-macro{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--undefine-macro{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "-isystem{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--system-include{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--library-path{=}*"}
+    result: configures_linking
+  - match: {pattern: "--output-directory{=}*"}
+    result: driver_option
+  - match: {pattern: "-odir{=}*"}
+    result: driver_option
+  - match: {pattern: "-MF{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--dependency-output{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "-MT{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--dependency-target-name{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--allow-unsupported-compiler"}
+    result: driver_option
+  - match: {pattern: "-allow-unsupported-compiler"}
+    result: driver_option
+  - match: {pattern: "--archiver-binary{=}*"}
+    result: configures_linking
+  - match: {pattern: "-arbin{=}*"}
+    result: configures_linking
+  - match: {pattern: "-cudart{=}*"}
+    result: configures_linking
+  - match: {pattern: "--cudadevrt{=}*"}
+    result: configures_linking
+  - match: {pattern: "-cudadevrt{=}*"}
+    result: configures_linking
+  - match: {pattern: "--libdevice-directory{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-ldir{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--target-directory{=}*"}
+    result: driver_option
+  - match: {pattern: "-target-dir{=}*"}
+    result: driver_option
+  - match: {pattern: "--apply-controls*"}
+    result: configures_compiling
+  - match: {pattern: "-apply-controls*"}
+    result: configures_compiling
+  # Compiler and linker behavior (4.2.3)
+  - match: {pattern: "--enable-tile"}
+    result: configures_compiling
+  - match: {pattern: "-enable-tile"}
+    result: configures_compiling
+  - match: {pattern: "--tile-only"}
+    result: configures_compiling
+  - match: {pattern: "-tile-only"}
+    result: configures_compiling
+  - match: {pattern: "--simt-only"}
+    result: configures_compiling
+  - match: {pattern: "-simt-only"}
+    result: configures_compiling
+  - match: {pattern: "-pg"}
+    result: configures_compiling
+  - match: {pattern: "--debug"}
+    result: configures_compiling
+  - match: {pattern: "--extensible-whole-program"}
+    result: configures_compiling
+  - match: {pattern: "-ewp"}
+    result: configures_compiling
+  - match: {pattern: "--no-compress"}
+    result: configures_compiling
+  - match: {pattern: "-no-compress"}
+    result: configures_compiling
+  - match: {pattern: "--compress-mode{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-compress-mode{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--concat"}
+    result: configures_compiling
+  - match: {pattern: "-concat"}
+    result: configures_compiling
+  - match: {pattern: "--relocatable-ptx"}
+    result: configures_compiling
+  - match: {pattern: "-reloc-ptx"}
+    result: configures_compiling
+  - match: {pattern: "--optimization-info{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-opt-info{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--Ofast-compile{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-Ofc{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--dopt{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-dopt{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--dlink-time-opt"}
+    result: configures_compiling
+  - match: {pattern: "-dlto"}
+    result: configures_compiling
+  - match: {pattern: "-lto"}
+    result: configures_compiling
+  - match: {pattern: "--gen-opt-lto"}
+    result: configures_compiling
+  - match: {pattern: "-gen-opt-lto"}
+    result: configures_compiling
+  - match: {pattern: "--split-compile{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-split-compile{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--split-compile-extended{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-split-compile-extended{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--jobserver"}
+    result: driver_option
+  - match: {pattern: "-jobserver"}
+    result: driver_option
+  - match: {pattern: "--skip-ptx-semantics-check"}
+    result: configures_compiling
+  - match: {pattern: "-skip-ptx-semantics-check"}
+    result: configures_compiling
+  - match: {pattern: "--ftemplate-backtrace-limit{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-ftemplate-backtrace-limit{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--ftemplate-depth{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-ftemplate-depth{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--no-exceptions"}
+    result: configures_compiling
+  - match: {pattern: "-noeh"}
+    result: configures_compiling
+  - match: {pattern: "--shared"}
+    result: configures_linking
+  # `--x=cu` is not read as a language (only `--x cu` is), and `--x=cu` falls
+  # to the gcc `--*` rule.
+  - match: {pattern: "--x", count: 1}
+    result: sets_language
+  - match: {pattern: "--no-host-device-initializer-list"}
+    result: configures_compiling
+  - match: {pattern: "-nohdinitlist"}
+    result: configures_compiling
+  - match: {pattern: "-expt-relaxed-constexpr"}
+    result: configures_compiling
+  - match: {pattern: "-expt-extended-lambda"}
+    result: configures_compiling
+  - match: {pattern: "--m64"}
+    result: configures_compiling
+  - match: {pattern: "--host-linker-script{=}*"}
+    result: configures_linking
+  - match: {pattern: "-hls{=}*"}
+    result: configures_linking
+  - match: {pattern: "--augment-host-linker-script"}
+    result: configures_linking
+  - match: {pattern: "-aug-hls"}
+    result: configures_linking
+  - match: {pattern: "--relocatable-link"}
+    result: configures_linking
+  - match: {pattern: "--frandom-seed*"}
+    result: configures_compiling
+  # Options for the tools nvcc runs (4.2.4). ptxas and tileiras are the
+  # assemblers, nvlink and nvprune work on the device link.
+  - match: {pattern: "--compiler-options{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--linker-options{=}*"}
+    result: configures_linking
+  - match: {pattern: "--archive-options{=}*"}
+    result: configures_linking
+  - match: {pattern: "-Xarchive{=}*"}
+    result: configures_linking
+  - match: {pattern: "--ptxas-options{=}*"}
+    result: configures_assembling
+  - match: {pattern: "-Xptxas{=}*"}
+    result: configures_assembling
+  - match: {pattern: "--nvlink-options{=}*"}
+    result: configures_linking
+  - match: {pattern: "-Xnvlink{=}*"}
+    result: configures_linking
+  - match: {pattern: "--nvprune-options{=}*"}
+    result: configures_linking
+  - match: {pattern: "-Xnvprune{=}*"}
+    result: configures_linking
+  - match: {pattern: "--tileiras-options{=}*"}
+    result: configures_assembling
+  - match: {pattern: "-Xtileiras{=}*"}
+    result: configures_assembling
+  # Options for guiding the driver (4.2.5)
+  - match: {pattern: "--static-global-template-stub{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-static-global-template-stub{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--device-entity-has-hidden-visibility{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-device-entity-has-hidden-visibility{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--forward-unknown-to-host-compiler"}
+    result: driver_option
+  - match: {pattern: "-forward-unknown-to-host-compiler"}
+    result: driver_option
+  - match: {pattern: "--forward-unknown-to-host-linker"}
+    result: driver_option
+  - match: {pattern: "-forward-unknown-to-host-linker"}
+    result: driver_option
+  - match: {pattern: "--forward-unknown-opts"}
+    result: driver_option
+  - match: {pattern: "-forward-unknown-opts"}
+    result: driver_option
+  - match: {pattern: "--forward-slash-prefix-opts"}
+    result: driver_option
+  - match: {pattern: "-forward-slash-prefix-opts"}
+    result: driver_option
+  - match: {pattern: "--dont-use-profile"}
+    result: driver_option
+  - match: {pattern: "-noprof"}
+    result: driver_option
+  - match: {pattern: "--threads{=}*"}
+    result: driver_option
+  - match: {pattern: "-t{ }*"}
+    result: driver_option
+  # "List the compilation sub-commands without executing them": the twin of
+  # gcc's -###, which the requirement treats as information only.
+  - match: {pattern: "--dryrun"}
+    result: info_and_exit
+  - match: {pattern: "-dryrun"}
+    result: info_and_exit
+  - match: {pattern: "-keep"}
+    result: driver_option
+  - match: {pattern: "-keep-dir{=}*"}
+    result: driver_option
+  - match: {pattern: "--save-temps"}
+    result: driver_option
+  # Deletes the files the same command would build and runs no phase.
+  - match: {pattern: "--clean-targets"}
+    result: info_and_exit
+  - match: {pattern: "-clean"}
+    result: info_and_exit
+  - match: {pattern: "--run-args{=}*"}
+    result: driver_option
+  - match: {pattern: "-run-args{=}*"}
+    result: driver_option
+  - match: {pattern: "--use-local-env"}
+    result: driver_option
+  - match: {pattern: "-use-local-env"}
+    result: driver_option
+  - match: {pattern: "--force-cl-env-setup"}
+    result: driver_option
+  - match: {pattern: "-force-cl-env-setup"}
+    result: driver_option
+  - match: {pattern: "--input-drive-prefix{=}*"}
+    result: driver_option
+  - match: {pattern: "-idp{=}*"}
+    result: driver_option
+  - match: {pattern: "--dependency-drive-prefix{=}*"}
+    result: driver_option
+  - match: {pattern: "-ddp{=}*"}
+    result: driver_option
+  - match: {pattern: "--drive-prefix{=}*"}
+    result: driver_option
+  - match: {pattern: "-dp{=}*"}
+    result: driver_option
+  - match: {pattern: "--no-align-double"}
+    result: configures_compiling
+  - match: {pattern: "--no-device-link"}
+    result: configures_linking
+  - match: {pattern: "-nodlink"}
+    result: configures_linking
+  - match: {pattern: "--prune"}
+    result: configures_linking
+  - match: {pattern: "-prune"}
+    result: configures_linking
+  - match: {pattern: "--default-stream{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-default-stream{=}*"}
+    result: configures_compiling
+  # GPU code generation (4.2.7)
+  - match: {pattern: "--entries{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-e{ }*"}
+    result: configures_compiling
+  - match: {pattern: "--extra-device-vectorization"}
+    result: configures_compiling
+  - match: {pattern: "-extra-device-vectorization"}
+    result: configures_compiling
+  - match: {pattern: "--compile-as-tools-patch"}
+    result: configures_compiling
+  - match: {pattern: "-astoolspatch"}
+    result: configures_compiling
+  - match: {pattern: "--keep-device-functions"}
+    result: configures_compiling
+  - match: {pattern: "-keep-device-functions"}
+    result: configures_compiling
+  - match: {pattern: "--jump-table-density{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-jtd{=}*"}
+    result: configures_compiling
+  # Generic tool options (4.2.8)
+  - match: {pattern: "-w"}
+    result: none
+  - match: {pattern: "--source-in-ptx"}
+    result: configures_compiling
+  - match: {pattern: "-src-in-ptx"}
+    result: configures_compiling
+  - match: {pattern: "--restrict"}
+    result: configures_compiling
+  - match: {pattern: "-restrict"}
+    result: configures_compiling
+  - match: {pattern: "--fmax-errors{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-fmax-errors{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--Werror{=}*"}
+    result: none
+  - match: {pattern: "-Werror{=}*"}
+    result: none
+  - match: {pattern: "--display-error-number"}
+    result: none
+  - match: {pattern: "-err-no"}
+    result: none
+  - match: {pattern: "--diag-error{=}*"}
+    result: none
+  - match: {pattern: "-diag-error{=}*"}
+    result: none
+  - match: {pattern: "--diag-suppress{=}*"}
+    result: none
+  - match: {pattern: "-diag-suppress{=}*"}
+    result: none
+  - match: {pattern: "--diag-warn{=}*"}
+    result: none
+  - match: {pattern: "-diag-warn{=}*"}
+    result: none
+  - match: {pattern: "--resource-usage"}
+    result: driver_option
+  - match: {pattern: "-res-usage"}
+    result: driver_option
+  - match: {pattern: "--device-stack-protector{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-device-stack-protector{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--utf-8"}
+    result: configures_compiling
+  - match: {pattern: "-utf-8"}
+    result: configures_compiling
+  - match: {pattern: "-h"}
+    result: info_and_exit
+  - match: {pattern: "-V"}
+    result: info_and_exit
+  - match: {pattern: "--options-file{=}*"}
+    result: driver_option
+  - match: {pattern: "-optf{=}*"}
+    result: driver_option
+  - match: {pattern: "--time{=}*"}
+    result: driver_option
+  - match: {pattern: "-time{=}*"}
+    result: driver_option
+  - match: {pattern: "--qpp-config{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-qpp-config{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--list-gpu-code"}
+    result: info_and_exit
+  - match: {pattern: "-code-ls"}
+    result: info_and_exit
+  - match: {pattern: "--list-gpu-arch"}
+    result: info_and_exit
+  - match: {pattern: "-arch-ls"}
+    result: info_and_exit
+  - match: {pattern: "--fdevice-time-trace*"}
+    result: configures_compiling
+  - match: {pattern: "--fdevice-sanitize*"}
     result: configures_compiling
