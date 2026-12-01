@@ -215,6 +215,34 @@ fn cases() -> Vec<Case> {
             &["clang-cl", "-c", "-I", "inc", "-DX", "-Fo:a.obj", "a.c"],
             vec![entry("a.c", &["clang-cl", "-c", "-I", "inc", "-DX", "-Fo:a.obj", "a.c"], Some("a.obj"))],
         ),
+        // Requirements: output-compilation-entries
+        case(
+            "clang-cl dash o names the object",
+            "clang-cl",
+            &["clang-cl", "-c", "-o", "a.obj", "a.c"],
+            vec![entry("a.c", &["clang-cl", "-c", "-o", "a.obj", "a.c"], Some("a.obj"))],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "clang-cl slash o names the object",
+            "clang-cl",
+            &["clang-cl", "/c", "/o", "a.obj", "a.c"],
+            vec![entry("a.c", &["clang-cl", "/c", "/o", "a.obj", "a.c"], Some("a.obj"))],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "msvc slash o is not documented, so a.obj is dropped as an object input",
+            "cl",
+            &["cl", "/c", "/o", "a.obj", "a.c"],
+            vec![entry("a.c", &["cl", "/c", "/o", "a.c"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "clang-cl slash o without a value names no output",
+            "clang-cl",
+            &["clang-cl", "/c", "a.c", "/o"],
+            vec![entry("a.c", &["clang-cl", "/c", "a.c", "/o"], None)],
+        ),
         case("msvc preprocess output names no entry", "cl", &["cl", "/P", "/Fia.i", "a.c"], vec![]),
         case(
             "msvc glued source flag",

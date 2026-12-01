@@ -2956,6 +2956,15 @@ mod tests {
                     ],
                 ),
                 (
+                    vec!["clang-cl", "-c", "-o", "a.obj", "a.c"],
+                    vec![
+                        (Compiler, vec!["clang-cl"]),
+                        (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                        (Output, vec!["-o", "a.obj"]),
+                        (source(), vec!["a.c"]),
+                    ],
+                ),
+                (
                     vec!["clang-cl", "--version"],
                     vec![(Compiler, vec!["clang-cl"]), (info(), vec!["--version"])],
                 ),

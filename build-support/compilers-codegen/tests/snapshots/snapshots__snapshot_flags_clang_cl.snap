@@ -4,7 +4,7 @@ assertion_line: 23
 expression: generated
 ---
 // Generated from compilers/clang_cl.yaml -- DO NOT EDIT
-static CLANG_CL_FLAGS: [FlagRule; 178] = [
+static CLANG_CL_FLAGS: [FlagRule; 179] = [
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-fms-compatibility-version"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::Exactly("-fprofile-instr-generate", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEq("-fprofile-instr-generate"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
@@ -171,6 +171,7 @@ static CLANG_CL_FLAGS: [FlagRule; 178] = [
     FlagRule::new(FlagPattern::Prefix("/MP", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("/FS", 0), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-v", 0), RuleKind::Effect(PassEffect::DriverOption)),
+    FlagRule::new(FlagPattern::Exactly("/o", 1), RuleKind::Output(None)),
     FlagRule::new(FlagPattern::Exactly("/?", 0), RuleKind::Effect(PassEffect::InfoAndExit)),
     FlagRule::new(FlagPattern::Exactly("/c", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Assembling))),
     FlagRule::new(FlagPattern::Exactly("/E", 0), RuleKind::Effect(PassEffect::StopsAt(CompilerPass::Preprocessing))),

@@ -96,3 +96,11 @@ flags:
     result: driver_option
   - match: {pattern: "/winsysroot{ }*"}
     result: driver_option
+  # /o <file or dir/> is deprecated and clang-only (cl does not document it).
+  # The value is a separate argument. The clang manual says it sets "the
+  # output file name" and points at /Fe and /Fo, so the file is the object
+  # with /c and the program without. That is the output of the pass the call
+  # stops at, so it takes no pass. The pattern needs the value, so a lone /o
+  # names no file.
+  - match: {pattern: "/o", count: 1}
+    result: output
