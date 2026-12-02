@@ -15,7 +15,7 @@
 //! recognizer's regex pattern itself comes from `RECOGNITION_PATTERNS`,
 //! generated from each launcher file's own `recognize` entry). Both
 //! `LAUNCHER_NAMES` and `LAUNCHER_OPTIONS` are generated from
-//! `crates/semantic/compilers/*.yaml` (the `type: wrapper` files) -- see
+//! `crates/semantic/compilers/*.yaml` (the `type: launcher` files) -- see
 //! `build-support/compilers-codegen`.
 
 use super::compiler_recognition::CompilerRecognizer;
@@ -24,7 +24,7 @@ use intercept::Execution;
 
 use std::path::Path;
 
-include!(concat!(env!("OUT_DIR"), "/wrappers.rs"));
+include!(concat!(env!("OUT_DIR"), "/launchers.rs"));
 
 /// Find the launcher in `execution`: how many argv tokens come before the
 /// inner compiler, and the inner compiler's recognized [`CompilerType`] so the

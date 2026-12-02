@@ -59,7 +59,7 @@ def parse_bracket_list(text: str) -> list[str]:
 
 
 def parse_compiler_yaml(path: Path) -> dict:
-    """Parse the four shapes this page needs out of one compiler/wrapper
+    """Parse the four shapes this page needs out of one compiler/launcher
     YAML file: `type`, `compiler.id`, `recognize` entries, and
     `ignore_when`. Everything else in the file (flags, environment,
     slash_prefix, options, ...) is inert as far as this function is
@@ -128,7 +128,7 @@ def parse_compiler_yaml(path: Path) -> dict:
             elif stripped.startswith("flags:"):
                 ignore_when["flags"] = parse_bracket_list(stripped)
 
-    if kind not in ("compiler", "assembler", "wrapper"):
+    if kind not in ("compiler", "assembler", "launcher"):
         raise ValueError(f"{path}: no recognized 'type:' (got {kind!r})")
     # An assembler has the compiler schema and is listed with the compilers.
     if kind == "assembler":
@@ -141,10 +141,10 @@ def parse_compiler_yaml(path: Path) -> dict:
         if not entry["references"]:
             raise ValueError(f"{path}: recognize entry with no references")
 
-    # Wrapper files carry no `compiler.id`: the launcher's own basename
+    # Launcher files carry no `compiler.id`: the launcher's own basename
     # (the file stem, by the directory's own convention) doubles as its
     # `as:` spelling -- see crates/semantic/compilers/README.md, "the launcher
-    # basename is emitted into WRAPPER_AS_NAMES so `as: mywrapper` is
+    # basename is emitted into LAUNCHER_AS_NAMES so `as: mylauncher` is
     # accepted".
     family_id = compiler_id if kind == "compiler" else path.stem
 
@@ -162,7 +162,7 @@ def load_families(compilers_dir: Path) -> tuple[list[dict], list[dict]]:
         (f for f in families if f["kind"] == "compiler"), key=lambda f: f["id"]
     )
     wrappers = sorted(
-        (f for f in families if f["kind"] == "wrapper"), key=lambda f: f["id"]
+        (f for f in families if f["kind"] == "launcher"), key=lambda f: f["id"]
     )
     return compilers, wrappers
 

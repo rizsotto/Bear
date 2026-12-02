@@ -1,4 +1,4 @@
-type: wrapper
+type: launcher
 recognize:
   - description: "Compiler cache"
     references:

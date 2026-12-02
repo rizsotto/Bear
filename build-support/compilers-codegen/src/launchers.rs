@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::yaml_types::{Count, WrapperTable};
+use crate::yaml_types::{Count, LauncherTable};
 
-/// Generate `LAUNCHER_NAMES` (every wrapper's recognized executables,
+/// Generate `LAUNCHER_NAMES` (every launcher's recognized executables,
 /// flattened and sorted for deterministic output) and `LAUNCHER_OPTIONS`
 /// (per-executable argv options to skip before the real compiler, emitted
-/// only for wrappers that declare any -- today, distcc).
+/// only for launchers that declare any -- today, distcc).
 ///
-/// `wrapper_tables` is `(yaml_file, WrapperTable)` pairs, sorted by file
-/// name by the caller; wrapper tables carry no identity block, so "wrapper
+/// `launcher_tables` is `(yaml_file, LauncherTable)` pairs, sorted by file
+/// name by the caller; launcher tables carry no identity block, so "launcher
 /// name" here means an executable listed under `recognize[].executables`.
-pub fn generate_wrappers(wrapper_tables: &[(String, WrapperTable)]) -> String {
-    let mut names: Vec<&str> = wrapper_tables
+pub fn generate_launchers(launcher_tables: &[(String, LauncherTable)]) -> String {
+    let mut names: Vec<&str> = launcher_tables
         .iter()
         .flat_map(|(_, table)| table.recognize.iter())
         .flat_map(|entry| entry.executables.iter())
@@ -28,7 +28,7 @@ pub fn generate_wrappers(wrapper_tables: &[(String, WrapperTable)]) -> String {
 
     out.push_str("// (name, &[(option, arity)]) -- arity = following argv tokens consumed\n");
     out.push_str("pub(super) static LAUNCHER_OPTIONS: &[(&str, &[(&str, u32)])] = &[\n");
-    for (_, table) in wrapper_tables {
+    for (_, table) in launcher_tables {
         if table.options.is_empty() {
             continue;
         }

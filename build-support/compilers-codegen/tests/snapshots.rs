@@ -9,7 +9,7 @@
 use compilers_codegen::env_keys::generate_env_keys;
 use compilers_codegen::families::generate_families;
 use compilers_codegen::recognition::{generate_compiler_ids, generate_recognition_patterns};
-use compilers_codegen::{ResolvedTable, load_compiler_files, load_tables, load_wrapper_tables};
+use compilers_codegen::{ResolvedTable, load_compiler_files, load_launcher_tables, load_tables};
 
 /// One snapshot per discovered compiler flag table, named
 /// `snapshot_flags_<stem>` so it lands in the same file the former
@@ -28,9 +28,9 @@ fn snapshot_flags() {
 fn snapshot_recognition() {
     let raw_tables = load_tables().unwrap();
     let compiler_files = load_compiler_files().unwrap();
-    let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
+    let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
     insta::assert_snapshot!(
-        generate_recognition_patterns(&raw_tables, &compiler_files, &wrapper_tables).unwrap()
+        generate_recognition_patterns(&raw_tables, &compiler_files, &launcher_tables).unwrap()
     );
 }
 
@@ -56,8 +56,8 @@ fn snapshot_env_keys() {
 #[test]
 fn snapshot_compiler_ids() {
     let compiler_files = load_compiler_files().unwrap();
-    let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
-    insta::assert_snapshot!(generate_compiler_ids(&compiler_files, &wrapper_tables).unwrap());
+    let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
+    insta::assert_snapshot!(generate_compiler_ids(&compiler_files, &launcher_tables).unwrap());
 }
 
 #[test]

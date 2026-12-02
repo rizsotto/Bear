@@ -10,7 +10,7 @@ use compilers_codegen::resolve::resolve_environment;
 use compilers_codegen::tables::CompilerFile;
 use compilers_codegen::yaml_types::Kind;
 use compilers_codegen::{
-    insert_by_id, load_compiler_files, load_tables, parse_table, parse_wrapper_table, validate_extends,
+    insert_by_id, load_compiler_files, load_tables, parse_launcher_table, parse_table, validate_extends,
 };
 
 /// Every discovered compiler-kind file loads and is keyed by its id.
@@ -248,12 +248,12 @@ fn unknown_response_file_syntax_value_fails() {
     assert!(err.to_string().contains("bad_syntax.yaml"), "{}", err);
 }
 
-// -- Negative-case tests for `WrapperTable` --
+// -- Negative-case tests for `LauncherTable` --
 //
-// These exercise `WrapperTable::validate` against small inline YAML
+// These exercise `LauncherTable::validate` against small inline YAML
 // fixtures rather than mutating the real launcher YAML files on disk.
 
-const MINIMAL_WRAPPER_RECOGNIZE: &str = concat!(
+const MINIMAL_LAUNCHER_RECOGNIZE: &str = concat!(
     "recognize:\n",
     "  - description: \"Compiler cache\"\n",
     "    references:\n",
@@ -261,70 +261,70 @@ const MINIMAL_WRAPPER_RECOGNIZE: &str = concat!(
     "    executables: [\"fake-wrapper\"]\n",
 );
 
-/// A minimal, valid wrapper table (no options) passes validation.
+/// A minimal, valid launcher table (no options) passes validation.
 #[test]
-fn valid_wrapper_table_passes_validation() {
-    let yaml = format!("type: wrapper\n{}", MINIMAL_WRAPPER_RECOGNIZE);
-    let table = parse_wrapper_table("fake_wrapper.yaml", &yaml).unwrap();
+fn valid_launcher_table_passes_validation() {
+    let yaml = format!("type: launcher\n{}", MINIMAL_LAUNCHER_RECOGNIZE);
+    let table = parse_launcher_table("fake_wrapper.yaml", &yaml).unwrap();
     assert!(table.validate("fake_wrapper.yaml").is_ok());
 }
 
-/// A wrapper `recognize` entry with `versioned: true` fails validation,
+/// A launcher `recognize` entry with `versioned: true` fails validation,
 /// naming the offending file.
 #[test]
-fn wrapper_recognize_versioned_true_fails() {
-    let yaml = "type: wrapper\nrecognize:\n  - description: \"Compiler cache\"\n    references:\n      - \"https://example.com/docs\"\n    executables: [\"fake-wrapper\"]\n    versioned: true\n";
-    let table = parse_wrapper_table("fake_wrapper.yaml", yaml).unwrap();
+fn launcher_recognize_versioned_true_fails() {
+    let yaml = "type: launcher\nrecognize:\n  - description: \"Compiler cache\"\n    references:\n      - \"https://example.com/docs\"\n    executables: [\"fake-wrapper\"]\n    versioned: true\n";
+    let table = parse_launcher_table("fake_wrapper.yaml", yaml).unwrap();
     let err = table.validate("fake_wrapper.yaml").unwrap_err();
     assert!(err.to_string().contains("fake_wrapper.yaml"), "{}", err);
     assert!(err.to_string().contains("versioned"), "{}", err);
 }
 
-/// A wrapper `recognize` entry with `cross_compilation: true` fails
+/// A launcher `recognize` entry with `cross_compilation: true` fails
 /// validation, naming the offending file.
 #[test]
-fn wrapper_recognize_cross_compilation_true_fails() {
-    let yaml = "type: wrapper\nrecognize:\n  - description: \"Compiler cache\"\n    references:\n      - \"https://example.com/docs\"\n    executables: [\"fake-wrapper\"]\n    cross_compilation: true\n";
-    let table = parse_wrapper_table("fake_wrapper.yaml", yaml).unwrap();
+fn launcher_recognize_cross_compilation_true_fails() {
+    let yaml = "type: launcher\nrecognize:\n  - description: \"Compiler cache\"\n    references:\n      - \"https://example.com/docs\"\n    executables: [\"fake-wrapper\"]\n    cross_compilation: true\n";
+    let table = parse_launcher_table("fake_wrapper.yaml", yaml).unwrap();
     let err = table.validate("fake_wrapper.yaml").unwrap_err();
     assert!(err.to_string().contains("fake_wrapper.yaml"), "{}", err);
     assert!(err.to_string().contains("cross_compilation"), "{}", err);
 }
 
-/// A wrapper `options` entry with a glued/prefix pattern (`-j{ }*`) fails
+/// A launcher `options` entry with a glued/prefix pattern (`-j{ }*`) fails
 /// validation, naming the offending file and pattern -- the skip loop only
 /// compares argv tokens for equality, so the schema must reject anything
 /// that implies glued/prefix/eq/colon matching.
 #[test]
-fn wrapper_option_glued_pattern_fails() {
+fn launcher_option_glued_pattern_fails() {
     let yaml = format!(
-        "type: wrapper\n{}options:\n  - match: {{pattern: \"-j{{ }}*\"}}\n",
-        MINIMAL_WRAPPER_RECOGNIZE
+        "type: launcher\n{}options:\n  - match: {{pattern: \"-j{{ }}*\"}}\n",
+        MINIMAL_LAUNCHER_RECOGNIZE
     );
-    let table = parse_wrapper_table("fake_wrapper.yaml", &yaml).unwrap();
+    let table = parse_launcher_table("fake_wrapper.yaml", &yaml).unwrap();
     let err = table.validate("fake_wrapper.yaml").unwrap_err();
     assert!(err.to_string().contains("fake_wrapper.yaml"), "{}", err);
     assert!(err.to_string().contains("-j{ }*"), "{}", err);
 }
 
-/// A wrapper `options` entry with a prefix-star pattern (`-j*`) fails
+/// A launcher `options` entry with a prefix-star pattern (`-j*`) fails
 /// validation for the same reason.
 #[test]
-fn wrapper_option_prefix_star_pattern_fails() {
+fn launcher_option_prefix_star_pattern_fails() {
     let yaml =
-        format!("type: wrapper\n{}options:\n  - match: {{pattern: \"-j*\"}}\n", MINIMAL_WRAPPER_RECOGNIZE);
-    let table = parse_wrapper_table("fake_wrapper.yaml", &yaml).unwrap();
+        format!("type: launcher\n{}options:\n  - match: {{pattern: \"-j*\"}}\n", MINIMAL_LAUNCHER_RECOGNIZE);
+    let table = parse_launcher_table("fake_wrapper.yaml", &yaml).unwrap();
     let err = table.validate("fake_wrapper.yaml").unwrap_err();
     assert!(err.to_string().contains("fake_wrapper.yaml"), "{}", err);
 }
 
 /// An exact-token `options` pattern (no `*` or `{ }`) passes validation.
 #[test]
-fn wrapper_option_exact_token_passes() {
+fn launcher_option_exact_token_passes() {
     let yaml = format!(
-        "type: wrapper\n{}options:\n  - match: {{pattern: \"-j\", count: 1}}\n",
-        MINIMAL_WRAPPER_RECOGNIZE
+        "type: launcher\n{}options:\n  - match: {{pattern: \"-j\", count: 1}}\n",
+        MINIMAL_LAUNCHER_RECOGNIZE
     );
-    let table = parse_wrapper_table("fake_wrapper.yaml", &yaml).unwrap();
+    let table = parse_launcher_table("fake_wrapper.yaml", &yaml).unwrap();
     assert!(table.validate("fake_wrapper.yaml").is_ok());
 }

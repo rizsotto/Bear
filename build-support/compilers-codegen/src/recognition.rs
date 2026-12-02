@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, bail};
 
 use crate::tables::CompilerFile;
-use crate::yaml_types::{FlagTable, WrapperTable};
+use crate::yaml_types::{FlagTable, LauncherTable};
 
 /// Generate a static array of recognition pattern data from all YAML files.
 ///
@@ -22,14 +22,14 @@ use crate::yaml_types::{FlagTable, WrapperTable};
 /// recognition rows in that order, looking `raw_tables` (keyed by id) up by
 /// each file's declared id.
 ///
-/// `wrapper_tables` supplies the compiler-launcher (`type: wrapper`) files;
+/// `launcher_tables` supplies the compiler-launcher (`type: launcher`) files;
 /// their `recognize` rows are appended after every compiler row, sorted by
 /// `(description, yaml_file)`, with the literal type column `"wrapper"` and
 /// `cross_compilation`/`versioned` forced to `false`.
 pub fn generate_recognition_patterns(
     raw_tables: &HashMap<String, FlagTable>,
     compiler_files: &[CompilerFile],
-    wrapper_tables: &[(String, WrapperTable)],
+    launcher_tables: &[(String, LauncherTable)],
 ) -> Result<String> {
     let mut out = String::new();
     out.push_str("// Generated from compilers/*.yaml -- DO NOT EDIT\n");
@@ -78,20 +78,20 @@ pub fn generate_recognition_patterns(
         }
     }
 
-    // Wrapper (launcher) rows: flattened to one tuple per recognize entry,
+    // Launcher rows: flattened to one tuple per recognize entry,
     // then sorted by (description, yaml_file) so the four current launcher
     // files land in a stable, review-friendly order, still after every
     // compiler row.
-    let mut wrapper_rows: Vec<(&str, &str, &crate::yaml_types::RecognizeEntry)> = Vec::new();
-    for (yaml_file, wrapper_table) in wrapper_tables {
-        for entry in &wrapper_table.recognize {
+    let mut launcher_rows: Vec<(&str, &str, &crate::yaml_types::RecognizeEntry)> = Vec::new();
+    for (yaml_file, launcher_table) in launcher_tables {
+        for entry in &launcher_table.recognize {
             entry.validate().with_context(|| format!("recognize entry in {}", yaml_file))?;
-            wrapper_rows.push((entry.description.as_str(), yaml_file.as_str(), entry));
+            launcher_rows.push((entry.description.as_str(), yaml_file.as_str(), entry));
         }
     }
-    wrapper_rows.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    launcher_rows.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
 
-    for (_, _, entry) in wrapper_rows {
+    for (_, _, entry) in launcher_rows {
         let names_str: Vec<String> = entry.executables.iter().map(|n| format!("\"{}\"", n)).collect();
         out.push_str(&format!(
             "    (\"wrapper\", &[{}], false, false, Some(\"{}\")),\n",
@@ -120,17 +120,17 @@ fn escape(s: &str) -> String {
 /// generated data instead of a hand-maintained mirror of the ids.
 pub fn generate_compiler_ids(
     compiler_files: &[CompilerFile],
-    wrapper_tables: &[(String, WrapperTable)],
+    launcher_tables: &[(String, LauncherTable)],
 ) -> Result<String> {
     let ids: Vec<&str> = compiler_files.iter().map(|cf| cf.id.as_str()).collect();
 
-    let mut wrapper_names: Vec<&str> = wrapper_tables
+    let mut launcher_names: Vec<&str> = launcher_tables
         .iter()
         .flat_map(|(_, table)| table.recognize.iter())
         .flat_map(|entry| entry.executables.iter().map(String::as_str))
         .collect();
-    wrapper_names.sort_unstable();
-    wrapper_names.dedup();
+    launcher_names.sort_unstable();
+    launcher_names.dedup();
 
     // A compiler id must not collide with a wrapper `as:` spelling. Spelling
     // resolution maps "wrapper" and every launcher basename to the
@@ -141,9 +141,9 @@ pub fn generate_compiler_ids(
         if id == "wrapper" {
             bail!("compiler id 'wrapper' is reserved for the launcher kind; rename the family");
         }
-        if wrapper_names.contains(&id) {
+        if launcher_names.contains(&id) {
             bail!(
-                "compiler id '{}' collides with a wrapper launcher basename; `as: {}` would resolve \
+                "compiler id '{}' collides with a launcher basename; `as: {}` would resolve \
                  to the launcher, shadowing the compiler -- rename one of them",
                 id,
                 id
@@ -157,7 +157,7 @@ pub fn generate_compiler_ids(
     out.push_str(&ids.iter().map(|id| format!("\"{}\"", id)).collect::<Vec<_>>().join(", "));
     out.push_str("];\n");
     out.push_str("pub(crate) static LAUNCHER_AS_NAMES: &[&str] = &[");
-    out.push_str(&wrapper_names.iter().map(|name| format!("\"{}\"", name)).collect::<Vec<_>>().join(", "));
+    out.push_str(&launcher_names.iter().map(|name| format!("\"{}\"", name)).collect::<Vec<_>>().join(", "));
     out.push_str("];\n");
     Ok(out)
 }

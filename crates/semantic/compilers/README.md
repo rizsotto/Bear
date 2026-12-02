@@ -12,15 +12,15 @@ code is included in the interpreter and recognition modules via `include!()`.
 
 Every file in this directory declares two things up front: `type:`, a
 closed kind enum naming which of the schemas the rest of the file
-follows (`compiler`, `assembler`, or `wrapper`), and, for `type: compiler`
+follows (`compiler`, `assembler`, or `launcher`), and, for `type: compiler`
 and `type: assembler`, a nested `compiler:` block holding the family's
 identity. `type: assembler` files (nasm, yasm, fasm) have exactly the
 compiler schema; only the kind differs. An assembler never links, so its
 last pass is assembling: `nasm -f elf64 -o a.o a.asm` is one compile step
 and no link step. See
 [assemblers are a YAML kind](../../../docs/rationale/assemblers-are-a-yaml-kind.md).
-`type: wrapper` files (compiler launchers such as ccache) are a different,
-simpler schema -- see "Compiler-launcher (wrapper) files" below.
+`type: launcher` files (launchers such as ccache) are a different,
+simpler schema -- see "Launcher files" below.
 
 ```yaml
 # Required: closed kind enum. This file follows the compiler schema.
@@ -208,7 +208,7 @@ recognition entries with `cross_compilation: false, versioned: false`. This
 ensures the recognizer routes them to the right compiler type, where the
 interpreter then ignores them. You do not need to list them under `recognize`.
 
-## Compiler-launcher (wrapper) files
+## Launcher files
 
 A compiler launcher (`ccache`, `distcc`, `sccache`, `icecc`) is not a compiler:
 it carries the real compiler in its own argv (`ccache gcc -c main.c`), and Bear
@@ -220,7 +220,7 @@ Its only job is to say what the launcher is (`recognize:`) and, optionally,
 which of its own options precede the inner compiler in argv (`options:`):
 
 ```yaml
-type: wrapper
+type: launcher
 recognize:
   - description: "Compiler cache"     # same description/references contract as compiler recognize
     references:
@@ -236,7 +236,7 @@ options:               # optional; only distcc.yaml has this today
 
 `options:` reuses the `match`/`count` sub-language from "Pattern syntax"
 above, but only its exact-token form: no `*` prefix matching and no
-`{ }`/`{=}`/`{:}` glued-or-separate forms. `WrapperTable::validate` (in
+`{ }`/`{=}`/`{:}` glued-or-separate forms. `LauncherTable::validate` (in
 `build-support/compilers-codegen/src/yaml_types.rs`) rejects any pattern
 containing `*` or `{` at codegen time, because the unwrap loop that consumes
 this data only compares argv tokens for equality -- it does not implement
@@ -376,19 +376,19 @@ accepted), and the family's interpreter registration automatically.
    family registry); run `cargo insta accept` (or update the snapshots) to
    accept it.
 
-## Adding a new wrapper
+## Adding a new launcher
 
-1. Create `mywrapper.yaml` in this directory with `type: wrapper`, a
+1. Create `mylauncher.yaml` in this directory with `type: launcher`, a
    `recognize:` entry (description + references + executables, with
    `versioned`/`cross_compilation` false or omitted), and an optional
    `options:` list of exact-token flags the launcher accepts before its
    inner compiler.
 2. Run `cargo build && cargo test`, and accept the snapshots. That is the
-   whole change: codegen discovers `type: wrapper` files by kind
-   (`load_wrapper_tables`), the unwrap logic (`extract_real_compiler`) is
+   whole change: codegen discovers `type: launcher` files by kind
+   (`load_launcher_tables`), the unwrap logic (`extract_real_compiler`) is
    generic over the generated `LAUNCHER_NAMES`/`LAUNCHER_OPTIONS`, and the
-   launcher basename is emitted into `LAUNCHER_AS_NAMES` so `as: mywrapper`
-   is accepted -- no wrapper-specific Rust code.
+   launcher basename is emitted into `LAUNCHER_AS_NAMES` so `as: mylauncher`
+   is accepted -- no launcher-specific Rust code.
 
 ## Adding a new flag
 

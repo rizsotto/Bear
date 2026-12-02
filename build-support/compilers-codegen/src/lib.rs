@@ -3,10 +3,10 @@
 pub mod codegen;
 pub mod env_keys;
 pub mod families;
+pub mod launchers;
 pub mod recognition;
 pub mod resolve;
 pub mod tables;
-pub mod wrappers;
 pub mod yaml_types;
 
 use std::collections::HashMap;
@@ -17,11 +17,11 @@ use anyhow::{Context, Result, bail};
 use codegen::{pattern_to_rust, rule_to_rust};
 use env_keys::generate_env_keys;
 use families::generate_families;
+use launchers::generate_launchers;
 use recognition::{generate_compiler_ids, generate_recognition_patterns};
 use resolve::{resolve_environment, resolve_flags, resolve_ignore_when, resolve_slash_prefix};
 use tables::{CompilerFile, TableNames};
-use wrappers::generate_wrappers;
-use yaml_types::{EnvEntry, FlagEntry, FlagTable, IgnoreWhen, Kind, WrapperTable};
+use yaml_types::{EnvEntry, FlagEntry, FlagTable, IgnoreWhen, Kind, LauncherTable};
 
 /// A compiler flag table with all inheritance resolved and ready for code generation.
 pub struct ResolvedTable {
@@ -142,9 +142,9 @@ impl ResolvedTable {
 ///
 /// Prints `cargo:rerun-if-changed` lines to stdout (for build.rs integration).
 pub fn generate(compilers_dir: &Path, out_dir: &Path) -> Result<()> {
-    // A per-file rerun-if-changed (printed by load_and_index/load_wrapper_tables
+    // A per-file rerun-if-changed (printed by load_and_index/load_launcher_tables
     // below) only ever covers files that already existed at the previous build.
-    // Wrapper files need no other Rust-side registration to be picked up, so
+    // Launcher files need no other Rust-side registration to be picked up, so
     // adding a brand-new one is exactly the case a per-file-only watch misses:
     // cargo has no reason to rerun this build script, and the new launcher goes
     // unrecognized until something else forces a rebuild. Watch the whole
@@ -153,18 +153,18 @@ pub fn generate(compilers_dir: &Path, out_dir: &Path) -> Result<()> {
 
     let (raw_tables, compiler_files) = load_tables_from(compilers_dir)?;
 
-    // Load compiler-launcher (wrapper) tables first: both the recognition
-    // patterns and the wrapper tables output need the same loaded value.
-    let wrapper_tables = load_wrapper_tables(compilers_dir, true)?;
+    // Load compiler-launcher tables first: both the recognition
+    // patterns and the launcher tables output need the same loaded value.
+    let launcher_tables = load_launcher_tables(compilers_dir, true)?;
 
     // Generate recognition patterns (compiler rows in discovery order --
-    // specializations before their base -- then wrapper rows)
-    let recognition = generate_recognition_patterns(&raw_tables, &compiler_files, &wrapper_tables)?;
+    // specializations before their base -- then launcher rows)
+    let recognition = generate_recognition_patterns(&raw_tables, &compiler_files, &launcher_tables)?;
     write_output(out_dir, "recognition.rs", recognition)?;
 
     // Generate the compiler-id data the config module's `as:` deserializer
-    // validates against (KNOWN_IDS plus the wrapper launcher basenames).
-    let compiler_ids = generate_compiler_ids(&compiler_files, &wrapper_tables)?;
+    // validates against (KNOWN_IDS plus the launcher basenames).
+    let compiler_ids = generate_compiler_ids(&compiler_files, &launcher_tables)?;
     write_output(out_dir, "compiler_ids.rs", compiler_ids)?;
 
     // Generate each compiler's flag table
@@ -182,9 +182,9 @@ pub fn generate(compilers_dir: &Path, out_dir: &Path) -> Result<()> {
     let env_keys = generate_env_keys(&raw_tables);
     write_output(out_dir, "env_keys.rs", env_keys)?;
 
-    // Generate compiler-launcher (wrapper) tables: ccache, distcc, ...
-    let wrappers = generate_wrappers(&wrapper_tables);
-    write_output(out_dir, "wrappers.rs", wrappers)?;
+    // Generate compiler-launcher tables: ccache, distcc, ...
+    let launchers = generate_launchers(&launcher_tables);
+    write_output(out_dir, "launchers.rs", launchers)?;
 
     Ok(())
 }
@@ -210,9 +210,9 @@ pub fn parse_table(yaml_file: &str, content: &str) -> Result<FlagTable> {
     serde_saphyr::from_str(content).with_context(|| format!("parsing {}", yaml_file))
 }
 
-/// Parse a single wrapper table, attaching the source file name to any
+/// Parse a single launcher table, attaching the source file name to any
 /// parse error so a schema violation names the offending file.
-pub fn parse_wrapper_table(yaml_file: &str, content: &str) -> Result<WrapperTable> {
+pub fn parse_launcher_table(yaml_file: &str, content: &str) -> Result<LauncherTable> {
     serde_saphyr::from_str(content).with_context(|| format!("parsing {}", yaml_file))
 }
 
@@ -253,8 +253,8 @@ fn is_ident(s: &str) -> bool {
 /// id, validated, and ordered for recognition.
 ///
 /// Files are found by scanning the directory and peeking each file's `type:`
-/// kind; wrapper-kind files are skipped here (they are loaded separately by
-/// [`load_wrapper_tables`]). There is no hand-maintained file list: a new
+/// kind; launcher-kind files are skipped here (they are loaded separately by
+/// [`load_launcher_tables`]). There is no hand-maintained file list: a new
 /// compiler is picked up by the scan alone.
 ///
 /// Order is `(extends depth descending, stem ascending)`: a table that
@@ -287,8 +287,8 @@ fn load_and_index(compilers_dir: &Path, print_rerun: bool) -> Result<LoadedTable
             .with_context(|| format!("reading {}", yaml_path.display()))?;
         let peek: KindPeek =
             serde_saphyr::from_str(&content).with_context(|| format!("parsing {}", yaml_file))?;
-        // Wrapper-kind files are loaded by load_wrapper_tables, not here.
-        if peek.type_ == Kind::Wrapper {
+        // Launcher-kind files are loaded by load_launcher_tables, not here.
+        if peek.type_ == Kind::Launcher {
             continue;
         }
 
@@ -380,17 +380,17 @@ struct KindPeek {
     type_: Kind,
 }
 
-/// Load every `type: wrapper` YAML file in `compilers_dir`, sorted by file name
+/// Load every `type: launcher` YAML file in `compilers_dir`, sorted by file name
 /// for deterministic generated output.
 ///
 /// Like [`load_and_index`], this scans the directory and peeks each file's
-/// kind; it collects the wrapper-kind files and skips the compiler-kind ones
+/// kind; it collects the launcher-kind files and skips the compiler-kind ones
 /// (which `load_and_index` loads). Kind is declared data, so nothing needs a
 /// hand-maintained list to tell the two apart.
 ///
 /// `print_rerun` controls whether `cargo:rerun-if-changed` lines are
 /// printed (only meaningful when called from a `build.rs`).
-pub fn load_wrapper_tables(compilers_dir: &Path, print_rerun: bool) -> Result<Vec<(String, WrapperTable)>> {
+pub fn load_launcher_tables(compilers_dir: &Path, print_rerun: bool) -> Result<Vec<(String, LauncherTable)>> {
     let mut yaml_files: Vec<String> = std::fs::read_dir(compilers_dir)
         .with_context(|| format!("reading directory {}", compilers_dir.display()))?
         .filter_map(|entry| entry.ok())
@@ -399,7 +399,7 @@ pub fn load_wrapper_tables(compilers_dir: &Path, print_rerun: bool) -> Result<Ve
         .collect();
     yaml_files.sort();
 
-    let mut wrapper_tables = Vec::new();
+    let mut launcher_tables = Vec::new();
     for yaml_file in yaml_files {
         let yaml_path = compilers_dir.join(&yaml_file);
         if print_rerun {
@@ -412,16 +412,16 @@ pub fn load_wrapper_tables(compilers_dir: &Path, print_rerun: bool) -> Result<Ve
             serde_saphyr::from_str(&content).with_context(|| format!("parsing {}", yaml_file))?;
 
         match peek.type_ {
-            Kind::Wrapper => {
-                let table = parse_wrapper_table(&yaml_file, &content)?;
+            Kind::Launcher => {
+                let table = parse_launcher_table(&yaml_file, &content)?;
                 table.validate(&yaml_file)?;
-                wrapper_tables.push((yaml_file, table));
+                launcher_tables.push((yaml_file, table));
             }
             // Compiler-kind and assembler-kind files are loaded by load_and_index.
             Kind::Compiler | Kind::Assembler => continue,
         }
     }
-    Ok(wrapper_tables)
+    Ok(launcher_tables)
 }
 
 fn write_output(out_dir: &Path, filename: &str, content: String) -> Result<()> {
@@ -1048,11 +1048,11 @@ mod tests {
                 .unwrap()
                 .contains("COMPILER_ENV_KEYS")
         );
-        let wrappers_rs = std::fs::read_to_string(out_dir.path().join("wrappers.rs")).unwrap();
-        assert!(wrappers_rs.contains("LAUNCHER_NAMES"));
-        assert!(wrappers_rs.contains("LAUNCHER_OPTIONS"));
-        assert!(wrappers_rs.contains("\"ccache\""));
-        assert!(wrappers_rs.contains("\"distcc\""));
+        let launchers_rs = std::fs::read_to_string(out_dir.path().join("launchers.rs")).unwrap();
+        assert!(launchers_rs.contains("LAUNCHER_NAMES"));
+        assert!(launchers_rs.contains("LAUNCHER_OPTIONS"));
+        assert!(launchers_rs.contains("\"ccache\""));
+        assert!(launchers_rs.contains("\"distcc\""));
         let compiler_ids_rs = std::fs::read_to_string(out_dir.path().join("compiler_ids.rs")).unwrap();
         assert!(compiler_ids_rs.contains("KNOWN_IDS"));
         assert!(compiler_ids_rs.contains("LAUNCHER_AS_NAMES"));
@@ -1063,9 +1063,9 @@ mod tests {
     #[test]
     fn generate_compiler_ids_lists_every_family_and_launcher() {
         let compiler_files = load_compiler_files().unwrap();
-        let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
+        let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
 
-        let sut = generate_compiler_ids(&compiler_files, &wrapper_tables).unwrap();
+        let sut = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap();
 
         // Every discovered compiler id appears; the four launcher basenames
         // appear as wrapper as-names; "wrapper" is the kind, never an id.
@@ -1158,10 +1158,10 @@ mod tests {
     #[test]
     fn compiler_id_colliding_with_a_launcher_fails() {
         let compiler_files = vec![CompilerFile { stem: "ccache".into(), id: "ccache".into(), depth: 0 }];
-        let wrapper_tables = vec![(
+        let launcher_tables = vec![(
             "ccache.yaml".to_string(),
-            WrapperTable {
-                type_: Kind::Wrapper,
+            LauncherTable {
+                type_: Kind::Launcher,
                 recognize: vec![RecognizeEntry {
                     description: "Compiler cache".into(),
                     references: vec!["https://ccache.dev/".into()],
@@ -1173,51 +1173,51 @@ mod tests {
             },
         )];
 
-        let err = generate_compiler_ids(&compiler_files, &wrapper_tables).unwrap_err();
+        let err = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap_err();
 
         assert!(err.to_string().contains("ccache"), "{}", err);
         assert!(err.to_string().contains("collides"), "{}", err);
     }
 
-    // -- load_wrapper_tables tests --
+    // -- load_launcher_tables tests --
 
     #[test]
-    fn load_wrapper_tables_finds_the_four_real_launcher_files() {
-        let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
-        let mut names: Vec<&str> = wrapper_tables.iter().map(|(f, _)| f.as_str()).collect();
+    fn load_launcher_tables_finds_the_four_real_launcher_files() {
+        let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
+        let mut names: Vec<&str> = launcher_tables.iter().map(|(f, _)| f.as_str()).collect();
         names.sort();
         assert_eq!(names, vec!["ccache.yaml", "distcc.yaml", "icecc.yaml", "sccache.yaml"]);
     }
 
     #[test]
-    fn load_wrapper_tables_skips_compiler_kind_files() {
+    fn load_launcher_tables_skips_compiler_kind_files() {
         // A compiler-kind file is discovered by load_and_index, not the
-        // wrapper pass; the wrapper pass simply skips it (no error).
+        // launcher pass; the launcher pass simply skips it (no error).
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("stray.yaml"), "type: compiler\ncompiler:\n  id: stray\nflags: []\n")
             .unwrap();
 
-        let wrapper_tables = load_wrapper_tables(dir.path(), false).unwrap();
+        let launcher_tables = load_launcher_tables(dir.path(), false).unwrap();
 
         assert!(
-            wrapper_tables.is_empty(),
+            launcher_tables.is_empty(),
             "compiler-kind file should be skipped, got {} rows",
-            wrapper_tables.len()
+            launcher_tables.len()
         );
     }
 
     #[test]
-    fn assembler_kind_file_is_a_family_not_a_wrapper() {
+    fn assembler_kind_file_is_a_family_not_a_launcher() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("asm.yaml"), "type: assembler\ncompiler:\n  id: asm\nflags: []\n")
             .unwrap();
 
         let (tables, files) = load_and_index(dir.path(), false).unwrap();
-        let wrapper_tables = load_wrapper_tables(dir.path(), false).unwrap();
+        let launcher_tables = load_launcher_tables(dir.path(), false).unwrap();
 
         assert_eq!(tables["asm"].type_, Kind::Assembler);
         assert_eq!(files.len(), 1);
-        assert!(wrapper_tables.is_empty());
+        assert!(launcher_tables.is_empty());
     }
 
     // -- helpers --

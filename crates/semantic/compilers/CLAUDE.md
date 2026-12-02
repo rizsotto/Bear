@@ -10,7 +10,7 @@ family identity in a nested `compiler:` block (`id:`, optional `extends:`).
 Assembler files (`type: assembler`: nasm, yasm, fasm) have the same schema;
 only the kind differs, and an assembler's last pass is assembling, so it
 never gets a link step.
-Wrapper files (`type: wrapper` -- the four compiler launchers: ccache,
+Launcher files (`type: launcher` -- the four compiler launchers: ccache,
 distcc, sccache, icecc) carry no identity block. Codegen discovers both
 kinds by scanning this directory and peeking `type:` -- there is no
 hand-maintained file list. See `README.md` for the full schema of both.
@@ -18,7 +18,7 @@ hand-maintained file list. See `README.md` for the full schema of both.
 ## Rules for modifying YAML files
 
 - Every compiler-kind YAML file maps to one compiler or compiler family;
-  every wrapper-kind file maps to one compiler launcher
+  every launcher-kind file maps to one compiler launcher
 - `compilers-codegen` reads these at build time (via `crates/semantic/build.rs`) and generates static Rust arrays
 - After any edit: `cargo build && cargo test` to validate
 
@@ -34,10 +34,10 @@ its stem, and emits the recognition row, the `KNOWN_IDS` entry (so
 3. Run `cargo build && cargo test`, then accept the snapshot diff (`cargo insta accept`), and regenerate `site/src/reference/supported-compilers.md` with `scripts/generate-supported-compilers.py`
 4. When the compiler requires extra plumbing for interception, write the family's page under `site/src/guides/recipes/` in the same release, and list it in `site/src/SUMMARY.md` and `site/src/guides/recipes/index.md`. Otherwise the generated `site/src/reference/supported-compilers.md` already names it, and a page that only says "put it on `PATH` and run Bear" adds nothing. See `site/CLAUDE.md` for the authoring rules, and use the family's `id:` when the page shows an `as:` value.
 
-## Adding a new wrapper
+## Adding a new launcher
 
-1. Create `mywrapper.yaml` with `type: wrapper`, a `recognize:` entry, and optionally `options:` (exact-token launcher flags only)
-2. No Rust change needed: codegen discovers it by kind, the unwrap logic is generic over generated data, and the basename is emitted into `LAUNCHER_AS_NAMES` so `as: mywrapper` is accepted -- see `README.md`
+1. Create `mylauncher.yaml` with `type: launcher`, a `recognize:` entry, and optionally `options:` (exact-token launcher flags only)
+2. No Rust change needed: codegen discovers it by kind, the unwrap logic is generic over generated data, and the basename is emitted into `LAUNCHER_AS_NAMES` so `as: mylauncher` is accepted -- see `README.md`
 3. Run `cargo build && cargo test`, then accept the snapshot diff
 
 ## Removing a compiler

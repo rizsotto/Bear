@@ -5,25 +5,25 @@ use serde::Deserialize;
 
 /// Which schema a YAML file follows. Closed: `compiler` is a compiler
 /// family (`FlagTable`); `assembler` is an assembler family, the same
-/// schema with a different kind (`FlagTable`); `wrapper` is a compiler
-/// launcher (`WrapperTable`). All kinds are discovered by scanning the directory and peeking this
+/// schema with a different kind (`FlagTable`); `launcher` is a compiler
+/// launcher (`LauncherTable`). All kinds are discovered by scanning the directory and peeking this
 /// field; neither needs a hand-maintained file list.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Compiler,
     Assembler,
-    Wrapper,
+    Launcher,
 }
 
 impl Kind {
     /// The Rust expression for this kind of a family, as the semantic crate
-    /// names it. A wrapper is no family, so it has none.
+    /// names it. A launcher is no family, so it has none.
     pub fn family_to_rust(self) -> &'static str {
         match self {
             Kind::Compiler => "crate::ToolKind::Compiler",
             Kind::Assembler => "crate::ToolKind::Assembler",
-            Kind::Wrapper => unreachable!("a wrapper file defines no family"),
+            Kind::Launcher => unreachable!("a launcher file defines no family"),
         }
     }
 }
@@ -117,16 +117,16 @@ impl Syntax {
 /// no identity block, no flags -- just what it is recognized as and,
 /// optionally, its own argv options to skip before the real compiler.
 #[derive(Deserialize)]
-pub struct WrapperTable {
+pub struct LauncherTable {
     #[serde(rename = "type")]
     pub type_: Kind,
     pub recognize: Vec<RecognizeEntry>,
     #[serde(default)]
-    pub options: Vec<WrapperOption>,
+    pub options: Vec<LauncherOption>,
 }
 
-impl WrapperTable {
-    /// Validate a wrapper table: every `recognize` entry passes the usual
+impl LauncherTable {
+    /// Validate a launcher table: every `recognize` entry passes the usual
     /// description/references check and has `versioned`/`cross_compilation`
     /// both false (a launcher basename is matched exactly, never version-
     /// suffixed or treated as a cross-compilation prefix); every `options`
@@ -137,14 +137,14 @@ impl WrapperTable {
             entry.validate().with_context(|| format!("recognize entry in {}", yaml_file))?;
             if entry.versioned {
                 bail!(
-                    "{}: recognize entry {:?} must not set versioned: true for a wrapper",
+                    "{}: recognize entry {:?} must not set versioned: true for a launcher",
                     yaml_file,
                     entry.executables
                 );
             }
             if entry.cross_compilation {
                 bail!(
-                    "{}: recognize entry {:?} must not set cross_compilation: true for a wrapper",
+                    "{}: recognize entry {:?} must not set cross_compilation: true for a launcher",
                     yaml_file,
                     entry.executables
                 );
@@ -154,13 +154,13 @@ impl WrapperTable {
             let pattern = &option.match_.pattern;
             if pattern.contains('*') || pattern.contains('{') {
                 bail!(
-                    "{}: wrapper option pattern '{}' must be an exact token (no '*' or '{{ }}' forms)",
+                    "{}: launcher option pattern '{}' must be an exact token (no '*' or '{{ }}' forms)",
                     yaml_file,
                     pattern
                 );
             }
             if option.match_.count == Some(Count::Rest) {
-                bail!("{}: wrapper option '{}' must not use 'count: rest'", yaml_file, pattern);
+                bail!("{}: launcher option '{}' must not use 'count: rest'", yaml_file, pattern);
             }
         }
         Ok(())
@@ -168,7 +168,7 @@ impl WrapperTable {
 }
 
 #[derive(Deserialize, Debug)]
-pub struct WrapperOption {
+pub struct LauncherOption {
     #[serde(rename = "match")]
     pub match_: FlagMatch,
 }

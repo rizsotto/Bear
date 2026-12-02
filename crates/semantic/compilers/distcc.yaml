@@ -1,6 +1,6 @@
 # A compiler launcher: not a compiler itself; it carries the real
 # compiler in its own argv (`distcc gcc -c main.c`).
-type: wrapper
+type: launcher
 recognize:
   - description: "Distributed compiler"
     references:
