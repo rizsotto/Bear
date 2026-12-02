@@ -397,6 +397,25 @@ mod tests {
         }
     }
 
+    /// How many calls failed, and the text of the first failure.
+    #[derive(Default)]
+    struct Failures {
+        count: usize,
+        first: Option<String>,
+    }
+
+    impl Failures {
+        fn add(&mut self, err: intercept::reporter::ReporterError) {
+            self.count += 1;
+            self.first.get_or_insert_with(|| err.to_string());
+        }
+
+        fn merge(&mut self, other: Failures) {
+            self.count += other.count;
+            self.first = self.first.take().or(other.first);
+        }
+    }
+
     #[test]
     fn reporter_and_collector_work() {
         for fixture in Fixture::all() {
@@ -523,25 +542,6 @@ mod tests {
         assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     }
 
-    /// How many calls failed, and the text of the first failure.
-    #[derive(Default)]
-    struct Failures {
-        count: usize,
-        first: Option<String>,
-    }
-
-    impl Failures {
-        fn add(&mut self, err: intercept::reporter::ReporterError) {
-            self.count += 1;
-            self.first.get_or_insert_with(|| err.to_string());
-        }
-
-        fn merge(&mut self, other: Failures) {
-            self.count += other.count;
-            self.first = self.first.take().or(other.first);
-        }
-    }
-
     // A record larger than the socket buffer (8 KiB for a UNIX socket on macOS
     // and the BSDs, about 208 KiB on Linux) takes several sends and reads.
     //
@@ -598,6 +598,30 @@ mod tests {
         }
     }
 
+    // Requirements: interception-report-channel
+    #[test]
+    fn skips_a_bad_connection_and_reads_the_next() {
+        let cases: [(&str, Vec<u8>); 2] = [
+            ("a zero length before shutdown", vec![0; 4]),
+            ("a garbage payload", vec![0, 0, 0, 5, b'x', b'x', b'x', b'x', b'x']),
+        ];
+
+        for (case, bytes) in cases {
+            for fixture in Fixture::all() {
+                let mut sut = fixture.collector.executions();
+                let mut bad = connect(&fixture.address);
+                bad.write_all(&bytes).unwrap();
+                drop(bad);
+                fixture.report(&numbered(2));
+
+                // Taken before `shutdown`, so a zero length cannot pass for the marker.
+                assert_eq!(sut.next().unwrap().unwrap(), numbered(2), "case: {case}, {}", fixture.name);
+                fixture.collector.shutdown().unwrap();
+                assert!(sut.next().is_none(), "case: {case}, {}", fixture.name);
+            }
+        }
+    }
+
     mod read_record {
         use super::super::{ExecutionWireSerializer, read_record};
         use super::fixture::numbered;
@@ -648,30 +672,6 @@ mod tests {
 
                 let message = sut.unwrap_err().to_string();
                 assert!(message.contains(&expected), "case: {case}: {message}");
-            }
-        }
-    }
-
-    // Requirements: interception-report-channel
-    #[test]
-    fn skips_a_bad_connection_and_reads_the_next() {
-        let cases: [(&str, Vec<u8>); 2] = [
-            ("a zero length before shutdown", vec![0; 4]),
-            ("a garbage payload", vec![0, 0, 0, 5, b'x', b'x', b'x', b'x', b'x']),
-        ];
-
-        for (case, bytes) in cases {
-            for fixture in Fixture::all() {
-                let mut sut = fixture.collector.executions();
-                let mut bad = connect(&fixture.address);
-                bad.write_all(&bytes).unwrap();
-                drop(bad);
-                fixture.report(&numbered(2));
-
-                // Taken before `shutdown`, so a zero length cannot pass for the marker.
-                assert_eq!(sut.next().unwrap().unwrap(), numbered(2), "case: {case}, {}", fixture.name);
-                fixture.collector.shutdown().unwrap();
-                assert!(sut.next().is_none(), "case: {case}, {}", fixture.name);
             }
         }
     }

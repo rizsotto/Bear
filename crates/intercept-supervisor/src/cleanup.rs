@@ -10,13 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-static TRACKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-fn lock() -> MutexGuard<'static, Vec<PathBuf>> {
-    // A panic elsewhere must not stop the abort from cleaning up.
-    TRACKED.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Runs `create` and records `path` for removal on abort.
 ///
 /// The path is recorded only when `create` succeeds, so a failure (a name that belongs to
@@ -38,17 +31,24 @@ pub fn untrack<T>(path: &Path, finish: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Removes every recorded path. Keeps the lock: the caller dies next.
+pub(crate) fn remove_tracked() {
+    let tracked = lock();
+    remove_all(&tracked);
+    std::mem::forget(tracked);
+}
+
 /// Tells whether `path` is recorded. The list is shared by the whole process.
 #[cfg(test)]
 pub(crate) fn is_tracked(path: &Path) -> bool {
     lock().iter().any(|tracked_path| tracked_path == path)
 }
 
-/// Removes every recorded path. Keeps the lock: the caller dies next.
-pub(crate) fn remove_tracked() {
-    let tracked = lock();
-    remove_all(&tracked);
-    std::mem::forget(tracked);
+static TRACKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn lock() -> MutexGuard<'static, Vec<PathBuf>> {
+    // A panic elsewhere must not stop the abort from cleaning up.
+    TRACKED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Removes files and directory trees. A path that is already gone is fine.

@@ -125,27 +125,6 @@ impl SignalSource {
     }
 }
 
-/// Signals found queued as `supervise` starts reading, as [`Received`].
-/// None is from the kernel: the child did not exist when it arrived, so
-/// the terminal did not give it a copy.
-fn queued(signals: Vec<Received>) -> Vec<Received> {
-    signals.into_iter().map(|received| Received { from_kernel: false, ..received }).collect()
-}
-
-/// The queued signals, then `changed` (the item that woke the source),
-/// with every termination signal first and the order kept otherwise.
-fn termination_first(queued: Vec<Received>, changed: Received) -> Vec<Received> {
-    let mut batch = queued;
-    batch.push(changed);
-    batch.sort_by_key(|received| !is_termination(received.signal));
-    batch
-}
-
-/// The first termination signal in `signals`.
-fn first_termination(signals: &[c_int]) -> Option<c_int> {
-    signals.iter().copied().find(|signal| is_termination(*signal))
-}
-
 /// Registers the signals a supervision reacts to and returns them as a
 /// source for [`supervise`] or [`abort_on_termination`].
 ///
@@ -168,25 +147,6 @@ pub fn abort_on_termination(signals: impl Iterator<Item = Received> + Send + 'st
     });
 }
 
-/// Whether `signal` is one the build or the watcher reacts to: `SIGHUP`,
-/// `SIGINT`, `SIGQUIT` and `SIGTERM` on Unix, `SIGINT` and `SIGTERM` on
-/// Windows.
-fn is_termination(signal: c_int) -> bool {
-    platform::TERMINATION.contains(&signal)
-}
-
-/// A terminal key press (`SIGINT`, `SIGQUIT`) already reached a child that
-/// is in Bear's process group, so relaying it again would deliver it twice.
-/// Every other signal is relayed.
-///
-/// `from_kernel`: signal-hook reported `Cause::Kernel`.
-/// `child_shares_group`: the child is still in Bear's process group.
-#[cfg(unix)]
-fn relays(signal: c_int, from_kernel: bool, child_shares_group: bool) -> bool {
-    let terminal_key = signal == libc::SIGINT || signal == libc::SIGQUIT;
-    !(terminal_key && from_kernel && child_shares_group)
-}
-
 /// Warns that `signal` aborted Bear, removes the tracked temporary artifacts,
 /// then ends the process by `signal`.
 ///
@@ -197,12 +157,6 @@ pub fn abort(signal: c_int) -> ! {
     log::warn!("{}", abort_warning(signal));
     crate::cleanup::remove_tracked();
     platform::die(signal)
-}
-
-/// The warning for an abort. It claims nothing about the output: stdout and
-/// special files are written in place, and the signal can land after the commit.
-fn abort_warning(signal: c_int) -> String {
-    format!("interrupted by {}; stopped before finishing", platform::signal_label(signal))
 }
 
 /// Ends the process like `status`: by the same signal on Unix, with the same
@@ -255,6 +209,52 @@ impl Supervised {
             .wait()
             .map_err(|err| SuperviseError::ProcessWait { executable: self.executable.clone(), source: err })
     }
+}
+
+/// Signals found queued as `supervise` starts reading, as [`Received`].
+/// None is from the kernel: the child did not exist when it arrived, so
+/// the terminal did not give it a copy.
+fn queued(signals: Vec<Received>) -> Vec<Received> {
+    signals.into_iter().map(|received| Received { from_kernel: false, ..received }).collect()
+}
+
+/// The queued signals, then `changed` (the item that woke the source),
+/// with every termination signal first and the order kept otherwise.
+fn termination_first(queued: Vec<Received>, changed: Received) -> Vec<Received> {
+    let mut batch = queued;
+    batch.push(changed);
+    batch.sort_by_key(|received| !is_termination(received.signal));
+    batch
+}
+
+/// The first termination signal in `signals`.
+fn first_termination(signals: &[c_int]) -> Option<c_int> {
+    signals.iter().copied().find(|signal| is_termination(*signal))
+}
+
+/// Whether `signal` is one the build or the watcher reacts to: `SIGHUP`,
+/// `SIGINT`, `SIGQUIT` and `SIGTERM` on Unix, `SIGINT` and `SIGTERM` on
+/// Windows.
+fn is_termination(signal: c_int) -> bool {
+    platform::TERMINATION.contains(&signal)
+}
+
+/// The warning for an abort. It claims nothing about the output: stdout and
+/// special files are written in place, and the signal can land after the commit.
+fn abort_warning(signal: c_int) -> String {
+    format!("interrupted by {}; stopped before finishing", platform::signal_label(signal))
+}
+
+/// A terminal key press (`SIGINT`, `SIGQUIT`) already reached a child that
+/// is in Bear's process group, so relaying it again would deliver it twice.
+/// Every other signal is relayed.
+///
+/// `from_kernel`: signal-hook reported `Cause::Kernel`.
+/// `child_shares_group`: the child is still in Bear's process group.
+#[cfg(unix)]
+fn relays(signal: c_int, from_kernel: bool, child_shares_group: bool) -> bool {
+    let terminal_key = signal == libc::SIGINT || signal == libc::SIGQUIT;
+    !(terminal_key && from_kernel && child_shares_group)
 }
 
 #[cfg(unix)]
@@ -479,77 +479,6 @@ mod tests {
     use fixture::{shell, shell_in_own_group};
     use std::os::unix::process::ExitStatusExt;
 
-    #[test]
-    fn queued_signals_are_never_from_the_kernel() {
-        // arrange / act / assert per case: what was queued, in order
-        let cases: [&[c_int]; 3] = [&[libc::SIGINT], &[libc::SIGCHLD, libc::SIGQUIT, libc::SIGTERM], &[]];
-        for signals in cases {
-            let from_kernel =
-                signals.iter().map(|signal| Received { signal: *signal, from_kernel: true }).collect();
-
-            let sut = queued(from_kernel);
-
-            let expected: Vec<Received> =
-                signals.iter().map(|signal| Received { signal: *signal, from_kernel: false }).collect();
-            assert_eq!(sut, expected, "signals: {signals:?}");
-            for received in sut {
-                assert!(relays(received.signal, received.from_kernel, true), "{received:?} is skipped");
-            }
-        }
-    }
-
-    #[test]
-    fn termination_signals_come_before_the_child_change() {
-        let kernel = |signal| Received { signal, from_kernel: true };
-        let sent = |signal| Received { signal, from_kernel: false };
-        let cases = [
-            (vec![], sent(libc::SIGCHLD), vec![sent(libc::SIGCHLD)]),
-            (vec![sent(libc::SIGTERM)], sent(libc::SIGCHLD), vec![sent(libc::SIGTERM), sent(libc::SIGCHLD)]),
-            (
-                vec![sent(libc::SIGCHLD), kernel(libc::SIGINT), sent(libc::SIGHUP)],
-                sent(libc::SIGCHLD),
-                vec![kernel(libc::SIGINT), sent(libc::SIGHUP), sent(libc::SIGCHLD), sent(libc::SIGCHLD)],
-            ),
-        ];
-        for (queued, changed, expected) in cases {
-            let input = format!("{queued:?} then {changed:?}");
-
-            let sut = termination_first(queued, changed);
-
-            assert_eq!(sut, expected, "{input}");
-        }
-    }
-
-    #[test]
-    fn abort_warning_names_the_signal() {
-        let cases = [
-            (libc::SIGINT, "interrupted by SIGINT; stopped before finishing"),
-            (libc::SIGTERM, "interrupted by SIGTERM; stopped before finishing"),
-            (libc::SIGHUP, "interrupted by SIGHUP; stopped before finishing"),
-            (libc::SIGQUIT, "interrupted by SIGQUIT; stopped before finishing"),
-        ];
-        for (signal, expected) in cases {
-            let sut = abort_warning(signal);
-
-            assert_eq!(sut, expected, "signal: {signal}");
-        }
-    }
-
-    #[test]
-    fn first_termination_picks_the_first_termination_signal() {
-        let cases: [(&[c_int], Option<c_int>); 4] = [
-            (&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT], Some(libc::SIGTERM)),
-            (&[libc::SIGHUP], Some(libc::SIGHUP)),
-            (&[libc::SIGCHLD, libc::SIGCHLD], None),
-            (&[], None),
-        ];
-        for (signals, expected) in cases {
-            let sut = first_termination(signals);
-
-            assert_eq!(sut, expected, "signals: {signals:?}");
-        }
-    }
-
     mod fixture {
         use super::*;
         use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Write};
@@ -680,6 +609,77 @@ mod tests {
                 let err = std::io::Error::last_os_error();
                 assert_eq!(err.raw_os_error(), Some(libc::EINTR), "waitid failed: {err}");
             }
+        }
+    }
+
+    #[test]
+    fn queued_signals_are_never_from_the_kernel() {
+        // arrange / act / assert per case: what was queued, in order
+        let cases: [&[c_int]; 3] = [&[libc::SIGINT], &[libc::SIGCHLD, libc::SIGQUIT, libc::SIGTERM], &[]];
+        for signals in cases {
+            let from_kernel =
+                signals.iter().map(|signal| Received { signal: *signal, from_kernel: true }).collect();
+
+            let sut = queued(from_kernel);
+
+            let expected: Vec<Received> =
+                signals.iter().map(|signal| Received { signal: *signal, from_kernel: false }).collect();
+            assert_eq!(sut, expected, "signals: {signals:?}");
+            for received in sut {
+                assert!(relays(received.signal, received.from_kernel, true), "{received:?} is skipped");
+            }
+        }
+    }
+
+    #[test]
+    fn termination_signals_come_before_the_child_change() {
+        let kernel = |signal| Received { signal, from_kernel: true };
+        let sent = |signal| Received { signal, from_kernel: false };
+        let cases = [
+            (vec![], sent(libc::SIGCHLD), vec![sent(libc::SIGCHLD)]),
+            (vec![sent(libc::SIGTERM)], sent(libc::SIGCHLD), vec![sent(libc::SIGTERM), sent(libc::SIGCHLD)]),
+            (
+                vec![sent(libc::SIGCHLD), kernel(libc::SIGINT), sent(libc::SIGHUP)],
+                sent(libc::SIGCHLD),
+                vec![kernel(libc::SIGINT), sent(libc::SIGHUP), sent(libc::SIGCHLD), sent(libc::SIGCHLD)],
+            ),
+        ];
+        for (queued, changed, expected) in cases {
+            let input = format!("{queued:?} then {changed:?}");
+
+            let sut = termination_first(queued, changed);
+
+            assert_eq!(sut, expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn abort_warning_names_the_signal() {
+        let cases = [
+            (libc::SIGINT, "interrupted by SIGINT; stopped before finishing"),
+            (libc::SIGTERM, "interrupted by SIGTERM; stopped before finishing"),
+            (libc::SIGHUP, "interrupted by SIGHUP; stopped before finishing"),
+            (libc::SIGQUIT, "interrupted by SIGQUIT; stopped before finishing"),
+        ];
+        for (signal, expected) in cases {
+            let sut = abort_warning(signal);
+
+            assert_eq!(sut, expected, "signal: {signal}");
+        }
+    }
+
+    #[test]
+    fn first_termination_picks_the_first_termination_signal() {
+        let cases: [(&[c_int], Option<c_int>); 4] = [
+            (&[libc::SIGCHLD, libc::SIGTERM, libc::SIGINT], Some(libc::SIGTERM)),
+            (&[libc::SIGHUP], Some(libc::SIGHUP)),
+            (&[libc::SIGCHLD, libc::SIGCHLD], None),
+            (&[], None),
+        ];
+        for (signals, expected) in cases {
+            let sut = first_termination(signals);
+
+            assert_eq!(sut, expected, "signals: {signals:?}");
         }
     }
 
