@@ -155,7 +155,7 @@ impl TryFrom<ArgMatches> for Arguments {
 
     fn try_from(matches: ArgMatches) -> Result<Self, Self::Error> {
         let config = matches.get_one::<String>("config").map(String::to_string);
-        let local_lookups = !local_lookups_disabled(&matches);
+        let local_lookups = local_lookups_enabled(&matches);
         let mode = Mode::try_from(matches)?;
 
         // `--print-compilers` only lists the compilers Bear recognizes from
@@ -170,10 +170,10 @@ impl TryFrom<ArgMatches> for Arguments {
 }
 
 /// The flag exists on the `semantic` and `parse-sh` subcommands only.
-fn local_lookups_disabled(matches: &ArgMatches) -> bool {
+fn local_lookups_enabled(matches: &ArgMatches) -> bool {
     matches
         .subcommand()
-        .is_some_and(|(_, sub)| matches!(sub.try_get_one::<bool>("no-local-lookups"), Ok(Some(true))))
+        .is_none_or(|(_, sub)| !matches!(sub.try_get_one::<bool>("no-local-lookups"), Ok(Some(true))))
 }
 
 impl TryFrom<ArgMatches> for Mode {

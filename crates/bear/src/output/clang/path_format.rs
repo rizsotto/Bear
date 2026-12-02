@@ -27,7 +27,7 @@
 //! The `directory` field is formatted using itself as the base; the `file` and
 //! `output` fields are resolved against the already-formatted directory. A
 //! `directory` that fails to format drops the whole entry; a `file` or `output`
-//! that fails falls back to its original path (see `CommandConverter` in
+//! that fails falls back to its original path (see `EntryConverter` in
 //! `converter.rs`).
 //!
 //! The source and output paths that reappear in the `arguments` attribute go

@@ -140,7 +140,7 @@ mod tests {
     use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::sync::atomic::Ordering;
 
-    fn make_compile_command(file: &str) -> Recognized {
+    fn make_recognized(file: &str) -> Recognized {
         Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -166,7 +166,7 @@ mod tests {
 
         let stats = writer.statistics().clone();
 
-        let commands = vec![make_compile_command("main.c"), make_compile_command("util.c")];
+        let commands = vec![make_recognized("main.c"), make_recognized("util.c")];
 
         writer.write(commands.into_iter()).unwrap().commit().unwrap();
 

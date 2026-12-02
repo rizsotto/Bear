@@ -227,7 +227,7 @@ mod tests {
     use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::sync::atomic::Ordering;
 
-    fn make_compile_command(file: &str) -> semantic::Recognized {
+    fn make_recognized(file: &str) -> semantic::Recognized {
         Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -252,7 +252,7 @@ mod tests {
 
         let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
 
-        let commands = vec![make_compile_command("file1.c"), make_compile_command("file2.c")];
+        let commands = vec![make_recognized("file1.c"), make_recognized("file2.c")];
 
         pipeline.write(commands.into_iter()).unwrap().commit().unwrap();
 
@@ -280,11 +280,8 @@ mod tests {
 
         let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
 
-        let commands = vec![
-            make_compile_command("file1.c"),
-            make_compile_command("file1.c"),
-            make_compile_command("file2.c"),
-        ];
+        let commands =
+            vec![make_recognized("file1.c"), make_recognized("file1.c"), make_recognized("file2.c")];
 
         pipeline.write(commands.into_iter()).unwrap().commit().unwrap();
 
@@ -313,7 +310,7 @@ mod tests {
 
         let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
 
-        let commands = vec![make_compile_command("src/main.c"), make_compile_command("/usr/include/stdio.h")];
+        let commands = vec![make_recognized("src/main.c"), make_recognized("/usr/include/stdio.h")];
 
         pipeline.write(commands.into_iter()).unwrap().commit().unwrap();
 

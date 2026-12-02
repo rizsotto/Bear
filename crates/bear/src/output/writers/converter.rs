@@ -11,14 +11,14 @@ use std::sync::atomic::Ordering;
 /// Converts `semantic::Recognized` instances into compilation database `Entry` objects,
 /// tracking pipeline statistics.
 pub(crate) struct ConverterClangOutputWriter<T: IteratorWriter<clang::Entry>> {
-    converter: clang::CommandConverter,
+    converter: clang::EntryConverter,
     writer: T,
     stats: Arc<OutputStatistics>,
 }
 
 impl<T: IteratorWriter<clang::Entry>> ConverterClangOutputWriter<T> {
     pub(crate) fn new(writer: T, format: &config::Format, stats: Arc<OutputStatistics>) -> Self {
-        Self { converter: clang::CommandConverter::new(format.clone()), writer, stats }
+        Self { converter: clang::EntryConverter::new(format.clone()), writer, stats }
     }
 }
 
@@ -64,7 +64,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::Ordering;
 
-    fn make_compile_command(file: &str) -> Recognized {
+    fn make_recognized(file: &str) -> Recognized {
         Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -102,11 +102,8 @@ mod tests {
         let format = config::Format::default();
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
 
-        let commands = vec![
-            make_compile_command("file1.c"),
-            make_compile_command("file2.c"),
-            make_compile_command("file3.c"),
-        ];
+        let commands =
+            vec![make_recognized("file1.c"), make_recognized("file2.c"), make_recognized("file3.c")];
 
         sut.write(commands.into_iter()).unwrap();
 

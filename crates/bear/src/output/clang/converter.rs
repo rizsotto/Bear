@@ -2,7 +2,7 @@
 
 //! Recognized call to compilation database entry conversion.
 //!
-//! The [`CommandConverter`] formats the compile steps of a recognized call
+//! The [`EntryConverter`] formats the compile steps of a recognized call
 //! into clang compilation database [`Entry`] objects. Which steps a call has,
 //! and which arguments belong to each, is decided by
 //! [`semantic::Recognized::steps`]. The converter drops the launcher,
@@ -29,14 +29,14 @@ pub struct UnresolvedDirectory {
 ///
 /// The format configuration is given at construction and applies to every
 /// entry.
-pub struct CommandConverter {
+pub struct EntryConverter {
     format: config::EntryFormat,
     directory_resolver: ResolveFn,
     file_resolver: ResolveFn,
 }
 
-impl CommandConverter {
-    /// Creates a new CommandConverter with the specified format configuration.
+impl EntryConverter {
+    /// Creates a new EntryConverter with the specified format configuration.
     pub fn new(format: config::Format) -> Self {
         Self::from_resolvers(
             format.entries,
@@ -93,7 +93,7 @@ impl CommandConverter {
             }
         };
         // All compile steps of one call share the same output.
-        let output_file = self.create_output_file(&formatted_directory, compiles[0].2);
+        let output_file = self.format_output_file(&formatted_directory, compiles[0].2);
         Ok(compiles
             .into_iter()
             .map(|(source, arguments, _)| {
@@ -110,7 +110,7 @@ impl CommandConverter {
         formatted_directory: &Path,
         output_file: &Option<PathBuf>,
     ) -> Entry {
-        let formatted_source_file = self.format_source_file(formatted_directory, source);
+        let formatted_source_file = self.format_file(formatted_directory, source);
         let command_args = self.build_command_args(arguments, formatted_directory);
 
         if self.format.use_array_format {
@@ -130,11 +130,11 @@ impl CommandConverter {
         }
     }
 
-    /// Creates the output file path if the format includes output fields.
+    /// Formats the output path if the format includes output fields.
     ///
     /// Returns the step's output, or `None` when the output field is off or
     /// the step has no output.
-    fn create_output_file(&self, formatted_directory: &Path, output: Option<&Path>) -> Option<PathBuf> {
+    fn format_output_file(&self, formatted_directory: &Path, output: Option<&Path>) -> Option<PathBuf> {
         if !self.format.include_output_field {
             return None;
         }
@@ -149,15 +149,15 @@ impl CommandConverter {
         }
     }
 
-    /// Formats a source file path.
+    /// Formats a file path against the formatted directory.
     ///
     /// Returns the formatted path, falling back to the original path on error.
-    fn format_source_file(&self, formatted_directory: &Path, source_file_path: &Path) -> PathBuf {
-        match (self.file_resolver)(formatted_directory, source_file_path) {
+    fn format_file(&self, formatted_directory: &Path, file_path: &Path) -> PathBuf {
+        match (self.file_resolver)(formatted_directory, file_path) {
             Ok(formatted_path) => formatted_path,
             Err(e) => {
-                log::warn!("Failed to format source file path {}: {}", source_file_path.display(), e);
-                source_file_path.to_path_buf()
+                log::warn!("Failed to format file path {}: {}", file_path.display(), e);
+                file_path.to_path_buf()
             }
         }
     }
@@ -171,7 +171,7 @@ impl CommandConverter {
         // Every path goes through the resolver, the same one the `output` field
         // uses, so an entry cannot disagree with itself about a path.
         let format_path: &dyn Fn(&Path) -> Cow<Path> =
-            &|path: &Path| Cow::Owned(self.format_source_file(formatted_directory, path));
+            &|path: &Path| Cow::Owned(self.format_file(formatted_directory, path));
 
         let mut result = Vec::with_capacity(arguments.len());
         for item in arguments {
@@ -237,7 +237,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -270,7 +270,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -306,7 +306,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -334,7 +334,7 @@ mod tests {
                 entries: EntryFormat { include_output_field: true, use_array_format: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -367,7 +367,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -402,7 +402,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: true },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let result = sut.convert(&command);
@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn test_command_converter_public_api() {
+    fn test_converted_entry_passes_validation() {
         // An entry from the converter passes `Entry::validate`.
         let sut = {
             let format = Format {
@@ -420,7 +420,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -440,11 +440,8 @@ mod tests {
 
     #[test]
     fn test_directory_format_failure_yields_no_entries() {
-        let sut = CommandConverter::from_resolvers(
-            EntryFormat::default(),
-            resolver_always_fails,
-            resolver_identity,
-        );
+        let sut =
+            EntryConverter::from_resolvers(EntryFormat::default(), resolver_always_fails, resolver_identity);
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -455,11 +452,8 @@ mod tests {
 
     #[test]
     fn test_file_format_failure_falls_back_to_original_path() {
-        let sut = CommandConverter::from_resolvers(
-            EntryFormat::default(),
-            resolver_identity,
-            resolver_always_fails,
-        );
+        let sut =
+            EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_always_fails);
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -474,7 +468,7 @@ mod tests {
 
     #[test]
     fn test_output_format_failure_falls_back_only_for_output() {
-        let sut = CommandConverter::from_resolvers(
+        let sut = EntryConverter::from_resolvers(
             EntryFormat { include_output_field: true, use_array_format: true },
             resolver_identity,
             resolver_fail_for_object_files,
@@ -496,7 +490,7 @@ mod tests {
     fn test_preprocessing_only_command_no_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -532,7 +526,7 @@ mod tests {
         let RecognizeResult::Recognized(recognized) = interpreter.recognize(execution) else {
             panic!("{executable} invocation must be recognized as a compiler command");
         };
-        CommandConverter::new(Format::default()).convert(&recognized)
+        EntryConverter::new(Format::default()).convert(&recognized)
     }
 
     // Requirements: output-compilation-entries
@@ -588,7 +582,7 @@ mod tests {
     fn test_linking_only_command_no_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Linking object files (no -c flag, object file inputs)
@@ -611,7 +605,7 @@ mod tests {
     fn test_compile_only_command_generates_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -637,7 +631,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -668,7 +662,7 @@ mod tests {
     fn test_info_command_no_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -685,7 +679,7 @@ mod tests {
     fn test_realistic_source_file_detection() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Test compile-and-link with real source files (should generate entries)
@@ -721,7 +715,7 @@ mod tests {
     fn test_semantic_classification_vs_raw_flags() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Test that we rely on semantic classification, not raw flag strings
@@ -796,14 +790,14 @@ mod tests {
     }
 
     #[test]
-    fn test_consistent_formatting_methods() {
+    fn test_directory_source_and_output_paths_are_formatted() {
         let sut = {
             let format = Format {
                 paths: PathFormat::default(),
                 entries: EntryFormat { use_array_format: true, include_output_field: true },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // The directory, source and output paths are all formatted.
@@ -844,7 +838,7 @@ mod tests {
     fn test_preprocessing_and_compilation_flags_generates_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Test command with both preprocessing flags (-D) and compilation flags (-c)
@@ -879,7 +873,7 @@ mod tests {
     fn test_preprocessing_only_with_defines_no_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Test command with only preprocessing flags (no -c flag)
@@ -900,7 +894,7 @@ mod tests {
         assert_eq!(result.len(), 0);
     }
 
-    // --- Tests for non-trivial PathFormat configurations (end-to-end through CommandConverter::new) ---
+    // --- Tests for non-trivial PathFormat configurations (end-to-end through EntryConverter::new) ---
 
     #[test]
     fn test_absolute_path_format_makes_paths_absolute() {
@@ -917,7 +911,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -962,7 +956,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -1000,7 +994,7 @@ mod tests {
                 entries: EntryFormat::default(),
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -1046,7 +1040,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // valac-style: two sources compiled as one translation unit, producing a
@@ -1090,7 +1084,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: false, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = combined(Recognized::from_strings(
@@ -1125,7 +1119,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = combined(Recognized::from_strings(
@@ -1154,7 +1148,7 @@ mod tests {
         // Regression guard: the default separable path still fans out.
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = Recognized::from_strings(
@@ -1179,7 +1173,7 @@ mod tests {
     fn test_combined_sources_skip_leading_binary_input() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // A binary input appears before the first compilable source: the
@@ -1215,7 +1209,7 @@ mod tests {
     fn test_combined_sources_with_no_compilable_source_produce_no_entry() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Only binary inputs: a pure link step yields no entry, same as separable.
@@ -1243,7 +1237,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // swiftc-style whole-module invocation: two sources compiled together,
@@ -1298,7 +1292,7 @@ mod tests {
                 entries: EntryFormat { use_array_format: true, include_output_field: false },
                 arguments: ArgumentsFormat::default(),
             };
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = per_source_full(Recognized::from_strings(
@@ -1326,7 +1320,7 @@ mod tests {
     fn test_per_source_full_with_no_compilable_source_produces_no_entries() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         let command = per_source_full(Recognized::from_strings(
@@ -1343,7 +1337,7 @@ mod tests {
     fn test_driver_option_does_not_affect_entry_generation() {
         let sut = {
             let format = Format::default();
-            CommandConverter::new(format)
+            EntryConverter::new(format)
         };
 
         // Test command with driver options like -pipe (should still generate entries)

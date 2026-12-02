@@ -4,7 +4,7 @@
 //!
 //! This module defines the [`Entry`] type representing a single record in the
 //! [JSON compilation database](https://clang.llvm.org/docs/JSONCompilationDatabase.html),
-//! along with the [`CommandConverter`] for creating entries from semantic commands.
+//! along with the `EntryConverter` for creating entries from recognized calls.
 
 mod converter;
 mod json;
@@ -16,7 +16,7 @@ use std::path;
 use thiserror::Error;
 
 // Re-export types for easier access
-pub use converter::CommandConverter;
+pub(crate) use converter::EntryConverter;
 
 /// Represents an entry of the compilation database.
 #[derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -8,7 +8,7 @@
 
 use super::super::Entry;
 use super::super::path_format::FormatError;
-use super::CommandConverter;
+use super::EntryConverter;
 use crate::config::EntryFormat;
 use intercept::Execution;
 use semantic::interpreters::create;
@@ -56,7 +56,7 @@ impl Fixture {
 
     /// The entries the converter writes, with the default format.
     fn convert(&self, recognized: &Recognized) -> Vec<Entry> {
-        CommandConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_identity)
+        EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_identity)
             .convert(recognized)
     }
 
