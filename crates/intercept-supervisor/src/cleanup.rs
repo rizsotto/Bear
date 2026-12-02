@@ -4,7 +4,7 @@
 //!
 //! Each artifact (the output temp file, the wrapper directory, the report
 //! socket directory) adds its path when it is created and forgets it when it
-//! is done. [`remove_tracked`] removes whatever is left, so an abort can clean
+//! is done. `remove_tracked` removes whatever is left, so an abort can clean
 //! up without owning the values that hold the artifacts.
 
 use std::path::{Path, PathBuf};
