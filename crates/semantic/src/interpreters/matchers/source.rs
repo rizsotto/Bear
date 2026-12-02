@@ -14,27 +14,37 @@ enum FileKind {
     OtherCompilable,
 }
 
+/// The kind and the type of every known extension. The kind tells who may
+/// donate flags; the type is what the entry records. They differ for
+/// `mi`/`mii` (Objective-C donors, but preprocessed).
 #[rustfmt::skip]
-fn file_kind(extension: &str) -> Option<FileKind> {
+fn classify(extension: &str) -> Option<(FileKind, FileType)> {
+    use FileKind::*;
     match extension {
         // header files
         "h" | "hh" | "H" | "hp" | "hxx" | "hpp" | "HPP" | "h++" | "tcc" =>
-            Some(FileKind::CFamilyHeader),
+            Some((CFamilyHeader, FileType::SourceHeader)),
         // C / C++
         "c" | "C" | "cc" | "CC" | "c++" | "C++" | "cxx" | "cpp" | "cp" =>
-            Some(FileKind::CFamilySource),
+            Some((CFamilySource, FileType::Source)),
         // ObjectiveC
-        "m" | "mi" | "mm" | "M" | "mii" =>
-            Some(FileKind::ObjCSource),
+        "m" | "mm" | "M" =>
+            Some((ObjCSource, FileType::Source)),
+        "mi" | "mii" =>
+            Some((ObjCSource, FileType::PreprocessedSource)),
         // C++20 module interfaces
         "cppm" | "ixx" | "mxx" | "ccm" | "cxxm" | "c++m" =>
-            Some(FileKind::CxxModule),
+            Some((CxxModule, FileType::SourceModule)),
         // Preprocessed
-        "i" | "ii" |
+        "i" | "ii" =>
+            Some((OtherCompilable, FileType::PreprocessedSource)),
+        // Assembly
+        "s" | "asm" =>
+            Some((OtherCompilable, FileType::Assembly)),
+        "S" | "sx" =>
+            Some((OtherCompilable, FileType::AssemblyWithCpp)),
         // CUDA
         "cu" |
-        // Assembly
-        "s" | "S" | "sx" | "asm" |
         // Fortran
         "f" | "for" | "fpp" | "ftn" |
         "F" | "FOR" | "FPP" | "FTN" |
@@ -52,34 +62,28 @@ fn file_kind(extension: &str) -> Option<FileKind> {
         "vala" | "gs" |
         // Swift
         "swift" =>
-            Some(FileKind::OtherCompilable),
+            Some((OtherCompilable, FileType::Source)),
         _ => None,
     }
+}
+
+fn file_kind(extension: &str) -> Option<FileKind> {
+    classify(extension).map(|(kind, _)| kind)
 }
 
 /// Whether the argument ends in an extension that some compiler treats as a
 /// source or a header.
 pub fn looks_like_a_source_file(argument: &str) -> bool {
-    argument.rsplit_once('.').is_some_and(|(_, extension)| file_kind(extension).is_some())
+    argument.rsplit_once('.').is_some_and(|(_, extension)| classify(extension).is_some())
 }
 
 /// The type of an input, by extension, from the one table every compiler
 /// family shares. An extension outside the table is an object.
 pub(crate) fn file_type_of(argument: &str) -> FileType {
-    let Some((_, extension)) = argument.rsplit_once('.') else {
-        return FileType::Object;
-    };
-    match extension {
-        "i" | "ii" | "mi" | "mii" => FileType::PreprocessedSource,
-        "s" | "asm" => FileType::Assembly,
-        "S" | "sx" => FileType::AssemblyWithCpp,
-        _ => match file_kind(extension) {
-            Some(FileKind::CFamilyHeader) => FileType::SourceHeader,
-            Some(FileKind::CxxModule) => FileType::SourceModule,
-            Some(_) => FileType::Source,
-            None => FileType::Object,
-        },
-    }
+    argument
+        .rsplit_once('.')
+        .and_then(|(_, extension)| classify(extension))
+        .map_or(FileType::Object, |(_, file_type)| file_type)
 }
 
 /// The type of an input in the language a flag names. The names are gcc's
@@ -284,6 +288,48 @@ mod test {
         }
         // `mi` and `mii` are preprocessed, and still count as Objective-C donors.
         assert!(is_c_family_source(Path::new("a.mi")));
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn test_every_extension_in_the_table() {
+        use FileKind::*;
+        use FileType::*;
+        let groups: [(&[&str], FileKind, FileType); 10] = [
+            (&["h", "hh", "H", "hp", "hxx", "hpp", "HPP", "h++", "tcc"], CFamilyHeader, SourceHeader),
+            (&["c", "C", "cc", "CC", "c++", "C++", "cxx", "cpp", "cp"], CFamilySource, Source),
+            (&["m", "mm", "M"], ObjCSource, Source),
+            (&["mi", "mii"], ObjCSource, PreprocessedSource),
+            (&["cppm", "ixx", "mxx", "ccm", "cxxm", "c++m"], CxxModule, SourceModule),
+            (&["i", "ii"], OtherCompilable, PreprocessedSource),
+            (&["s", "asm"], OtherCompilable, Assembly),
+            (&["S", "sx"], OtherCompilable, AssemblyWithCpp),
+            (
+                &[
+                    "cu", "f", "for", "fpp", "ftn", "F", "FOR", "FPP", "FTN", "f90", "f95", "f03", "f08",
+                    "F90", "F95", "F03", "F08", "go", "brig", "d", "di", "dd", "ads", "adb", "vala", "gs",
+                    "swift",
+                ],
+                OtherCompilable,
+                Source,
+            ),
+            (
+                &["o", "a", "pcm", "vapi", "gir", "txt", "", "Mi", "I", "ASM", "SX", "Cpp", "hPP"],
+                OtherCompilable,
+                Object,
+            ),
+        ];
+
+        for (extensions, kind, file_type) in groups {
+            for extension in extensions {
+                let file = format!("a.{extension}");
+                let expected_kind = (file_type != Object).then_some(kind);
+
+                assert_eq!(file_kind(extension), expected_kind, "extension: {extension}");
+                assert_eq!(file_type_of(&file), file_type, "file: {file}");
+                assert_eq!(looks_like_a_source_file(&file), file_type != Object, "file: {file}");
+            }
+        }
     }
 
     // Requirements: recognition-cpp20-modules
