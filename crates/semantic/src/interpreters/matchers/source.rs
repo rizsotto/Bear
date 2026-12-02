@@ -193,9 +193,9 @@ mod test {
         ];
 
         for (language, expected) in cases {
-            let sut = file_type_of_language(language);
+            let result = file_type_of_language(language);
 
-            assert_eq!(sut, expected, "case {language}");
+            assert_eq!(result, expected, "case {language}");
         }
     }
 
@@ -280,11 +280,11 @@ mod test {
     // Requirements: output-compilation-entries
     #[test]
     fn test_file_without_extension_is_not_a_source() {
-        let sut = "a";
+        let name = "a";
 
-        assert_eq!(file_type_of(sut), FileType::Object);
-        assert!(!looks_like_a_source_file(sut));
-        assert!(!is_c_family_source(Path::new(sut)));
+        assert_eq!(file_type_of(name), FileType::Object);
+        assert!(!looks_like_a_source_file(name));
+        assert!(!is_c_family_source(Path::new(name)));
     }
 
     // Requirements: recognition-cpp20-modules
@@ -302,10 +302,10 @@ mod test {
         ];
 
         for (path, expected_header, expected_source) in cases {
-            let sut = std::path::Path::new(path);
+            let file = std::path::Path::new(path);
 
-            assert_eq!(is_header_file(sut), expected_header, "path: {path}");
-            assert_eq!(is_c_family_source(sut), expected_source, "path: {path}");
+            assert_eq!(is_header_file(file), expected_header, "path: {path}");
+            assert_eq!(is_c_family_source(file), expected_source, "path: {path}");
         }
     }
 }

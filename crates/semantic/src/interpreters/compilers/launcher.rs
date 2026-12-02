@@ -95,17 +95,17 @@ mod tests {
     // Requirements: recognition-compiler-launchers
     #[test]
     fn test_detect_launcher_name() {
-        let sut = |path_str| detect_launcher_name(Path::new(path_str));
+        let detect = |path_str| detect_launcher_name(Path::new(path_str));
 
-        assert_eq!(sut("/usr/bin/ccache"), Some("ccache"));
-        assert_eq!(sut("/opt/distcc"), Some("distcc"));
-        assert_eq!(sut("sccache"), Some("sccache"));
-        assert_eq!(sut("/usr/lib/icecc/bin/icecc"), Some("icecc"));
-        assert_eq!(sut("/usr/bin/gcc"), None);
-        assert_eq!(sut("make"), None);
+        assert_eq!(detect("/usr/bin/ccache"), Some("ccache"));
+        assert_eq!(detect("/opt/distcc"), Some("distcc"));
+        assert_eq!(detect("sccache"), Some("sccache"));
+        assert_eq!(detect("/usr/lib/icecc/bin/icecc"), Some("icecc"));
+        assert_eq!(detect("/usr/bin/gcc"), None);
+        assert_eq!(detect("make"), None);
         // icerun launches arbitrary commands on the icecream cluster, not
         // compiler invocations -- it is deliberately not a launcher here.
-        assert_eq!(sut("icerun"), None);
+        assert_eq!(detect("icerun"), None);
     }
 
     #[test]

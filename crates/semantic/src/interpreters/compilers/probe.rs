@@ -558,10 +558,10 @@ mod unix {
                     drop(writer);
                 });
 
-                let sut = VersionProbe::new().probe(&path);
+                let result = VersionProbe::new().probe(&path);
                 release.join().unwrap();
 
-                assert_eq!(sut, Some(CompilerType::compiler("clang")));
+                assert_eq!(result, Some(CompilerType::compiler("clang")));
             }
 
             #[test]

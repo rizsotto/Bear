@@ -627,21 +627,21 @@ mod count_rest_tests {
             "/OUT:foo.exe".to_string(),
         ];
 
-        let sut = classify(&analyzer, &args, false);
+        let result = classify(&analyzer, &args, false);
 
         // cl (compiler)
-        assert!(matches!(sut[0].class, Class::Compiler));
+        assert!(matches!(result[0].class, Class::Compiler));
         // -c (stops at assembling)
         assert!(
-            matches!(sut[1].class, Class::Flag(effect) if effect == PassEffect::StopsAt(CompilerPass::Assembling))
+            matches!(result[1].class, Class::Flag(effect) if effect == PassEffect::StopsAt(CompilerPass::Assembling))
         );
         // foo.c (source)
-        assert!(matches!(sut[2].class, Class::Input(_)));
+        assert!(matches!(result[2].class, Class::Input(_)));
         // /link and its tail (one argument)
-        assert_eq!(sut.len(), 4);
-        assert_eq!(sut[3].tokens, ["/link", "/SUBSYSTEM:CONSOLE", "/OUT:foo.exe"]);
+        assert_eq!(result.len(), 4);
+        assert_eq!(result[3].tokens, ["/link", "/SUBSYSTEM:CONSOLE", "/OUT:foo.exe"]);
         assert!(
-            matches!(sut[3].class, Class::Flag(effect) if effect == PassEffect::Configures(CompilerPass::Linking))
+            matches!(result[3].class, Class::Flag(effect) if effect == PassEffect::Configures(CompilerPass::Linking))
         );
     }
 }
@@ -755,15 +755,15 @@ mod slash_prefix_tests {
         let analyzer = FlagAnalyzer::new(&FLAGS);
         let args = ["cl", "-c", "-I", "inc", "-Fo:a.obj"].map(String::from);
 
-        let sut = classify(&analyzer, &args, true);
+        let result = classify(&analyzer, &args, true);
         let gcc_like = classify(&analyzer, &args, false);
 
-        assert!(matches!(sut[1].class, Class::Flag(PassEffect::StopsAt(CompilerPass::Assembling))));
-        assert_eq!(sut[1].tokens, ["-c"]);
-        assert!(matches!(&sut[2].class, Class::Input(path) if path == "inc"));
-        assert_eq!(sut[2].tokens, ["-I", "inc"]);
-        assert!(matches!(&sut[3].class, Class::Output { path, .. } if path == "a.obj"));
-        assert_eq!(sut[3].tokens, ["-Fo:a.obj"]);
+        assert!(matches!(result[1].class, Class::Flag(PassEffect::StopsAt(CompilerPass::Assembling))));
+        assert_eq!(result[1].tokens, ["-c"]);
+        assert!(matches!(&result[2].class, Class::Input(path) if path == "inc"));
+        assert_eq!(result[2].tokens, ["-I", "inc"]);
+        assert!(matches!(&result[3].class, Class::Output { path, .. } if path == "a.obj"));
+        assert_eq!(result[3].tokens, ["-Fo:a.obj"]);
         assert!(matches!(gcc_like[1].class, Class::Flag(PassEffect::Unknown)));
     }
 
@@ -923,9 +923,9 @@ mod environment_mapping_tests {
             let mut env = HashMap::new();
             env.insert("ARMCOMPILER6_CLANGOPT".to_string(), value.to_string());
 
-            let sut = interpret_environment(&env, rules, Syntax::Gnu, &analyzer("gcc"), false);
+            let result = interpret_environment(&env, rules, Syntax::Gnu, &analyzer("gcc"), false);
 
-            assert_eq!(collect_args(&sut.0), *expected, "input: {value}");
+            assert_eq!(collect_args(&result.0), *expected, "input: {value}");
         }
     }
 
@@ -942,10 +942,12 @@ mod environment_mapping_tests {
                 let EnvMapping::Flag { flag, .. } = rule.mapping else { continue };
                 let words = vec![flag.to_string(), "x".to_string()];
 
-                let sut = classify_tokens(&analyzer, &words, def.slash_prefix);
+                let result = classify_tokens(&analyzer, &words, def.slash_prefix);
 
                 assert!(
-                    sut.len() == 1 && matches!(sut[0].class, Class::Flag(_)) && sut[0].tokens == words,
+                    result.len() == 1
+                        && matches!(result[0].class, Class::Flag(_))
+                        && result[0].tokens == words,
                     "{}: flag {flag:?} of {} is not in the flag table",
                     def.id,
                     rule.variable
@@ -1009,14 +1011,14 @@ mod environment_mapping_tests {
             let input = execution.to_string();
 
             let call = Call { execution, launcher_len: 0, inline_response_files: false };
-            let sut: Vec<String> = match interpreter.recognize(call) {
+            let result: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
                     interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
                 }
                 _ => panic!("expected a recognized command for {input}"),
             };
 
-            assert_eq!(sut, expected, "argument order for {input}");
+            assert_eq!(result, expected, "argument order for {input}");
         }
     }
 
@@ -1058,14 +1060,14 @@ mod environment_mapping_tests {
             let input = execution.to_string();
 
             let call = Call { execution, launcher_len: 0, inline_response_files: false };
-            let sut: Vec<String> = match interpreter.recognize(call) {
+            let result: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
                     interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
                 }
                 _ => panic!("expected a recognized command for {input}"),
             };
 
-            assert_eq!(sut, expected, "environment words for {input}");
+            assert_eq!(result, expected, "environment words for {input}");
         }
     }
 
@@ -1215,9 +1217,9 @@ mod language_flag_tests {
         ];
 
         for (argv, expected) in cases {
-            let sut = inputs("gcc", argv, &[], "/w", false);
+            let result = inputs("gcc", argv, &[], "/w", false);
 
-            assert_eq!(sut, expected, "case {argv:?}");
+            assert_eq!(result, expected, "case {argv:?}");
         }
     }
 
@@ -1235,9 +1237,9 @@ mod language_flag_tests {
             ("cray_cc", "craycc"),
         ];
         for (id, executable) in families {
-            let sut = inputs(id, &[executable, "-x", "c", "a.inc"], &[], "/w", false);
+            let result = inputs(id, &[executable, "-x", "c", "a.inc"], &[], "/w", false);
 
-            assert_eq!(sut, vec![input("a.inc", FileType::Source)], "family {id}");
+            assert_eq!(result, vec![input("a.inc", FileType::Source)], "family {id}");
 
             let glued = inputs(id, &[executable, "-xc", "a.inc"], &[], "/w", false);
 
@@ -1259,9 +1261,9 @@ mod language_flag_tests {
 
         for (argv, expected) in cases {
             for family in ["msvc", "clang_cl", "intel_cl"] {
-                let sut = inputs(family, argv, &[], "/w", false);
+                let result = inputs(family, argv, &[], "/w", false);
 
-                assert_eq!(sut, expected, "case {argv:?} for {family}");
+                assert_eq!(result, expected, "case {argv:?} for {family}");
             }
         }
     }
@@ -1280,9 +1282,9 @@ mod language_flag_tests {
 
         for (argv, expected) in cases {
             for family in ["msvc", "clang_cl", "intel_cl"] {
-                let sut = inputs(family, argv, &[], "/w", false);
+                let result = inputs(family, argv, &[], "/w", false);
 
-                assert_eq!(sut, expected, "case {argv:?} for {family}");
+                assert_eq!(result, expected, "case {argv:?} for {family}");
             }
         }
     }
@@ -1290,9 +1292,9 @@ mod language_flag_tests {
     // Requirements: output-compilation-entries
     #[test]
     fn a_call_language_from_the_environment_covers_the_command_line() {
-        let sut = inputs("msvc", &["cl", "a.inc"], &[("CL", "/TC")], "/w", false);
+        let result = inputs("msvc", &["cl", "a.inc"], &[("CL", "/TC")], "/w", false);
 
-        assert_eq!(sut, vec![input("a.inc", FileType::Source)]);
+        assert_eq!(result, vec![input("a.inc", FileType::Source)]);
     }
 
     // Requirements: output-compilation-entries
@@ -1302,9 +1304,9 @@ mod language_flag_tests {
         std::fs::write(dir.path().join("lang.rsp"), "/TC").unwrap();
         let dir = dir.path().to_str().unwrap();
 
-        let sut = inputs("msvc", &["cl", "a.inc", "@lang.rsp"], &[], dir, true);
+        let result = inputs("msvc", &["cl", "a.inc", "@lang.rsp"], &[], dir, true);
 
-        assert_eq!(sut, vec![input("a.inc", FileType::Source)]);
+        assert_eq!(result, vec![input("a.inc", FileType::Source)]);
     }
 
     // Requirements: output-compilation-entries
@@ -1314,9 +1316,9 @@ mod language_flag_tests {
         std::fs::write(dir.path().join("lang.rsp"), "-x c a.inc").unwrap();
         let dir = dir.path().to_str().unwrap();
 
-        let sut = inputs("gcc", &["gcc", "@lang.rsp", "b.inc"], &[], dir, true);
+        let result = inputs("gcc", &["gcc", "@lang.rsp", "b.inc"], &[], dir, true);
 
-        assert_eq!(sut, vec![input("a.inc", FileType::Source), input("b.inc", FileType::Object)]);
+        assert_eq!(result, vec![input("a.inc", FileType::Source), input("b.inc", FileType::Object)]);
     }
 
     // Requirements: output-compilation-entries
@@ -1326,9 +1328,9 @@ mod language_flag_tests {
         std::fs::write(dir.path().join("files.rsp"), "a.inc").unwrap();
         let dir = dir.path().to_str().unwrap();
 
-        let sut = inputs("gcc", &["gcc", "-x", "c", "@files.rsp", "b.inc"], &[], dir, true);
+        let result = inputs("gcc", &["gcc", "-x", "c", "@files.rsp", "b.inc"], &[], dir, true);
 
-        assert_eq!(sut, vec![input("a.inc", FileType::Object), input("b.inc", FileType::Source)]);
+        assert_eq!(result, vec![input("a.inc", FileType::Object), input("b.inc", FileType::Source)]);
     }
 
     // Requirements: output-compilation-entries
@@ -1342,10 +1344,10 @@ mod language_flag_tests {
         ];
         let mut languages = Languages::new(items.iter());
 
-        let sut: Vec<Option<FileType>> =
+        let result: Vec<Option<FileType>> =
             items.iter().map(|item| languages.next_for(item, &Provenance::CommandLine)).collect();
 
-        assert_eq!(sut, [None, Some(FileType::Source), None]);
+        assert_eq!(result, [None, Some(FileType::Source), None]);
     }
 
     // Requirements: output-compilation-entries
@@ -1361,7 +1363,7 @@ mod language_flag_tests {
         ];
         let mut languages = Languages::new(items.iter());
 
-        let sut: Vec<Option<FileType>> = items
+        let result: Vec<Option<FileType>> = items
             .into_iter()
             .map(|item| {
                 let language = languages.next_for(&item, &Provenance::CommandLine);
@@ -1372,6 +1374,6 @@ mod language_flag_tests {
             })
             .collect();
 
-        assert_eq!(sut, [None, Some(FileType::Source), Some(FileType::Assembly)]);
+        assert_eq!(result, [None, Some(FileType::Source), Some(FileType::Assembly)]);
     }
 }

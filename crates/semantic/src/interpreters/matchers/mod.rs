@@ -342,9 +342,9 @@ mod tests {
         for (args, expected) in cases {
             let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
 
-            let sut = matcher.match_flag(&args).map(|m| m.consumed_count);
+            let result = matcher.match_flag(&args).map(|m| m.consumed_count);
 
-            assert_eq!(sut, expected, "case {args:?}");
+            assert_eq!(result, expected, "case {args:?}");
         }
     }
 
@@ -485,10 +485,10 @@ mod tests {
         for (args, expected) in cases {
             let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
 
-            let sut =
+            let result =
                 matcher.match_flag_dash_or_slash(&args).map(|m| (m.rule.pattern.flag(), m.consumed_count));
 
-            assert_eq!(sut, expected, "case {args:?}");
+            assert_eq!(result, expected, "case {args:?}");
         }
         assert!(matcher.match_flag(&["-c".to_string()]).is_none());
     }

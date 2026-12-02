@@ -421,8 +421,9 @@ mod tests {
         recognize(&CompilerInterpreter::default(), execution)
     }
 
-    fn kinds(sut: &Interpretation) -> Vec<&'static str> {
-        sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
+    fn kinds(interpretation: &Interpretation) -> Vec<&'static str> {
+        interpretation
+            .steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
             .iter()
             .map(|step| match step {
                 Step::Compile { .. } => "compile",
@@ -431,8 +432,9 @@ mod tests {
             .collect()
     }
 
-    fn compiled_files(sut: &Interpretation) -> Vec<String> {
-        sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
+    fn compiled_files(interpretation: &Interpretation) -> Vec<String> {
+        interpretation
+            .steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
             .iter()
             .filter_map(|step| match step {
                 Step::Compile { source, .. } => Some(source.display().to_string()),
@@ -451,9 +453,9 @@ mod tests {
         ];
 
         for (argv, expected) in cases {
-            let sut = interpret("/usr/bin/gcc", argv);
+            let result = interpret("/usr/bin/gcc", argv);
 
-            assert_eq!(kinds(&sut), *expected, "case {argv:?}");
+            assert_eq!(kinds(&result), *expected, "case {argv:?}");
         }
     }
 
@@ -491,25 +493,25 @@ mod tests {
     #[test]
     fn nvcc_device_code_output_compiles_and_links_nothing() {
         for flag in ["--ptx", "-ptx", "--cubin", "-cubin", "--fatbin", "-fatbin"] {
-            let sut = interpret("/usr/local/cuda/bin/nvcc", &["nvcc", flag, "a.cu"]);
+            let result = interpret("/usr/local/cuda/bin/nvcc", &["nvcc", flag, "a.cu"]);
 
-            assert_eq!(kinds(&sut), ["compile"], "case {flag}");
+            assert_eq!(kinds(&result), ["compile"], "case {flag}");
         }
     }
 
     #[test]
     fn link_step_names_inputs_and_first_output() {
-        let sut = interpret("/usr/bin/gcc", &["gcc", "-o", "app", "a.o", "b.o"]);
+        let result = interpret("/usr/bin/gcc", &["gcc", "-o", "app", "a.o", "b.o"]);
 
-        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+        let steps = result.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
 
         let [Step::Link { inputs, output, .. }] = steps.as_slice() else { panic!("expected one link step") };
         assert_eq!(inputs.len(), 2);
         assert_eq!(*output, Some(Path::new("app")));
     }
 
-    fn link_tokens(sut: &Interpretation) -> Vec<String> {
-        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+    fn link_tokens(interpretation: &Interpretation) -> Vec<String> {
+        let steps = interpretation.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
         let Some(Step::Link { arguments, .. }) = steps.last() else { panic!("expected a link step") };
         arguments.iter().flat_map(|item| item.tokens.iter().cloned()).collect()
     }
@@ -535,9 +537,9 @@ mod tests {
         ];
 
         for (executable, argv, expected) in cases {
-            let sut = interpret(executable, argv);
+            let result = interpret(executable, argv);
 
-            assert_eq!(link_tokens(&sut), *expected, "case {argv:?}");
+            assert_eq!(link_tokens(&result), *expected, "case {argv:?}");
         }
     }
 
@@ -552,9 +554,9 @@ mod tests {
 
         for mode in modes {
             for (argv, expected) in cases {
-                let sut = interpret("/usr/bin/gcc", argv);
+                let result = interpret("/usr/bin/gcc", argv);
 
-                let steps = sut.steps(mode, ToolKind::Compiler);
+                let steps = result.steps(mode, ToolKind::Compiler);
 
                 assert!(!steps.is_empty(), "case {argv:?}");
                 for step in &steps {
@@ -605,9 +607,9 @@ mod tests {
         ];
 
         for (executable, argv, expected) in cases {
-            let sut = interpret(executable, argv);
+            let result = interpret(executable, argv);
 
-            let steps: Vec<(&str, Option<&str>)> = sut
+            let steps: Vec<(&str, Option<&str>)> = result
                 .steps(SourceMode::PerSourceStripped, ToolKind::Compiler)
                 .iter()
                 .map(|step| match step {
@@ -639,9 +641,9 @@ mod tests {
         ];
 
         for (argv, expected) in cases {
-            let sut = interpret("/usr/bin/gcc", argv);
+            let result = interpret("/usr/bin/gcc", argv);
 
-            assert_eq!(compiled_files(&sut), *expected, "case {argv:?}");
+            assert_eq!(compiled_files(&result), *expected, "case {argv:?}");
         }
     }
 
@@ -662,9 +664,10 @@ mod tests {
         ];
 
         for (argv, file, expected) in cases {
-            let sut = interpret("/usr/bin/gcc", argv);
-            let passes =
-                sut.passes(Path::new(file), ToolKind::Compiler).map(|range| (*range.start(), *range.end()));
+            let result = interpret("/usr/bin/gcc", argv);
+            let passes = result
+                .passes(Path::new(file), ToolKind::Compiler)
+                .map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -688,9 +691,10 @@ mod tests {
         ];
 
         for (executable, argv, file, expected) in cases {
-            let sut = interpret(executable, argv);
-            let passes =
-                sut.passes(Path::new(file), ToolKind::Compiler).map(|range| (*range.start(), *range.end()));
+            let result = interpret(executable, argv);
+            let passes = result
+                .passes(Path::new(file), ToolKind::Compiler)
+                .map(|range| (*range.start(), *range.end()));
 
             assert_eq!(passes, *expected, "case {argv:?}");
         }
@@ -715,9 +719,9 @@ mod tests {
         ];
 
         for (file, expected) in cases {
-            let sut = interpret("/usr/bin/gcc", &["gcc", file]);
+            let result = interpret("/usr/bin/gcc", &["gcc", file]);
 
-            let types: Vec<FileType> = sut
+            let types: Vec<FileType> = result
                 .arguments()
                 .filter_map(|item| match &item.role {
                     Role::Input { file_type, .. } => Some(*file_type),
@@ -730,9 +734,9 @@ mod tests {
 
     #[test]
     fn libraries_and_siblings_stay_out_of_a_stripped_compile_step() {
-        let sut = interpret("/usr/bin/gcc", &["gcc", "-O2", "-lm", "a.c", "b.c", "c.o", "-o", "app"]);
+        let result = interpret("/usr/bin/gcc", &["gcc", "-O2", "-lm", "a.c", "b.c", "c.o", "-o", "app"]);
 
-        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+        let steps = result.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
 
         let Step::Compile { arguments, .. } = &steps[0] else { panic!("expected a compile step") };
         let tokens: Vec<&str> = arguments.iter().flat_map(|a| a.tokens.iter().map(String::as_str)).collect();
@@ -741,9 +745,9 @@ mod tests {
 
     #[test]
     fn a_path_that_is_no_input_has_no_passes() {
-        let sut = interpret("/usr/bin/gcc", &["gcc", "-c", "a.c"]);
+        let result = interpret("/usr/bin/gcc", &["gcc", "-c", "a.c"]);
 
-        assert_eq!(sut.passes(Path::new("b.c"), ToolKind::Compiler), None);
+        assert_eq!(result.passes(Path::new("b.c"), ToolKind::Compiler), None);
     }
 
     fn output(path: &str, tokens: &[&str]) -> Argument {
@@ -780,9 +784,9 @@ mod tests {
             // `Path::join` would put a `\` between them on Windows.
             let updated = PathBuf::from(format!("/b/{current}"));
 
-            let sut = replace_path(&tokens, Path::new(current), &updated);
+            let result = replace_path(&tokens, Path::new(current), &updated);
 
-            assert_eq!(sut, expected, "case {tokens:?} {current}");
+            assert_eq!(result, expected, "case {tokens:?} {current}");
         }
     }
 
@@ -818,8 +822,8 @@ mod tests {
         assert_eq!(written(&compiler, updater), ["gcc"]);
     }
 
-    fn words(sut: &Interpretation) -> Vec<String> {
-        sut.arguments().flat_map(|item| item.tokens.iter().cloned()).collect()
+    fn words(interpretation: &Interpretation) -> Vec<String> {
+        interpretation.arguments().flat_map(|item| item.tokens.iter().cloned()).collect()
     }
 
     fn execution(executable: &str, argv: &[&str]) -> Execution {
@@ -835,18 +839,18 @@ mod tests {
             "/work",
             HashMap::new(),
         );
-        let RecognizeResult::Recognized(sut) = CompilerInterpreter::default().recognize(execution) else {
+        let RecognizeResult::Recognized(result) = CompilerInterpreter::default().recognize(execution) else {
             panic!("expected Recognized")
         };
 
-        let items: Vec<&Argument> = sut.interpretation.arguments().take(3).collect();
+        let items: Vec<&Argument> = result.interpretation.arguments().take(3).collect();
 
         assert_eq!(items[0].tokens, ["distcc", "-j", "4"]);
         assert_eq!(items[0].role, Role::Launcher);
         assert_eq!(items[1].tokens, ["gcc"]);
         assert_eq!(items[1].role, Role::Compiler { path: PathBuf::from("gcc") });
         assert_eq!(items[2].tokens, ["-c"]);
-        assert_eq!(sut.tool.id, "gcc");
+        assert_eq!(result.tool.id, "gcc");
     }
 
     // Requirements: recognition-compiler-launchers
@@ -860,9 +864,9 @@ mod tests {
         ];
 
         for (executable, argv, token, path) in cases {
-            let sut = interpret(executable, &argv);
+            let result = interpret(executable, &argv);
 
-            let compiler = sut
+            let compiler = result
                 .arguments()
                 .find(|item| matches!(item.role, Role::Compiler { .. }))
                 .expect("a compiler item");
@@ -871,13 +875,13 @@ mod tests {
         }
     }
 
-    fn provenance_of(sut: &Interpretation) -> Vec<(String, String)> {
+    fn provenance_of(interpretation: &Interpretation) -> Vec<(String, String)> {
         let name = |provenance: &Provenance| match provenance {
             Provenance::CommandLine => "argv".to_string(),
             Provenance::ResponseFile(path) => format!("file {}", path.display()),
             Provenance::Environment(variable) => format!("env {variable}"),
         };
-        sut.arguments().map(|item| (name(&item.provenance), item.tokens.join(" "))).collect()
+        interpretation.arguments().map(|item| (name(&item.provenance), item.tokens.join(" "))).collect()
     }
 
     // Requirements: output-env-derived-flags
@@ -886,13 +890,13 @@ mod tests {
         let env = HashMap::from([("CL", "/O2 /W4"), ("_CL_", "/DX")]);
         let execution = Execution::from_strings("cl", vec!["cl", "/c", "a.cpp"], "/work", env);
 
-        let sut = recognize(&CompilerInterpreter::default(), execution);
+        let result = recognize(&CompilerInterpreter::default(), execution);
 
         let pairs = |items: &[(&str, &str)]| -> Vec<(String, String)> {
             items.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
         };
         assert_eq!(
-            provenance_of(&sut),
+            provenance_of(&result),
             pairs(&[
                 ("argv", "cl"),
                 ("env CL", "/O2"),
@@ -910,10 +914,10 @@ mod tests {
         let env = HashMap::from([("CPATH", "/a")]);
         let execution = Execution::from_strings("/usr/bin/gcc", vec!["gcc", "-c", "a.c"], "/work", env);
 
-        let sut = recognize(&CompilerInterpreter::default(), execution);
+        let result = recognize(&CompilerInterpreter::default(), execution);
 
-        assert_eq!(words(&sut), ["gcc", "-c", "a.c", "-I", "/a"]);
-        let item = sut.arguments().last().expect("an item");
+        assert_eq!(words(&result), ["gcc", "-c", "a.c", "-I", "/a"]);
+        let item = result.arguments().last().expect("an item");
         assert_eq!(item.provenance, Provenance::Environment("CPATH".to_string()));
         assert_eq!(item.role, Role::Flag(PassEffect::Configures(Preprocessing)));
     }
@@ -922,9 +926,9 @@ mod tests {
         let env = HashMap::from([(variable, value)]);
         let execution = Execution::from_strings("cl", vec!["cl", "a.cpp"], "/work", env);
 
-        let sut = recognize(&CompilerInterpreter::default(), execution);
+        let result = recognize(&CompilerInterpreter::default(), execution);
 
-        sut.arguments().cloned().collect()
+        result.arguments().cloned().collect()
     }
 
     // Requirements: output-env-derived-flags
@@ -932,37 +936,37 @@ mod tests {
     fn environment_words_are_classified_like_argv() {
         let env_cl = || Provenance::Environment("CL".to_string());
 
-        let sut = cl_items("CL", "/c /Fofoo.obj");
+        let result = cl_items("CL", "/c /Fofoo.obj");
 
-        assert_eq!(sut[0].tokens, ["cl"]);
-        assert_eq!(sut[1].tokens, ["/c"]);
-        assert_eq!(sut[1].role, Role::Flag(PassEffect::StopsAt(Assembling)));
-        assert_eq!(sut[1].provenance, env_cl());
-        assert_eq!(sut[2].tokens, ["/Fofoo.obj"]);
-        assert_eq!(sut[2].role, Role::Output { path: PathBuf::from("foo.obj"), pass: Some(Compiling) });
-        assert_eq!(sut[2].provenance, env_cl());
-        assert_eq!(sut[3].tokens, ["a.cpp"]);
-        assert_eq!(sut[3].provenance, Provenance::CommandLine);
+        assert_eq!(result[0].tokens, ["cl"]);
+        assert_eq!(result[1].tokens, ["/c"]);
+        assert_eq!(result[1].role, Role::Flag(PassEffect::StopsAt(Assembling)));
+        assert_eq!(result[1].provenance, env_cl());
+        assert_eq!(result[2].tokens, ["/Fofoo.obj"]);
+        assert_eq!(result[2].role, Role::Output { path: PathBuf::from("foo.obj"), pass: Some(Compiling) });
+        assert_eq!(result[2].provenance, env_cl());
+        assert_eq!(result[3].tokens, ["a.cpp"]);
+        assert_eq!(result[3].provenance, Provenance::CommandLine);
     }
 
     // Requirements: output-env-derived-flags
     #[test]
     fn an_unknown_environment_word_is_unknown() {
-        let sut = cl_items("CL", "/nosuchflag");
+        let result = cl_items("CL", "/nosuchflag");
 
-        assert_eq!(sut[1].tokens, ["/nosuchflag"]);
-        assert_eq!(sut[1].role, Role::Flag(PassEffect::Unknown));
-        assert_eq!(sut[1].provenance, Provenance::Environment("CL".to_string()));
+        assert_eq!(result[1].tokens, ["/nosuchflag"]);
+        assert_eq!(result[1].role, Role::Flag(PassEffect::Unknown));
+        assert_eq!(result[1].provenance, Provenance::Environment("CL".to_string()));
     }
 
     // Requirements: output-env-derived-flags
     #[test]
     fn a_file_in_an_environment_variable_is_an_input() {
-        let sut = cl_items("CL", "foo.cpp");
+        let result = cl_items("CL", "foo.cpp");
 
-        assert_eq!(sut[1].tokens, ["foo.cpp"]);
-        assert!(matches!(&sut[1].role, Role::Input { path, .. } if path == Path::new("foo.cpp")));
-        assert_eq!(sut[1].provenance, Provenance::Environment("CL".to_string()));
+        assert_eq!(result[1].tokens, ["foo.cpp"]);
+        assert!(matches!(&result[1].role, Role::Input { path, .. } if path == Path::new("foo.cpp")));
+        assert_eq!(result[1].provenance, Provenance::Environment("CL".to_string()));
     }
 
     // Requirements: output-env-derived-flags
@@ -973,9 +977,10 @@ mod tests {
         let env = HashMap::from([("CL", "@f.rsp")]);
         let execution = Execution::from_strings("cl", vec!["cl", "a.cpp"], dir.path().to_str().unwrap(), env);
 
-        let sut = recognize(&CompilerInterpreter::new_with_format(Default::default(), true, true), execution);
+        let result =
+            recognize(&CompilerInterpreter::new_with_format(Default::default(), true, true), execution);
 
-        let item = sut.arguments().nth(1).expect("an item");
+        let item = result.arguments().nth(1).expect("an item");
         assert_eq!(item.tokens, ["@f.rsp"]);
         assert_eq!(item.role, Role::ArgumentsFile { path: PathBuf::from("f.rsp") });
         assert_eq!(item.provenance, Provenance::Environment("CL".to_string()));
@@ -989,9 +994,9 @@ mod tests {
         let env = HashMap::from([("CPATH", value.as_str())]);
         let execution = Execution::from_strings("/usr/bin/gcc", vec!["gcc", "-c", "a.c"], "/work", env);
 
-        let sut = recognize(&CompilerInterpreter::default(), execution);
+        let result = recognize(&CompilerInterpreter::default(), execution);
 
-        let items: Vec<&Argument> = sut.arguments().skip(3).collect();
+        let items: Vec<&Argument> = result.arguments().skip(3).collect();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].tokens, ["-I", "/a"]);
         assert_eq!(items[1].tokens, ["-I", "/b"]);
@@ -1012,13 +1017,14 @@ mod tests {
             HashMap::new(),
         );
 
-        let sut = recognize(&CompilerInterpreter::new_with_format(Default::default(), true, true), execution);
+        let result =
+            recognize(&CompilerInterpreter::new_with_format(Default::default(), true, true), execution);
 
         let pairs = |items: &[(&str, &str)]| -> Vec<(String, String)> {
             items.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
         };
         assert_eq!(
-            provenance_of(&sut),
+            provenance_of(&result),
             pairs(&[
                 ("argv", "gcc"),
                 ("argv", "-DBASE=1"),
@@ -1043,17 +1049,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("m.rsp"), "-c -o").unwrap();
 
-        let sut = inlined(&dir, "/usr/bin/gcc", &["gcc", "@m.rsp", "mixed.o", "a.c"]);
+        let result = inlined(&dir, "/usr/bin/gcc", &["gcc", "@m.rsp", "mixed.o", "a.c"]);
 
         // The lone -o is a plain flag; the next argv token is classified on its own.
         let items: Vec<(&Role, &[String])> =
-            sut.arguments().skip(1).map(|i| (&i.role, &i.tokens[..])).collect();
+            result.arguments().skip(1).map(|i| (&i.role, &i.tokens[..])).collect();
         assert_eq!(items[1].0, &Role::Flag(PassEffect::Unknown));
         assert_eq!(items[1].1, ["-o"]);
-        assert_eq!(sut.outputs().count(), 0);
+        assert_eq!(result.outputs().count(), 0);
         assert_eq!(items[2].1, ["mixed.o"]);
         assert!(matches!(items[2].0, Role::Input { .. }));
-        assert_eq!(compiled_files(&sut), ["a.c"]);
+        assert_eq!(compiled_files(&result), ["a.c"]);
     }
 
     // Requirements: output-response-file-inlining
@@ -1067,12 +1073,13 @@ mod tests {
         let present = inlined(&dir, "/usr/bin/clang", &argv);
         let absent = inlined(&tempfile::tempdir().unwrap(), "/usr/bin/clang", &argv);
 
-        for sut in [present, absent] {
-            let item =
-                sut.arguments().find(|item| item.tokens.first().map(String::as_str) == Some("-install_name"));
+        for result in [present, absent] {
+            let item = result
+                .arguments()
+                .find(|item| item.tokens.first().map(String::as_str) == Some("-install_name"));
             assert_eq!(item.expect("the flag item").tokens, ["-install_name", "@rpath/libfoo.dylib"]);
-            assert!(sut.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
-            assert!(provenance_of(&sut).iter().all(|(origin, _)| origin == "argv"));
+            assert!(result.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
+            assert!(provenance_of(&result).iter().all(|(origin, _)| origin == "argv"));
         }
     }
 
@@ -1082,11 +1089,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("loader_path"), "-DFROM_FILE").unwrap();
 
-        let sut = inlined(&dir, "/usr/bin/clang", &["clang", "-rpath", "@loader_path", "a.o", "-o", "app"]);
+        let result =
+            inlined(&dir, "/usr/bin/clang", &["clang", "-rpath", "@loader_path", "a.o", "-o", "app"]);
 
-        let item = sut.arguments().find(|item| item.tokens.first().map(String::as_str) == Some("-rpath"));
+        let item = result.arguments().find(|item| item.tokens.first().map(String::as_str) == Some("-rpath"));
         assert_eq!(item.expect("the flag item").tokens, ["-rpath", "@loader_path"]);
-        assert!(sut.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
+        assert!(result.arguments().all(|item| !matches!(item.role, Role::ArgumentsFile { .. })));
     }
 
     // Requirements: output-response-file-inlining
@@ -1095,9 +1103,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("x.rsp"), "/DFROM_FILE").unwrap();
 
-        let sut = inlined(&dir, "cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp"]);
+        let result = inlined(&dir, "cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp"]);
 
-        let last = sut.arguments().last().expect("an item");
+        let last = result.arguments().last().expect("an item");
         assert_eq!(last.tokens, ["/link", "@x.rsp"]);
         assert_eq!(last.role, Role::Flag(PassEffect::Configures(Linking)));
     }
@@ -1109,11 +1117,11 @@ mod tests {
         std::fs::write(dir.path().join("outer.rsp"), "-DOUTER @inner.rsp -DTAIL").unwrap();
         std::fs::write(dir.path().join("inner.rsp"), "-DINNER b.c").unwrap();
 
-        let sut = inlined(&dir, "/usr/bin/gcc", &["gcc", "@outer.rsp", "-c", "a.c"]);
+        let result = inlined(&dir, "/usr/bin/gcc", &["gcc", "@outer.rsp", "-c", "a.c"]);
 
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(
-            provenance_of(&sut),
+            provenance_of(&result),
             [
                 pair("argv", "gcc"),
                 pair("file outer.rsp", "-DOUTER"),
@@ -1124,7 +1132,7 @@ mod tests {
                 pair("argv", "a.c"),
             ]
         );
-        assert_eq!(compiled_files(&sut), ["b.c", "a.c"]);
+        assert_eq!(compiled_files(&result), ["b.c", "a.c"]);
     }
 
     // Requirements: output-response-file-inlining
@@ -1133,11 +1141,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("outer.rsp"), "-DOUTER @gone.rsp").unwrap();
 
-        let sut = inlined(&dir, "/usr/bin/gcc", &["gcc", "@outer.rsp", "@gone2.rsp", "-c", "a.c"]);
+        let result = inlined(&dir, "/usr/bin/gcc", &["gcc", "@outer.rsp", "@gone2.rsp", "-c", "a.c"]);
 
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(
-            provenance_of(&sut),
+            provenance_of(&result),
             [
                 pair("argv", "gcc"),
                 pair("file outer.rsp", "-DOUTER"),
@@ -1148,7 +1156,7 @@ mod tests {
             ]
         );
         let kept: Vec<&Role> =
-            sut.arguments().filter(|i| i.tokens[0].starts_with('@')).map(|i| &i.role).collect();
+            result.arguments().filter(|i| i.tokens[0].starts_with('@')).map(|i| &i.role).collect();
         assert_eq!(
             kept,
             [
@@ -1164,13 +1172,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("loop.rsp"), "-DBEFORE @loop.rsp").unwrap();
 
-        let sut = inlined(&dir, "/usr/bin/gcc", &["gcc", "@loop.rsp", "-c", "a.c"]);
+        let result = inlined(&dir, "/usr/bin/gcc", &["gcc", "@loop.rsp", "-c", "a.c"]);
 
-        let words = words(&sut);
+        let words = words(&result);
         assert_eq!(words.iter().filter(|w| *w == "-DBEFORE").count(), 16);
         assert_eq!(words.iter().filter(|w| *w == "@loop.rsp").count(), 1);
-        assert_eq!(compiled_files(&sut), ["a.c"]);
-        let last = sut.arguments().find(|i| i.tokens[0] == "@loop.rsp").expect("the left over reference");
+        assert_eq!(compiled_files(&result), ["a.c"]);
+        let last = result.arguments().find(|i| i.tokens[0] == "@loop.rsp").expect("the left over reference");
         assert_eq!(last.role, Role::ArgumentsFile { path: PathBuf::from("loop.rsp") });
     }
 
@@ -1180,12 +1188,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("l.rsp"), "/c /link foo.lib").unwrap();
 
-        let sut = inlined(&dir, "cl", &["cl", "@l.rsp", "a.cpp"]);
+        let result = inlined(&dir, "cl", &["cl", "@l.rsp", "a.cpp"]);
 
-        let roles: Vec<&Role> = sut.arguments().skip(1).map(|item| &item.role).collect();
+        let roles: Vec<&Role> = result.arguments().skip(1).map(|item| &item.role).collect();
         assert_eq!(roles[1], &Role::Flag(PassEffect::Configures(Linking)));
         assert!(matches!(roles[2], Role::Input { .. }));
-        assert_eq!(compiled_files(&sut), ["a.cpp"]);
+        assert_eq!(compiled_files(&result), ["a.cpp"]);
     }
 
     // Requirements: output-response-file-inlining
@@ -1200,9 +1208,10 @@ mod tests {
             HashMap::new(),
         );
 
-        let sut = CompilerInterpreter::new_with_format(Default::default(), true, true).recognize(execution);
+        let result =
+            CompilerInterpreter::new_with_format(Default::default(), true, true).recognize(execution);
 
-        assert!(matches!(sut, RecognizeResult::Ignored { .. }), "got {sut:?}");
+        assert!(matches!(result, RecognizeResult::Ignored { .. }), "got {result:?}");
     }
 
     // Requirements: output-response-file-inlining
@@ -1214,21 +1223,21 @@ mod tests {
         ];
 
         for (executable, argv) in cases {
-            let sut = recognize(&CompilerInterpreter::default(), execution(executable, &argv));
+            let result = recognize(&CompilerInterpreter::default(), execution(executable, &argv));
 
-            let item = sut.arguments().nth(1).expect("the second item");
+            let item = result.arguments().nth(1).expect("the second item");
             assert_eq!(item.tokens, ["@args.rsp"], "case {argv:?}");
             assert_eq!(item.role, Role::ArgumentsFile { path: PathBuf::from("args.rsp") }, "case {argv:?}");
-            assert_eq!(compiled_files(&sut).len(), 1, "case {argv:?}");
+            assert_eq!(compiled_files(&result).len(), 1, "case {argv:?}");
         }
     }
 
     // Requirements: output-response-file-inlining
     #[test]
     fn a_flag_value_that_looks_like_a_response_file_stays_a_value() {
-        let sut = interpret("/usr/bin/clang", &["clang", "-install_name", "@rpath/x", "a.o"]);
+        let result = interpret("/usr/bin/clang", &["clang", "-install_name", "@rpath/x", "a.o"]);
 
-        let items: Vec<&Argument> = sut.arguments().collect();
+        let items: Vec<&Argument> = result.arguments().collect();
 
         assert_eq!(items[1].tokens, ["-install_name", "@rpath/x"]);
         assert!(matches!(items[1].role, Role::Flag(_)));
@@ -1237,9 +1246,9 @@ mod tests {
     // Requirements: output-response-file-inlining
     #[test]
     fn after_link_every_token_is_one_link_flag_a_response_file_included() {
-        let sut = interpret("cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp", "foo.lib"]);
+        let result = interpret("cl", &["cl", "/c", "a.cpp", "/link", "@x.rsp", "foo.lib"]);
 
-        let items: Vec<&Argument> = sut.arguments().skip(3).collect();
+        let items: Vec<&Argument> = result.arguments().skip(3).collect();
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].tokens, ["/link", "@x.rsp", "foo.lib"]);
@@ -1247,8 +1256,8 @@ mod tests {
     }
 
     fn link_view(executable: &str, argv: &[&str]) -> (Vec<String>, Vec<String>, Option<String>) {
-        let sut = interpret(executable, argv);
-        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+        let result = interpret(executable, argv);
+        let steps = result.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
         let mut links = steps.iter().filter_map(|step| match step {
             Step::Link { inputs, arguments, output } => Some((inputs, arguments, output)),
             _ => None,
@@ -1266,8 +1275,8 @@ mod tests {
     #[test]
     fn a_plain_link_call_is_one_link_step_with_libraries_as_written() {
         let argv = ["gcc", "-o", "app", "a.o", "b.o", "-lfoo", "-L/opt/lib"];
-        let sut = interpret("/usr/bin/gcc", &argv);
-        assert_eq!(kinds(&sut), ["link"]);
+        let result = interpret("/usr/bin/gcc", &argv);
+        assert_eq!(kinds(&result), ["link"]);
 
         let (inputs, arguments, output) = link_view("/usr/bin/gcc", &argv);
 
@@ -1281,9 +1290,9 @@ mod tests {
     // Requirements: output-compilation-entries
     #[test]
     fn compile_and_link_keeps_libraries_out_of_the_compile_step() {
-        let sut = interpret("/usr/bin/gcc", &["gcc", "a.c", "-o", "app", "-lm"]);
+        let result = interpret("/usr/bin/gcc", &["gcc", "a.c", "-o", "app", "-lm"]);
 
-        let steps = sut.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
+        let steps = result.steps(SourceMode::PerSourceStripped, ToolKind::Compiler);
 
         let [Step::Compile { source, arguments: compile, .. }, Step::Link { inputs, arguments: link, .. }] =
             steps.as_slice()
@@ -1315,9 +1324,9 @@ mod tests {
         ];
 
         for (executable, argv) in cases {
-            let sut = interpret(executable, argv);
+            let result = interpret(executable, argv);
 
-            assert_eq!(kinds(&sut), ["compile"], "case {argv:?}");
+            assert_eq!(kinds(&result), ["compile"], "case {argv:?}");
         }
     }
 }

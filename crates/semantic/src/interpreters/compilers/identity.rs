@@ -134,12 +134,12 @@ mod tests {
     #[test]
     fn unknown_as_value_error_lists_a_real_id_and_no_launcher() {
         // The "expected one of" list names the compiler ids only.
-        let sut = "nope".parse::<CompilerType>().unwrap_err().to_string();
+        let result = "nope".parse::<CompilerType>().unwrap_err().to_string();
 
-        assert!(sut.contains("unknown compiler id"), "message: {sut}");
-        assert!(sut.contains(KNOWN_IDS[0]), "message should list a real id: {sut}");
-        assert!(!sut.contains("wrapper"), "message must not list \"wrapper\": {sut}");
-        assert!(!sut.contains(LAUNCHER_NAMES[0]), "message must not list a launcher name: {sut}");
+        assert!(result.contains("unknown compiler id"), "message: {result}");
+        assert!(result.contains(KNOWN_IDS[0]), "message should list a real id: {result}");
+        assert!(!result.contains("wrapper"), "message must not list \"wrapper\": {result}");
+        assert!(!result.contains(LAUNCHER_NAMES[0]), "message must not list a launcher name: {result}");
     }
 
     #[test]
@@ -159,9 +159,9 @@ mod tests {
         // is generated (KNOWN_IDS); no id is hand-listed here, so a new family
         // is covered automatically.
         for &id in KNOWN_IDS {
-            let sut = id.parse::<CompilerType>().unwrap();
+            let result = id.parse::<CompilerType>().unwrap();
 
-            assert_eq!(sut, CompilerType::compiler(id), "id: {id}");
+            assert_eq!(result, CompilerType::compiler(id), "id: {id}");
         }
     }
 
@@ -171,10 +171,10 @@ mod tests {
         // kind nor any launcher name is a valid family (see
         // compiler-family-definition).
         for spelling in std::iter::once("wrapper").chain(LAUNCHER_NAMES.iter().copied()) {
-            let sut = spelling.parse::<CompilerType>().unwrap_err().to_string();
+            let result = spelling.parse::<CompilerType>().unwrap_err().to_string();
 
-            assert!(sut.contains("family must be a compiler"), "spelling: {spelling}, message: {sut}");
-            assert!(sut.contains("remove the entry"), "spelling: {spelling}, message: {sut}");
+            assert!(result.contains("family must be a compiler"), "spelling: {spelling}, message: {result}");
+            assert!(result.contains("remove the entry"), "spelling: {spelling}, message: {result}");
         }
     }
 

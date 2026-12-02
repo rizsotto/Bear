@@ -208,64 +208,64 @@ mod tests {
 
     #[test]
     fn gnu_tokenizer_splits_on_whitespace() {
-        let sut = tokenize_gnu("-I/opt/include -DEXTRA=2");
+        let result = tokenize_gnu("-I/opt/include -DEXTRA=2");
 
-        assert_eq!(sut, vec!["-I/opt/include", "-DEXTRA=2"]);
+        assert_eq!(result, vec!["-I/opt/include", "-DEXTRA=2"]);
     }
 
     #[test]
     fn gnu_tokenizer_strips_quotes_and_groups() {
-        let sut = tokenize_gnu("'-std=gnu++20' -fmodules");
+        let result = tokenize_gnu("'-std=gnu++20' -fmodules");
 
-        assert_eq!(sut, vec!["-std=gnu++20", "-fmodules"]);
+        assert_eq!(result, vec!["-std=gnu++20", "-fmodules"]);
     }
 
     #[test]
     fn gnu_tokenizer_double_quotes_group_whitespace() {
-        let sut = tokenize_gnu("-I \"/opt/my includes\"");
+        let result = tokenize_gnu("-I \"/opt/my includes\"");
 
-        assert_eq!(sut, vec!["-I", "/opt/my includes"]);
+        assert_eq!(result, vec!["-I", "/opt/my includes"]);
     }
 
     #[test]
     fn gnu_tokenizer_backslash_quotes_next_char() {
-        let sut = tokenize_gnu(r"-DName=a\ b");
+        let result = tokenize_gnu(r"-DName=a\ b");
 
-        assert_eq!(sut, vec!["-DName=a b"]);
+        assert_eq!(result, vec!["-DName=a b"]);
     }
 
     #[test]
     fn msvc_tokenizer_applies_windows_rules() {
-        let sut = tokenize_msvc(r#"/I "C:\Program Files\inc" /DFOO=1"#);
+        let result = tokenize_msvc(r#"/I "C:\Program Files\inc" /DFOO=1"#);
 
-        assert_eq!(sut, vec!["/I", r"C:\Program Files\inc", "/DFOO=1"]);
+        assert_eq!(result, vec!["/I", r"C:\Program Files\inc", "/DFOO=1"]);
     }
 
     #[test]
     fn msvc_tokenizer_doubled_quote_is_literal_inside_quotes() {
         // CommandLineToArgv: "" inside a quoted segment yields a literal " and
         // keeps the segment open.
-        let sut = tokenize_msvc(r#"/DGREETING="say ""hi"""#);
+        let result = tokenize_msvc(r#"/DGREETING="say ""hi"""#);
 
-        assert_eq!(sut, vec![r#"/DGREETING=say "hi""#]);
+        assert_eq!(result, vec![r#"/DGREETING=say "hi""#]);
     }
 
     #[test]
     fn msvc_tokenizer_backslash_before_quote_escapes() {
         // Backslashes not before a quote are literal (a\\b -> a\\b); an odd
         // run before a quote (\") yields a literal quote.
-        let sut = tokenize_msvc(r#"/DPATH="a\\b" \"x\""#);
+        let result = tokenize_msvc(r#"/DPATH="a\\b" \"x\""#);
 
-        assert_eq!(sut, vec![r"/DPATH=a\\b", r#""x""#]);
+        assert_eq!(result, vec![r"/DPATH=a\\b", r#""x""#]);
     }
 
     #[test]
     fn gnu_tokenizer_double_quote_backslash_only_escapes_quote_and_backslash() {
         // Inside double quotes \" -> ", \\ -> \, but \d (any other char) keeps
         // the backslash literal (libiberty/clang).
-        let sut = tokenize_gnu(r#""a\"b\\c\d""#);
+        let result = tokenize_gnu(r#""a\"b\\c\d""#);
 
-        assert_eq!(sut, vec![r#"a"b\c\d"#]);
+        assert_eq!(result, vec![r#"a"b\c\d"#]);
     }
 
     #[test]
@@ -273,9 +273,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("flags.resp"), "-I/opt/include -DEXTRA=2").unwrap();
 
-        let sut = read("flags.resp", dir.path(), Syntax::Gnu, 1);
+        let result = read("flags.resp", dir.path(), Syntax::Gnu, 1);
 
-        assert_eq!(sut, Some(vec!["-I/opt/include".to_string(), "-DEXTRA=2".to_string()]));
+        assert_eq!(result, Some(vec!["-I/opt/include".to_string(), "-DEXTRA=2".to_string()]));
     }
 
     #[test]
@@ -284,18 +284,18 @@ mod tests {
         let resp = dir.path().join("abs.resp");
         fs::write(&resp, "-DONLY").unwrap();
 
-        let sut = read(&resp.display().to_string(), Path::new("/elsewhere"), Syntax::Gnu, 1);
+        let result = read(&resp.display().to_string(), Path::new("/elsewhere"), Syntax::Gnu, 1);
 
-        assert_eq!(sut, Some(vec!["-DONLY".to_string()]));
+        assert_eq!(result, Some(vec!["-DONLY".to_string()]));
     }
 
     #[test]
     fn read_gives_none_for_a_missing_file() {
         let dir = tempfile::tempdir().unwrap();
 
-        let sut = read("gone.resp", dir.path(), Syntax::Gnu, 1);
+        let result = read("gone.resp", dir.path(), Syntax::Gnu, 1);
 
-        assert_eq!(sut, None);
+        assert_eq!(result, None);
     }
 
     #[test]

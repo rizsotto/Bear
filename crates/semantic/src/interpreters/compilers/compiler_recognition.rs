@@ -678,12 +678,12 @@ mod tests {
         // Both entry points resolve the spelling; only `add` records a hint.
         let mut hints = CompilerHints::new();
 
-        let sut = hints.add(path("/opt/toolchain/cc"), Some("not-a-compiler"));
-        assert!(sut.is_err(), "an unknown spelling must not build a hint");
-        assert!(sut.unwrap_err().to_string().contains("unknown compiler id"));
+        let result = hints.add(path("/opt/toolchain/cc"), Some("not-a-compiler"));
+        assert!(result.is_err(), "an unknown spelling must not build a hint");
+        assert!(result.unwrap_err().to_string().contains("unknown compiler id"));
 
-        let sut = CompilerHints::check(Some("not-a-compiler"));
-        assert!(sut.is_err(), "an unknown spelling must fail even without a hint");
+        let result = CompilerHints::check(Some("not-a-compiler"));
+        assert!(result.is_err(), "an unknown spelling must fail even without a hint");
     }
 
     /// Probe that fails the test if the recognizer ever asks it anything.
@@ -1475,9 +1475,9 @@ mod tests {
         let probe_ptr: *const FakeProbe = &*probe;
         let recognizer = CompilerRecognizer::with_probe(CompilerHints::new(), probe);
 
-        let sut = recognizer.recognize(&link);
+        let result = recognizer.recognize(&link);
 
-        assert_eq!(sut, Some(CompilerType::compiler("gcc")));
+        assert_eq!(result, Some(CompilerType::compiler("gcc")));
         // SAFETY: probe_ptr points into the Box<FakeProbe> owned by recognizer,
         // which is alive and not moved here. calls() takes &self and only reads
         // an atomic.

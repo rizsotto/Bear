@@ -127,57 +127,61 @@ mod tests {
 
     #[test]
     fn lists_a_known_compiler_with_its_alias_and_executables() {
-        let sut = print_compilers();
+        let result = print_compilers();
 
-        assert!(sut.contains("GCC"), "missing GCC description:\n{sut}");
-        assert!(sut.contains("as gcc"), "missing gcc alias:\n{sut}");
-        assert!(sut.contains("gcc, g++"), "missing gcc executables:\n{sut}");
+        assert!(result.contains("GCC"), "missing GCC description:\n{result}");
+        assert!(result.contains("as gcc"), "missing gcc alias:\n{result}");
+        assert!(result.contains("gcc, g++"), "missing gcc executables:\n{result}");
     }
 
     #[test]
     fn lists_the_launcher_rows_last_with_no_alias_text() {
-        let sut = print_compilers();
+        let result = print_compilers();
 
-        assert!(sut.contains("Compiler cache"), "missing compiler-cache description:\n{sut}");
-        assert!(sut.contains("Distributed compiler"), "missing distributed-compiler description:\n{sut}");
-        assert!(sut.contains("ccache"), "missing launcher executable:\n{sut}");
+        assert!(result.contains("Compiler cache"), "missing compiler-cache description:\n{result}");
+        assert!(
+            result.contains("Distributed compiler"),
+            "missing distributed-compiler description:\n{result}"
+        );
+        assert!(result.contains("ccache"), "missing launcher executable:\n{result}");
 
         // Still "last" as a group: every launcher description's byte offset
         // comes after a known compiler description's.
-        let gcc_offset = sut.find("GCC").expect("GCC row present");
-        let cache_offset = sut.find("Compiler cache").expect("Compiler cache row present");
-        let distributed_offset = sut.find("Distributed compiler").expect("Distributed compiler row present");
-        assert!(cache_offset > gcc_offset, "launcher rows must come after compiler rows:\n{sut}");
-        assert!(distributed_offset > gcc_offset, "launcher rows must come after compiler rows:\n{sut}");
+        let gcc_offset = result.find("GCC").expect("GCC row present");
+        let cache_offset = result.find("Compiler cache").expect("Compiler cache row present");
+        let distributed_offset =
+            result.find("Distributed compiler").expect("Distributed compiler row present");
+        assert!(cache_offset > gcc_offset, "launcher rows must come after compiler rows:\n{result}");
+        assert!(distributed_offset > gcc_offset, "launcher rows must come after compiler rows:\n{result}");
 
         // No "as " text anywhere on a launcher row: check line-by-line so
         // column-alignment padding elsewhere in the table cannot false-positive.
-        for line in sut.lines().filter(|line| line.contains("ccache") || line.contains("distcc")) {
+        for line in result.lines().filter(|line| line.contains("ccache") || line.contains("distcc")) {
             assert!(!line.contains("as "), "launcher row must not render an alias column: {line:?}");
         }
     }
 
     #[test]
     fn omits_internal_helper_executables_and_ambiguous_bare_names() {
-        let sut = print_compilers();
+        let result = print_compilers();
 
         // Internal-only rows (description: None) must not surface.
-        assert!(!sut.contains("swift-frontend"), "internal swift helper leaked:\n{sut}");
-        assert!(!sut.contains("cc1"), "internal gcc helper leaked:\n{sut}");
+        assert!(!result.contains("swift-frontend"), "internal swift helper leaked:\n{result}");
+        assert!(!result.contains("cc1"), "internal gcc helper leaked:\n{result}");
 
         // The probed ambiguous basenames (cc, c++, CC) have no regex entry
         // at all, so they can never appear as a standalone executable-list
         // entry; a bare "cc" would only ever show up as part of another
         // token (e.g. "gcc"), never as its own comma-delimited entry.
-        assert!(!sut.contains(" cc,"), "bare 'cc' must not be listed:\n{sut}");
-        assert!(!sut.contains(" c++,"), "bare 'c++' must not be listed:\n{sut}");
+        assert!(!result.contains(" cc,"), "bare 'cc' must not be listed:\n{result}");
+        assert!(!result.contains(" c++,"), "bare 'c++' must not be listed:\n{result}");
     }
 
     #[test]
     fn every_line_fits_within_the_configured_width() {
-        let sut = print_compilers();
+        let result = print_compilers();
 
-        for line in sut.lines() {
+        for line in result.lines() {
             assert!(line.len() <= WIDTH, "line exceeds {WIDTH} columns ({} chars): {line:?}", line.len());
         }
     }
@@ -198,8 +202,8 @@ mod tests {
             .collect();
 
         for alias in aliases {
-            let sut = alias.parse::<CompilerType>();
-            assert!(sut.is_ok(), "alias '{alias}' does not resolve to a CompilerType: {sut:?}");
+            let result = alias.parse::<CompilerType>();
+            assert!(result.is_ok(), "alias '{alias}' does not resolve to a CompilerType: {result:?}");
         }
     }
 
@@ -215,8 +219,8 @@ mod tests {
         assert!(!executables.is_empty(), "expected at least one launcher row in RECOGNITION_PATTERNS");
 
         for name in executables {
-            let sut = name.parse::<CompilerType>();
-            assert!(sut.is_err(), "launcher executable '{name}' must not resolve to a CompilerType");
+            let result = name.parse::<CompilerType>();
+            assert!(result.is_err(), "launcher executable '{name}' must not resolve to a CompilerType");
         }
     }
 }
