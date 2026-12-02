@@ -263,7 +263,7 @@ mod platform {
     use signal_hook::consts::signal::{SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
     use signal_hook::iterator::SignalsInfo;
     use signal_hook::iterator::exfiltrator::WithOrigin;
-    use signal_hook::low_level::siginfo::Cause;
+    use signal_hook::low_level::siginfo::{Cause, Origin};
     use std::ffi::c_int;
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
@@ -285,18 +285,16 @@ mod platform {
         Ok(SignalSource { inner: SignalsInfo::<WithOrigin>::new(&watched)?, queued: None })
     }
 
+    fn received(origin: Origin) -> Received {
+        Received { signal: origin.signal, from_kernel: origin.cause == Cause::Kernel }
+    }
+
     pub(super) fn next(signals: &mut Inner) -> Option<Received> {
-        signals
-            .forever()
-            .next()
-            .map(|origin| Received { signal: origin.signal, from_kernel: origin.cause == Cause::Kernel })
+        signals.forever().next().map(received)
     }
 
     pub(super) fn pending(signals: &mut Inner) -> Vec<Received> {
-        signals
-            .pending()
-            .map(|origin| Received { signal: origin.signal, from_kernel: origin.cause == Cause::Kernel })
-            .collect()
+        signals.pending().map(received).collect()
     }
 
     fn ignored_at_entry(signal: c_int) -> bool {
