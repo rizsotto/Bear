@@ -11,6 +11,9 @@ sudo apt install bear
 # Fedora
 sudo dnf install bear
 
+# openSUSE
+sudo zypper install Bear
+
 # Arch Linux
 sudo pacman -S bear
 
