@@ -316,7 +316,7 @@ fn hardened_wrapper_exec_env_clear() -> Result<()> {
 // =========================================================================
 // system()/popen() after environ modification (simulates #660)
 //
-// See module-level docs for why these pass on glibc ≥ 2.34 and when
+// See module-level docs for why these pass on glibc >= 2.34 and when
 // they would fail.
 // =========================================================================
 
@@ -454,7 +454,7 @@ int main() {{
 ///
 /// This works because LD_PRELOAD libraries form a chain: our `execve` calls
 /// `dlsym(RTLD_NEXT, "execve")` which resolves to the competing library's
-/// `execve`, which in turn calls `dlsym(RTLD_NEXT, "execve")` → libc.
+/// `execve`, which in turn calls `dlsym(RTLD_NEXT, "execve")` -> libc.
 ///
 /// The real #675 issue involves additional complexity:
 /// - `libsandbox.so` may modify the environment or refuse certain exec calls.
@@ -557,7 +557,7 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
 /// self-protection.
 ///
 /// We use a C program that calls `execve` directly (not `env -i`) because
-/// `env` uses `execvp` → `execvpe` which bypasses the competing library's
+/// `env` uses `execvp` -> `execvpe` which bypasses the competing library's
 /// `execve` override entirely.
 ///
 /// Without the fix (preserving the initial full LD_PRELOAD in INITIAL_PRELOAD),

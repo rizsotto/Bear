@@ -11,11 +11,11 @@
 //! captured `BearOutput` (stdout, stderr, exit code) to the test binary's
 //! stderr. How rich that dump is depends on `RUST_LOG`:
 //!
-//! - Local default (no `RUST_LOG`) → `run_bear` sets `RUST_LOG=info`, so
+//! - Local default (no `RUST_LOG`) -> `run_bear` sets `RUST_LOG=info`, so
 //!   warn/info/error log lines are captured (tests that assert on them
 //!   work) but per-event `debug` traces from the preload library are
 //!   filtered out, keeping ccache-cached compilation stderr clean.
-//! - `RUST_LOG=debug cargo test` → propagated; bear logs verbosely and
+//! - `RUST_LOG=debug cargo test` -> propagated; bear logs verbosely and
 //!   failure dumps include the full per-event interception trace.
 //! - CI sets `RUST_LOG=debug` so failures on platforms that can't be
 //!   reproduced locally carry full diagnostic context without a re-run.

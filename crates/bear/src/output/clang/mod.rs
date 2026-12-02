@@ -33,7 +33,7 @@ pub struct Entry {
     #[serde(default)]
     pub(crate) arguments: Vec<String>,
     /// The compile command as a single shell-escaped string. Arguments may be shell quoted
-    /// and escaped following platform conventions, with ‘"’ and ‘\’ being the only special
+    /// and escaped following platform conventions, with `"` and `\` being the only special
     /// characters. Shell expansion is not supported.
     ///
     /// Either `arguments` or `command` is required. `arguments` is preferred, as shell

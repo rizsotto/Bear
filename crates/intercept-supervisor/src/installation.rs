@@ -10,14 +10,14 @@
 //!
 //! ```text
 //! <prefix>/
-//! ├── bin/
-//! │   └── bear                ← shell script, calls bear-driver by absolute path
-//! └── <out_of_path>/
-//!     ├── bin/
-//!     │   ├── bear-driver     ← current_executable
-//!     │   └── bear-wrapper    ← sibling of bear-driver
-//!     └── <INTERCEPT_LIBDIR>/
-//!         └── libexec.so      ← one level up from bin/, then into INTERCEPT_LIBDIR/
+//! |-- bin/
+//! |   `-- bear                <- shell script, calls bear-driver by absolute path
+//! `-- <out_of_path>/
+//!     |-- bin/
+//!     |   |-- bear-driver     <- current_executable
+//!     |   `-- bear-wrapper    <- sibling of bear-driver
+//!     `-- <INTERCEPT_LIBDIR>/
+//!         `-- libexec.so      <- one level up from bin/, then into INTERCEPT_LIBDIR/
 //! ```
 //!
 //! `bear-driver` locates its siblings using **relative paths only**:
