@@ -47,7 +47,6 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 ///    intentionally omitted from the regex; if the probe declines,
 ///    recognition returns `None` rather than guessing.
 pub struct CompilerRecognizer {
-    patterns: Vec<(CompilerType, Regex)>,
     hints: HashMap<PathBuf, CompilerType>,
     local_lookups: bool,
     probe: Box<dyn CompilerProbe>,
@@ -78,12 +77,7 @@ impl CompilerRecognizer {
     /// Creates a recognizer with an injectable probe. Used by tests to swap
     /// in a fake probe that does not fork+exec.
     pub(crate) fn with_probe(hints: CompilerHints, probe: Box<dyn CompilerProbe>) -> Self {
-        Self {
-            patterns: DEFAULT_PATTERNS.clone(),
-            hints: hints.entries,
-            local_lookups: hints.local_lookups,
-            probe,
-        }
+        Self { hints: hints.entries, local_lookups: hints.local_lookups, probe }
     }
 
     /// Recognizes the compiler type from an executable path.
@@ -176,14 +170,7 @@ impl CompilerRecognizer {
     fn recognize_by_regex(&self, executable_path: &Path) -> Option<CompilerType> {
         let filename = executable_path.file_name()?.to_str()?;
 
-        // Check each compiler pattern
-        for (compiler_type, pattern) in &self.patterns {
-            if pattern.is_match(filename) {
-                return Some(*compiler_type);
-            }
-        }
-
-        None
+        match_default_patterns(filename)
     }
 }
 
@@ -306,11 +293,7 @@ impl CompilerHints {
     fn guess_from_filename(path: &Path) -> CompilerType {
         let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
 
-        DEFAULT_PATTERNS
-            .iter()
-            .find(|(_, pattern)| pattern.is_match(filename))
-            .map(|(compiler_type, _)| *compiler_type)
-            .unwrap_or(CompilerType::compiler("gcc"))
+        match_default_patterns(filename).unwrap_or(CompilerType::compiler("gcc"))
     }
 }
 
@@ -347,6 +330,14 @@ static DEFAULT_PATTERNS: LazyLock<Vec<(CompilerType, Regex)>> = LazyLock::new(||
 
     patterns
 });
+
+/// Returns the type of the first default pattern that matches `filename`.
+fn match_default_patterns(filename: &str) -> Option<CompilerType> {
+    DEFAULT_PATTERNS
+        .iter()
+        .find(|(_, pattern)| pattern.is_match(filename))
+        .map(|(compiler_type, _)| *compiler_type)
+}
 
 /// Build a regex that matches any of the given `executables`, with optional
 /// cross-compilation prefix and version suffix support, plus `.exe` extension.
