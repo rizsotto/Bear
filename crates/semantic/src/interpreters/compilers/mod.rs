@@ -9,10 +9,10 @@
 pub mod compiler_recognition;
 mod flag_based;
 pub mod identity;
+mod launcher;
 mod print;
 mod probe;
 mod response_file;
-mod wrapper;
 
 pub use print::print_compilers;
 
@@ -27,7 +27,7 @@ use std::collections::HashMap;
 /// Main compiler interpreter that delegates to specific compiler implementations.
 ///
 /// `recognize` runs the recognizer to classify the executable, transparently
-/// peels off any launcher layer (ccache/distcc/icecc/sccache) via [`wrapper::unwrap`],
+/// peels off any launcher layer (ccache/distcc/icecc/sccache) via [`launcher::unwrap`],
 /// then dispatches to the per-type flag interpreter.
 pub struct CompilerInterpreter {
     recognizer: CompilerRecognizer,
@@ -86,11 +86,11 @@ impl Default for CompilerInterpreter {
 impl Interpreter for CompilerInterpreter {
     fn recognize(&self, execution: Execution) -> RecognizeResult {
         // Classify the executable. A launcher (ccache/distcc/icecc/sccache) is not a
-        // compiler; it carries one in argv. wrapper::unwrap says how many
+        // compiler; it carries one in argv. launcher::unwrap says how many
         // argv tokens belong to it and what the inner compiler is, so we
         // don't have to re-run the recognizer.
         let (launcher_len, compiler_type) = match self.recognizer.recognize(&execution.executable) {
-            Some(CompilerType::Wrapper) => match wrapper::unwrap(&execution, &self.recognizer) {
+            Some(CompilerType::Launcher) => match launcher::unwrap(&execution, &self.recognizer) {
                 Some(found) => found,
                 None => return RecognizeResult::NotRecognized(execution),
             },
@@ -299,7 +299,7 @@ mod tests {
 
         // Requirements: recognition-compiler-launchers
         #[test]
-        fn wrapper_recognition_and_delegation() {
+        fn launcher_recognition_and_delegation() {
             let sut = CompilerInterpreter::default();
             let ccache_execution = create_execution("ccache", vec!["ccache", "gcc", "-c", "test.c"], "/tmp");
             let result = sut.recognize(ccache_execution);
@@ -369,7 +369,7 @@ mod tests {
         /// Data-driven completeness check over every row of the codegen-generated
         /// `RECOGNITION_PATTERNS` table (see `compiler_recognition.rs`): for the
         /// first executable name in each row, dispatch through the full
-        /// `CompilerInterpreter` (recognizer + wrapper-unwrap + registered
+        /// `CompilerInterpreter` (recognizer + launcher-unwrap + registered
         /// interpreter), not just the recognizer.
         ///
         /// Why this matters: recognition and registration are generated from
@@ -403,11 +403,11 @@ mod tests {
                 // file extension (verified empirically against vala, cuda,
                 // and the fortran families -- all still recognize a `.c`
                 // source; extension only sets the file type of an
-                // already-classified input, not the RecognizeResult variant). Wrapper rows are the one exception: `-c` is not a
-                // real compiler name, so a wrapper's own unwrap logic would
+                // already-classified input, not the RecognizeResult variant). Launcher rows are the one exception: `-c` is not a
+                // real compiler name, so a launcher's own unwrap logic would
                 // resolve NotRecognized on that invocation; dispatch a full
-                // valid wrapper invocation instead (`<name> gcc -c hello.c`),
-                // which also proves every wrapper basename unwraps to a
+                // valid launcher invocation instead (`<name> gcc -c hello.c`),
+                // which also proves every launcher basename unwraps to a
                 // registered inner compiler.
                 let args = if type_str == "wrapper" {
                     vec![name, "gcc", "-c", "hello.c"]
@@ -2323,11 +2323,11 @@ mod tests {
             }
         }
 
-        /// Wrapper-info invocations classify as info-and-exit, which the
+        /// Launcher-info invocations classify as info-and-exit, which the
         /// output converter uses to skip emitting a database entry.
         // Requirements: recognition-compiler-names
         #[test]
-        fn wrapper_info_flags_are_info_and_exit() {
+        fn launcher_info_flags_are_info_and_exit() {
             let sut = CompilerInterpreter::default();
             for args in [vec!["mpicc", "-showme"], vec!["mpicc", "-show"], vec!["mpicc", "-compile_info"]] {
                 let execution = create_execution("mpicc", args.clone(), "/project");

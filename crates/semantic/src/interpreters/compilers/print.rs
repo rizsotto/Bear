@@ -7,8 +7,8 @@
 //! I/O, no config lookup. Rows whose `description` is `None` are internal
 //! helper executables (e.g. `cc1`, `swift-frontend`) that exist only so the
 //! recognizer can route them to the right interpreter for ignoring; they
-//! are not user-facing compilers and are skipped here. Compiler-launcher
-//! (wrapper) rows arrive in the same table as every compiler row, with the
+//! are not user-facing compilers and are skipped here. Compiler launcher
+//! rows arrive in the same table as every compiler row, with the
 //! literal type column `"wrapper"` and a blank displayed alias (see
 //! `build_rows`).
 
@@ -28,7 +28,7 @@ struct Row {
 
 impl Row {
     /// The literal `as <alias>` label rendered in the second column. A
-    /// blank alias (wrapper rows, which carry no identity) renders as an
+    /// blank alias (launcher rows, which carry no identity) renders as an
     /// empty string -- no `"as "` prefix at all.
     fn alias_column(&self) -> String {
         if self.alias.is_empty() { String::new() } else { format!("as {}", self.alias) }
@@ -52,10 +52,10 @@ pub fn print_compilers() -> String {
 }
 
 /// Builds the row list from [`RECOGNITION_PATTERNS`], preserving its
-/// order (compiler rows first, then wrapper rows -- generation appends
+/// order (compiler rows first, then launcher rows -- generation appends
 /// them in that order) and skipping internal-only (`description: None`)
 /// rows. The alias column shows the id verbatim, no cosmetic rewriting.
-/// Wrapper rows (`type_str == "wrapper"`) render with a blank alias:
+/// Launcher rows (`type_str == "wrapper"`) render with a blank alias:
 /// they carry no identity and no config `as:` spelling of their own.
 fn build_rows() -> Vec<Row> {
     RECOGNITION_PATTERNS
@@ -142,18 +142,18 @@ mod tests {
         assert!(sut.contains("Distributed compiler"), "missing distributed-compiler description:\n{sut}");
         assert!(sut.contains("ccache"), "missing launcher executable:\n{sut}");
 
-        // Still "last" as a group: every wrapper description's byte offset
+        // Still "last" as a group: every launcher description's byte offset
         // comes after a known compiler description's.
         let gcc_offset = sut.find("GCC").expect("GCC row present");
         let cache_offset = sut.find("Compiler cache").expect("Compiler cache row present");
         let distributed_offset = sut.find("Distributed compiler").expect("Distributed compiler row present");
-        assert!(cache_offset > gcc_offset, "wrapper rows must come after compiler rows:\n{sut}");
-        assert!(distributed_offset > gcc_offset, "wrapper rows must come after compiler rows:\n{sut}");
+        assert!(cache_offset > gcc_offset, "launcher rows must come after compiler rows:\n{sut}");
+        assert!(distributed_offset > gcc_offset, "launcher rows must come after compiler rows:\n{sut}");
 
-        // No "as " text anywhere on a wrapper row: check line-by-line so
+        // No "as " text anywhere on a launcher row: check line-by-line so
         // column-alignment padding elsewhere in the table cannot false-positive.
         for line in sut.lines().filter(|line| line.contains("ccache") || line.contains("distcc")) {
-            assert!(!line.contains("as "), "wrapper row must not render an alias column: {line:?}");
+            assert!(!line.contains("as "), "launcher row must not render an alias column: {line:?}");
         }
     }
 
@@ -203,30 +203,30 @@ mod tests {
         }
     }
 
-    /// Round-trip guard for the wrapper side: `--print-compilers` shows no
-    /// alias text for wrapper rows (see `alias_column`), so the previous
+    /// Round-trip guard for the launcher side: `--print-compilers` shows no
+    /// alias text for launcher rows (see `alias_column`), so the previous
     /// test's filter skips them -- but the actual launcher basenames
     /// (`ccache`, `distcc`, ...) must still resolve to
-    /// `CompilerType::Wrapper` through the generated `WRAPPER_AS_NAMES` the
+    /// `CompilerType::Launcher` through the generated `LAUNCHER_AS_NAMES` the
     /// spelling resolution consults (config `as:` aliases were dropped;
     /// these are the launcher tool names, not aliases of a shared id). This
     /// proves that generated list still covers every launcher name
     /// `RECOGNITION_PATTERNS` actually recognizes.
     #[test]
-    fn every_wrapper_executable_deserializes_as_compiler_type_wrapper() {
+    fn every_launcher_executable_deserializes_as_compiler_type_launcher() {
         let executables: Vec<&str> = RECOGNITION_PATTERNS
             .iter()
             .filter(|&&(type_str, _, _, _, _)| type_str == "wrapper")
             .flat_map(|&(_, executables, _, _, _)| executables.iter().copied())
             .collect();
-        assert!(!executables.is_empty(), "expected at least one wrapper row in RECOGNITION_PATTERNS");
+        assert!(!executables.is_empty(), "expected at least one launcher row in RECOGNITION_PATTERNS");
 
         for name in executables {
             let sut = name.parse::<CompilerType>();
             assert_eq!(
                 sut.ok(),
-                Some(CompilerType::Wrapper),
-                "wrapper executable '{name}' does not resolve to CompilerType::Wrapper"
+                Some(CompilerType::Launcher),
+                "launcher executable '{name}' does not resolve to CompilerType::Launcher"
             );
         }
     }

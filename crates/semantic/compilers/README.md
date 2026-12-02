@@ -213,7 +213,7 @@ interpreter then ignores them. You do not need to list them under `recognize`.
 A compiler launcher (`ccache`, `distcc`, `sccache`, `icecc`) is not a compiler:
 it carries the real compiler in its own argv (`ccache gcc -c main.c`), and Bear
 records the invocation as the real compiler's, not the launcher's. Dispatch for
-every launcher is uniform (one runtime `CompilerType::Wrapper`), so a launcher
+every launcher is uniform (one runtime `CompilerType::Launcher`), so a launcher
 file needs no family identity of its own -- no `compiler:` block, no `id`, no
 `extends:`, no `flags:`, `ignore_when:`, `slash_prefix:`, or `environment:`.
 Its only job is to say what the launcher is (`recognize:`) and, optionally,
@@ -386,8 +386,8 @@ accepted), and the family's interpreter registration automatically.
 2. Run `cargo build && cargo test`, and accept the snapshots. That is the
    whole change: codegen discovers `type: wrapper` files by kind
    (`load_wrapper_tables`), the unwrap logic (`extract_real_compiler`) is
-   generic over the generated `WRAPPER_NAMES`/`WRAPPER_OPTIONS`, and the
-   launcher basename is emitted into `WRAPPER_AS_NAMES` so `as: mywrapper`
+   generic over the generated `LAUNCHER_NAMES`/`LAUNCHER_OPTIONS`, and the
+   launcher basename is emitted into `LAUNCHER_AS_NAMES` so `as: mywrapper`
    is accepted -- no wrapper-specific Rust code.
 
 ## Adding a new flag

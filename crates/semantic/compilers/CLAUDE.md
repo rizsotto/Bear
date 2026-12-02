@@ -37,7 +37,7 @@ its stem, and emits the recognition row, the `KNOWN_IDS` entry (so
 ## Adding a new wrapper
 
 1. Create `mywrapper.yaml` with `type: wrapper`, a `recognize:` entry, and optionally `options:` (exact-token launcher flags only)
-2. No Rust change needed: codegen discovers it by kind, the unwrap logic is generic over generated data, and the basename is emitted into `WRAPPER_AS_NAMES` so `as: mywrapper` is accepted -- see `README.md`
+2. No Rust change needed: codegen discovers it by kind, the unwrap logic is generic over generated data, and the basename is emitted into `LAUNCHER_AS_NAMES` so `as: mywrapper` is accepted -- see `README.md`
 3. Run `cargo build && cargo test`, then accept the snapshot diff
 
 ## Removing a compiler

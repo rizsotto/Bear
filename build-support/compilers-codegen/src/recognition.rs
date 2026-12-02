@@ -111,7 +111,7 @@ fn escape(s: &str) -> String {
 
 /// Generate the compiler-id data needed to resolve the config `as:` field:
 /// `KNOWN_IDS` (every real compiler family's `compiler.id`, in discovery
-/// order) and `WRAPPER_AS_NAMES` (the launcher basenames that also resolve to
+/// order) and `LAUNCHER_AS_NAMES` (the launcher basenames that also resolve to
 /// the one wrapper kind). Both are the sole accepted `as:` spellings; there
 /// are no aliases (see `compiler-family-definition`).
 ///
@@ -156,7 +156,7 @@ pub fn generate_compiler_ids(
     out.push_str("pub(crate) static KNOWN_IDS: &[&str] = &[");
     out.push_str(&ids.iter().map(|id| format!("\"{}\"", id)).collect::<Vec<_>>().join(", "));
     out.push_str("];\n");
-    out.push_str("pub(crate) static WRAPPER_AS_NAMES: &[&str] = &[");
+    out.push_str("pub(crate) static LAUNCHER_AS_NAMES: &[&str] = &[");
     out.push_str(&wrapper_names.iter().map(|name| format!("\"{}\"", name)).collect::<Vec<_>>().join(", "));
     out.push_str("];\n");
     Ok(out)

@@ -7,8 +7,8 @@
 //! matching functions for each compiler.
 
 use super::identity::{CompilerType, SpellingError};
+use super::launcher::LAUNCHER_NAMES;
 use super::probe::{CompilerProbe, default_probe};
-use super::wrapper::WRAPPER_NAMES;
 use regex_lite::Regex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -144,18 +144,18 @@ impl CompilerRecognizer {
     /// in `CachingProbe` collapses different argv
     /// spellings of the same compiler into one entry.
     ///
-    /// A masquerade link (an ambiguous name canonicalizing to a wrapper,
+    /// A masquerade link (an ambiguous name canonicalizing to a launcher,
     /// e.g. `/usr/lib/ccache/cc` -> `ccache`) is the exception: it
     /// answers `--version` in the name it was invoked by, passing the
     /// flag through to the underlying compiler, so it is probed -- and
     /// cached -- under the invoked path. The canonical key would collapse
-    /// `cc` and `c++` onto the wrapper binary, whose answer depends on
+    /// `cc` and `c++` onto the launcher binary, whose answer depends on
     /// argv[0]. See docs/rationale/ambiguous-cc-version-probe.md.
     fn probe_canonical(&self, executable_path: &Path) -> Option<CompilerType> {
         let key = executable_path.canonicalize().unwrap_or_else(|_| executable_path.to_path_buf());
 
         if let Some(name) = key.file_name().and_then(|n| n.to_str())
-            && WRAPPER_NAMES.contains(&name)
+            && LAUNCHER_NAMES.contains(&name)
         {
             self.probe.probe(executable_path)
         } else {
@@ -310,7 +310,7 @@ include!(concat!(env!("OUT_DIR"), "/recognition.rs"));
 /// Compile-time initialized default regex patterns for compiler recognition.
 ///
 /// Built entirely from YAML-defined `recognize` entries, including the four
-/// compiler-launcher (wrapper) files: each contributes its own `(Wrapper,
+/// compiler-launcher files: each contributes its own `(Launcher,
 /// regex)` pattern matching only its own executable name(s), which is
 /// behaviorally equivalent to one combined regex since matching is a linear
 /// scan. Each entry maps a `CompilerType` to a regex that matches executable
@@ -516,10 +516,10 @@ mod tests {
         // CUDA with .exe extensions
         assert_eq!(recognizer.recognize(path("nvcc.exe")), Some(CompilerType::compiler("cuda")));
 
-        // Wrapper tools with .exe extensions
-        assert_eq!(recognizer.recognize(path("ccache.exe")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("distcc.exe")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("sccache.exe")), Some(CompilerType::Wrapper));
+        // Launcher tools with .exe extensions
+        assert_eq!(recognizer.recognize(path("ccache.exe")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("distcc.exe")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("sccache.exe")), Some(CompilerType::Launcher));
     }
 
     #[test]
@@ -880,16 +880,16 @@ mod tests {
 
     // Requirements: recognition-compiler-launchers
     #[test]
-    fn test_wrapper_recognition() {
+    fn test_launcher_recognition() {
         assert_recognition(&[
-            ("ccache", Some(CompilerType::Wrapper)),
-            ("distcc", Some(CompilerType::Wrapper)),
-            ("sccache", Some(CompilerType::Wrapper)),
-            ("icecc", Some(CompilerType::Wrapper)),
+            ("ccache", Some(CompilerType::Launcher)),
+            ("distcc", Some(CompilerType::Launcher)),
+            ("sccache", Some(CompilerType::Launcher)),
+            ("icecc", Some(CompilerType::Launcher)),
             // Full paths
-            ("/usr/bin/ccache", Some(CompilerType::Wrapper)),
-            ("/opt/distcc/bin/distcc", Some(CompilerType::Wrapper)),
-            // Non-wrapper executables don't match
+            ("/usr/bin/ccache", Some(CompilerType::Launcher)),
+            ("/opt/distcc/bin/distcc", Some(CompilerType::Launcher)),
+            // Non-launcher executables don't match
             ("ccache-fake", None),
             ("fake-distcc", None),
             ("not-sccache", None),
@@ -921,9 +921,9 @@ mod tests {
         assert_eq!(recognizer.recognize(path("clang")), Some(CompilerType::compiler("clang")));
         assert_eq!(recognizer.recognize(path("gfortran")), Some(CompilerType::compiler("gcc")));
 
-        // Test that wrapper executables don't have version patterns (as expected)
-        assert_eq!(recognizer.recognize(path("ccache")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("ccache-1.0")), None); // No version pattern for wrappers
+        // Test that launcher executables don't have version patterns (as expected)
+        assert_eq!(recognizer.recognize(path("ccache")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("ccache-1.0")), None); // No version pattern for launchers
 
         // Verify behaviorally that GCC patterns include a versioned variant:
         // a numeric-suffixed name resolves to GCC, while a non-numeric suffix
@@ -1370,19 +1370,19 @@ mod tests {
 
     // Requirements: recognition-ambiguous-name-probe, recognition-compiler-launchers
     #[test]
-    fn wrapper_basenames_are_never_probed_even_under_ambiguous_paths() {
+    fn launcher_basenames_are_never_probed_even_under_ambiguous_paths() {
         // ccache, distcc, sccache, icecc invoked by their own names must
-        // reach the regex (which returns CompilerType::Wrapper) so the
-        // launcher interpreter unwraps them; a wrapper's own name is not
+        // reach the regex (which returns CompilerType::Launcher) so the
+        // launcher interpreter unwraps them; a launcher's own name is not
         // ambiguous and must never enter the probe path.
         let probe = Box::new(FakeProbe::new());
         let probe_ptr: *const FakeProbe = &*probe;
         let recognizer = CompilerRecognizer::with_probe(CompilerHints::new(), probe);
 
-        assert_eq!(recognizer.recognize(path("ccache")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("distcc")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("sccache")), Some(CompilerType::Wrapper));
-        assert_eq!(recognizer.recognize(path("icecc")), Some(CompilerType::Wrapper));
+        assert_eq!(recognizer.recognize(path("ccache")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("distcc")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("sccache")), Some(CompilerType::Launcher));
+        assert_eq!(recognizer.recognize(path("icecc")), Some(CompilerType::Launcher));
 
         // SAFETY: probe_ptr points into the Box<FakeProbe> owned by recognizer,
         // which is alive and not moved here. calls() takes &self and only reads
@@ -1448,16 +1448,16 @@ mod tests {
     }
 
     // The masquerade contract: an ambiguous basename (`cc`) that
-    // canonicalizes to a wrapper binary is probed AS INVOKED -- the
+    // canonicalizes to a launcher binary is probed AS INVOKED -- the
     // masquerade binary answers `--version` in the name it was called
     // by, passing through to the underlying compiler, so probing the
-    // invoked path (not the canonical wrapper) yields the real
+    // invoked path (not the canonical launcher) yields the real
     // toolchain's banner.
     //
     // Requirements: recognition-ambiguous-name-probe
     #[test]
     #[cfg(unix)]
-    fn ambiguous_name_canonicalizing_to_masquerade_wrapper_is_probed_as_invoked() {
+    fn ambiguous_name_canonicalizing_to_masquerade_launcher_is_probed_as_invoked() {
         use std::os::unix::fs::symlink;
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1470,7 +1470,7 @@ mod tests {
         symlink(&launcher, &link).expect("symlink masquerade/cc -> ccache");
 
         // The canned answer is keyed by the INVOKED path: a hit proves the
-        // probe received it rather than the canonical wrapper path.
+        // probe received it rather than the canonical launcher path.
         let probe = Box::new(FakeProbe::new().answer(link.to_str().unwrap(), CompilerType::compiler("gcc")));
         let probe_ptr: *const FakeProbe = &*probe;
         let recognizer = CompilerRecognizer::with_probe(CompilerHints::new(), probe);
@@ -1486,14 +1486,14 @@ mod tests {
     }
 
     // Masquerade links cache under the invoked path, not the canonical
-    // one: `cc` and `c++` links to the same wrapper binary answer for
+    // one: `cc` and `c++` links to the same launcher binary answer for
     // different underlying compilers, so collapsing them onto the
-    // canonical wrapper key would return the first answer for both.
+    // canonical launcher key would return the first answer for both.
     //
     // Requirements: recognition-ambiguous-name-probe
     #[test]
     #[cfg(unix)]
-    fn masquerade_links_to_same_wrapper_are_probed_separately() {
+    fn masquerade_links_to_same_launcher_are_probed_separately() {
         use super::super::probe::CachingProbe;
         use std::os::unix::fs::symlink;
         use std::sync::Arc;

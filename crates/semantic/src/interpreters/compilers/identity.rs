@@ -12,7 +12,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-// Generated compiler-id data (KNOWN_IDS, WRAPPER_AS_NAMES) from
+// Generated compiler-id data (KNOWN_IDS, LAUNCHER_AS_NAMES) from
 // compilers/*.yaml. These are the sole accepted config `as:` spellings; the
 // resolution below validates against them instead of a hand-maintained
 // mirror of the family set. See compiler-family-definition.
@@ -48,12 +48,12 @@ impl fmt::Display for CompilerId {
 }
 
 /// The kind of tool Bear recognizes: a real compiler family (carrying its
-/// [`CompilerId`]) or a compiler launcher (wrapper). Mirrors the YAML `type:`
+/// [`CompilerId`]) or a compiler launcher. Mirrors the YAML `type:`
 /// field; the family set lives in data ([`KNOWN_IDS`]), not in this enum.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum CompilerType {
     Compiler(CompilerId),
-    Wrapper,
+    Launcher,
 }
 
 impl CompilerType {
@@ -66,7 +66,7 @@ impl CompilerType {
     /// is trusted generated data: `"wrapper"` names the launcher kind, every
     /// other value is a real compiler id.
     pub(crate) fn from_recognized_id(id: &'static str) -> Self {
-        if id == "wrapper" { CompilerType::Wrapper } else { CompilerType::compiler(id) }
+        if id == "wrapper" { CompilerType::Launcher } else { CompilerType::compiler(id) }
     }
 }
 
@@ -74,7 +74,7 @@ impl fmt::Display for CompilerType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CompilerType::Compiler(id) => fmt::Display::fmt(id, f),
-            CompilerType::Wrapper => f.write_str("wrapper"),
+            CompilerType::Launcher => f.write_str("wrapper"),
         }
     }
 }
@@ -89,7 +89,7 @@ pub enum SpellingError {
     #[error(
         "unknown compiler id {spelling:?}, expected one of: {}, wrapper, {}",
         KNOWN_IDS.join(", "),
-        WRAPPER_AS_NAMES.join(", ")
+        LAUNCHER_AS_NAMES.join(", ")
     )]
     Unknown { spelling: String },
 }
@@ -100,8 +100,8 @@ impl FromStr for CompilerType {
     fn from_str(spelling: &str) -> Result<Self, Self::Err> {
         // The four launchers share one runtime kind: "wrapper" plus each
         // launcher basename all resolve to it (see compiler-family-definition).
-        if spelling == "wrapper" || WRAPPER_AS_NAMES.contains(&spelling) {
-            return Ok(CompilerType::Wrapper);
+        if spelling == "wrapper" || LAUNCHER_AS_NAMES.contains(&spelling) {
+            return Ok(CompilerType::Launcher);
         }
         // A compiler family is its id, verbatim -- no aliases. Resolve to the
         // canonical `&'static str` so the value is unconstructible unvalidated.
@@ -136,21 +136,21 @@ mod tests {
     }
 
     #[test]
-    fn unknown_as_value_error_lists_wrapper_and_a_real_id() {
+    fn unknown_as_value_error_lists_launcher_and_a_real_id() {
         // The "expected one of" list must name every accepted `as:` value,
         // including the launcher spellings -- not just the compiler ids.
         let sut = "nope".parse::<CompilerType>().unwrap_err().to_string();
 
         assert!(sut.contains("unknown compiler id"), "message: {sut}");
         assert!(sut.contains(KNOWN_IDS[0]), "message should list a real id: {sut}");
-        assert!(sut.contains("wrapper"), "message should list the wrapper spelling: {sut}");
-        assert!(sut.contains(WRAPPER_AS_NAMES[0]), "message should list a launcher name: {sut}");
+        assert!(sut.contains("wrapper"), "message should list the \"wrapper\" spelling for launchers: {sut}");
+        assert!(sut.contains(LAUNCHER_AS_NAMES[0]), "message should list a launcher name: {sut}");
     }
 
     #[test]
     fn compiler_type_round_trips_through_its_spelling() {
         // Display then resolve yields the same value, for both kinds.
-        for sut in [CompilerType::compiler(KNOWN_IDS[0]), CompilerType::Wrapper] {
+        for sut in [CompilerType::compiler(KNOWN_IDS[0]), CompilerType::Launcher] {
             let spelling = sut.to_string();
 
             let back: CompilerType = spelling.parse().unwrap();
@@ -172,13 +172,13 @@ mod tests {
     }
 
     #[test]
-    fn every_launcher_spelling_resolves_to_the_wrapper_kind() {
-        // The wrapper kind: "wrapper" plus every launcher basename resolve to
-        // the one runtime CompilerType::Wrapper (see compiler-family-definition).
-        for spelling in std::iter::once("wrapper").chain(WRAPPER_AS_NAMES.iter().copied()) {
+    fn every_launcher_spelling_resolves_to_the_launcher_kind() {
+        // The launcher kind: "wrapper" plus every launcher basename resolve to
+        // the one runtime CompilerType::Launcher (see compiler-family-definition).
+        for spelling in std::iter::once("wrapper").chain(LAUNCHER_AS_NAMES.iter().copied()) {
             let sut = spelling.parse::<CompilerType>().unwrap();
 
-            assert_eq!(sut, CompilerType::Wrapper, "spelling: {spelling}");
+            assert_eq!(sut, CompilerType::Launcher, "spelling: {spelling}");
         }
     }
 
@@ -211,6 +211,6 @@ mod tests {
         assert_eq!(CompilerType::compiler("gcc").to_string(), "gcc");
         assert_eq!(CompilerType::compiler("clang_cl").to_string(), "clang_cl");
         assert_eq!(CompilerType::compiler("intel_fortran").to_string(), "intel_fortran");
-        assert_eq!(CompilerType::Wrapper.to_string(), "wrapper");
+        assert_eq!(CompilerType::Launcher.to_string(), "wrapper");
     }
 }

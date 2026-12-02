@@ -1049,13 +1049,13 @@ mod tests {
                 .contains("COMPILER_ENV_KEYS")
         );
         let wrappers_rs = std::fs::read_to_string(out_dir.path().join("wrappers.rs")).unwrap();
-        assert!(wrappers_rs.contains("WRAPPER_NAMES"));
-        assert!(wrappers_rs.contains("WRAPPER_OPTIONS"));
+        assert!(wrappers_rs.contains("LAUNCHER_NAMES"));
+        assert!(wrappers_rs.contains("LAUNCHER_OPTIONS"));
         assert!(wrappers_rs.contains("\"ccache\""));
         assert!(wrappers_rs.contains("\"distcc\""));
         let compiler_ids_rs = std::fs::read_to_string(out_dir.path().join("compiler_ids.rs")).unwrap();
         assert!(compiler_ids_rs.contains("KNOWN_IDS"));
-        assert!(compiler_ids_rs.contains("WRAPPER_AS_NAMES"));
+        assert!(compiler_ids_rs.contains("LAUNCHER_AS_NAMES"));
         assert!(compiler_ids_rs.contains("\"gcc\""));
         assert!(compiler_ids_rs.contains("\"ccache\""));
     }
@@ -1076,7 +1076,7 @@ mod tests {
             assert!(sut.contains(&format!("\"{}\"", launcher)), "missing launcher {launcher}");
         }
         assert!(sut.contains("KNOWN_IDS"));
-        assert!(sut.contains("WRAPPER_AS_NAMES"));
+        assert!(sut.contains("LAUNCHER_AS_NAMES"));
     }
 
     #[test]
