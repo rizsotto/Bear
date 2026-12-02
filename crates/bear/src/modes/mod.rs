@@ -34,10 +34,12 @@ use std::sync::Arc;
 /// The distinction between the input sources and output formats is handled by
 /// the producer and consumer configuration, not the mode itself.
 pub enum Mode {
+    /// Run the build and capture its events.
     Intercept(execution::Interceptor, args::BuildCommand),
+    /// Process an existing input, with no build.
     Replay(execution::Replayer),
     /// Print the compilers Bear recognizes, then exit. Consults no config
-    /// and reads no input -- handled like parse-sh, before config load.
+    /// and reads no input, so it is handled like parse-sh, before config load.
     PrintCompilers,
 }
 
@@ -47,7 +49,7 @@ impl Mode {
     /// For the modes that consume it, this loads the configuration (from
     /// `--config`, a default-location file, or built-in defaults), checks that
     /// the argument/configuration combination is valid, and builds the matching
-    /// mode instance -- returning a useful error otherwise.
+    /// mode instance. Returns a useful error otherwise.
     pub fn configure(context: context::Context, args: args::Arguments) -> Result<Self, ConfigurationError> {
         let args::Arguments { config: config_path, local_lookups, mode } = args;
 
@@ -73,7 +75,7 @@ impl Mode {
         log::info!("response-file inlining: {}", if inline_response_files { "on" } else { "off" });
 
         // Resolve every configured `as:` spelling once, here, so a typo fails
-        // at startup in every mode that reads configuration -- before a build
+        // at startup in every mode that reads configuration, before a build
         // starts. This is also the only place that sees both the config types
         // and the semantic types, so it owns the conversion between them.
         let hints = compiler_hints(&config.compilers, local_lookups)?;
@@ -228,6 +230,7 @@ pub enum Exit {
     Build(ExitStatus),
 }
 
+/// Why a mode could not be set up from the arguments and configuration.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigurationError {
     #[error("cannot listen for intercepted commands: {0}")]
@@ -242,9 +245,8 @@ pub enum ConfigurationError {
     InvalidConfiguration(String),
     #[error(transparent)]
     ConfigLoad(Box<config::ConfigError>),
-    /// Names the offending entry: serde used to point at the file and line,
-    /// and the path is the equivalent locator now that the schema layer no
-    /// longer resolves the spelling.
+    /// Names the offending entry by its path, because the schema layer does
+    /// not resolve the spelling and so cannot point at a file and line.
     #[error("Invalid compiler configuration for '{path}': {source}")]
     CompilerSpelling {
         path: String,
@@ -257,8 +259,7 @@ pub enum ConfigurationError {
 ///
 /// Every entry has its `as:` spelling resolved, including the ones marked
 /// `ignore: true`: they contribute no hint, but a typo in one still fails the
-/// run, the way it did when the configuration schema validated the spelling
-/// itself. An entry without `as:` is classified by the builder.
+/// run. An entry without `as:` is classified by the builder.
 fn compiler_hints(
     compilers: &[config::Compiler],
     local_lookups: bool,

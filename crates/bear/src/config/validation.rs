@@ -198,6 +198,7 @@ impl Validator<PathFormat> for PathFormat {
     /// - The relative format is not supported for directory
     /// - When directory is canonical, file can't be absolute
     /// - When directory is absolute, file can't be canonical
+    /// - When directory is as-is, file must be as-is too
     fn validate(config: &PathFormat) -> Result<(), Self::Error> {
         use PathResolver::*;
 

@@ -12,7 +12,7 @@
 //! The iterator yields `Result<Token, TokenError>`: a [`TokenError::Skip`]
 //! marks an unsupported construct and is a recoverable item, not stream
 //! termination. The tokenizer keeps scanning the rest of the line after
-//! yielding one -- stopping would blind it to a later `<<` on the same
+//! yielding one. Stopping would blind it to a later `<<` on the same
 //! line, and the here-document body would then be lexed as commands.
 //! Deciding what to discard after a skip is the parser's job (it drains to
 //! the next [`Token::Newline`]). A [`TokenError::Io`] read failure is
@@ -122,7 +122,7 @@ impl fmt::Display for SkipReason {
 
 /// Streaming tokenizer over shell command text, consuming any buffered
 /// reader one logical line at a time (backslash-newline continuations
-/// joined), so memory is bounded by the longest logical line -- nothing is
+/// joined), so memory is bounded by the longest logical line. Nothing is
 /// accumulated across lines but the here-doc delimiter queue. Quote state
 /// can never leak across a newline: an unclosed quote at end of line is an
 /// [`SkipReason::UnterminatedQuote`] skip, per the line-oriented contract.
@@ -183,7 +183,7 @@ impl<R: io::BufRead> Tokenizer<R> {
             // data, not commands: they must never be tokenized, or they
             // would fabricate execution events. Pragmatic match: leading
             // tabs are stripped before comparing (the `<<-` rule, applied
-            // without tracking the dash), but nothing else -- to real sh a
+            // without tracking the dash), but nothing else: to real sh a
             // space-indented or trailing-decorated delimiter is body, and
             // ending the body early would tokenize its remaining lines.
             if text.trim_start_matches('\t') == delimiter {
@@ -400,7 +400,7 @@ impl LineScanner<'_> {
             self.advance();
         }
 
-        // Dup form: `N>&M`, `>&2`, `2>&-` -- the whole token is the
+        // Dup form: `N>&M`, `>&2`, `2>&-`: the whole token is the
         // redirect, no separate target word follows.
         if self.peek() == Some('&') {
             self.advance();
@@ -418,7 +418,7 @@ impl LineScanner<'_> {
 
     /// Consumes and discards a redirect's target word, whether fused
     /// (`>file`) or separated by whitespace (`> file`). Targets are
-    /// discarded uninspected -- an expansion or substitution inside one
+    /// discarded uninspected. An expansion or substitution inside one
     /// does not skip the line, because the command's argv is still fully
     /// known and only the redirect path is unresolved (see the contract's
     /// redirection clause). The one exception is an unterminated quote or
@@ -549,7 +549,7 @@ impl LineScanner<'_> {
                             // The whole substitution is one shell word even
                             // when it contains spaces: consume to the
                             // matching parenthesis so no fragment of it can
-                            // leak out as a separate word -- or, after a
+                            // leak out as a separate word, or, after a
                             // discarded redirect target, as a fabricated
                             // argument.
                             if !self.consume_balanced(&mut text, '(', ')') {
@@ -683,7 +683,7 @@ fn parse_make_marker(line: &str) -> Option<Marker> {
 /// Returns the text after `marker` when `line` starts with a program-name
 /// prefix (optionally followed by `[<n>]`) immediately followed by
 /// `marker`. The prefix itself is not validated beyond "non-empty,
-/// contains no ':'" -- `make`, `gmake`, `make[1]` all qualify.
+/// contains no ':'": `make`, `gmake`, `make[1]` all qualify.
 fn find_after_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
     let idx = line.find(marker)?;
     let prefix = &line[..idx];
@@ -693,9 +693,9 @@ fn find_after_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
     Some(&line[idx + marker.len()..])
 }
 
-/// Strips one layer of quoting from the start of `rest` -- `'...'`,
+/// Strips one layer of quoting from the start of `rest`: `'...'`,
 /// `` `...' `` (older GNU make's backtick-open/single-close form), or
-/// `"..."` -- and returns the inner path. Trailing text after the closing
+/// `"..."`, and returns the inner path. Trailing text after the closing
 /// quote (there should be none) is ignored.
 fn extract_quoted_path(rest: &str) -> Option<String> {
     let mut chars = rest.chars();

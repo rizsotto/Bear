@@ -270,8 +270,8 @@ pub enum ParseError {
 /// The application can be run in intercept mode, semantic mode, parse-sh
 /// mode, or the default mode where both intercept and semantic are executed.
 pub fn cli() -> Command {
-    // The binary is `bear-driver` but users invoke it as `bear` via a
-    // shell wrapper, so we hardcode the user-facing name instead of
+    // The binary is `bear-driver` but users invoke it as `bear` via the
+    // installed entry script, so we hardcode the user-facing name instead of
     // letting `command!()` pick up CARGO_BIN_NAME. `bin_name` has to be
     // set as well: `name` labels the command, while usage and error
     // messages are rendered from `bin_name`, which clap otherwise takes

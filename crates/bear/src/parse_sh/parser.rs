@@ -72,7 +72,7 @@ const KEYWORDS: &[&str] =
     &["case", "for", "while", "until", "if", "do", "done", "then", "else", "elif", "fi", "esac", "function"];
 
 /// The streaming parser: an [`Iterator`] of parsed [`Event`]s over the
-/// tokenizer's output. A lightweight state machine -- its only buffers are
+/// tokenizer's output. A lightweight state machine: its only buffers are
 /// the current command's words, the current line's not-yet-committed
 /// executions (a skip must still be able to poison the line), and the
 /// `ready` handover queue, all bounded by one logical line.
@@ -103,7 +103,7 @@ pub struct Parser<'a, R> {
     command_line: usize,
     /// Opening physical lines of `{` groups currently open, innermost
     /// last. A `{ ...; }` group runs in the current shell, so it needs no
-    /// state snapshot -- the stack only tracks nesting depth so a `}`
+    /// state snapshot. The stack only tracks nesting depth so a `}`
     /// with no matching `{`, and a `{` still open at end of input, are
     /// caught as unbalanced braces. Persists across lines: groups may
     /// span newlines.
@@ -171,7 +171,7 @@ impl<R> Parser<'_, R> {
             Token::Word(word) => {
                 // Group braces are reserved words only in command position
                 // (no words pending on the current command). They must be
-                // tracked even while draining -- see `accept_brace` -- so
+                // tracked even while draining (see `accept_brace`), so
                 // brace handling runs before the drain gate; everything
                 // else on a drained line is discarded.
                 if self.words.is_empty() && (word.text == "{" || word.text == "}") {
@@ -191,9 +191,9 @@ impl<R> Parser<'_, R> {
     /// unrelated skip on one line (`{ gcc $X a.c; }`) would desync: the
     /// `{` is recorded before the skip, and swallowing the `}` after it
     /// would leak a phantom "still open" entry and fabricate an
-    /// unbalanced-brace report. So a close is always honored -- it may
-    /// balance a real earlier open, and over-popping is a harmless skip
-    /// -- while an open is ignored once draining, because the drained
+    /// unbalanced-brace report. So a close is always honored: it may
+    /// balance a real earlier open, and over-popping is a harmless skip,
+    /// while an open is ignored once draining, because the drained
     /// text's command position is untrustworthy and a spurious open would
     /// itself fabricate the imbalance. Any leading assignment before a
     /// brace is meaningless (`sh` rejects `VAR=x {`) and is discarded.
@@ -295,7 +295,7 @@ impl<R> Parser<'_, R> {
     /// A bare `cd` leaves the model unchanged (the real target would be
     /// `$HOME`, which an expansion-bearing line never reaches anyway).
     /// `cd -` restores the previous directory when one is known and is a
-    /// loud skip otherwise -- the `-` is an OLDPWD reference, never a
+    /// loud skip otherwise. The `-` is an OLDPWD reference, never a
     /// directory name to join.
     fn apply_cd(&mut self) {
         let Some(target) = self.words.get(1) else {
@@ -867,7 +867,7 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn a_quoted_value_split_by_a_real_newline_yields_no_fabricated_executions() {
-        // `gcc 'a` / `b' foo.c` -- quote state never crosses a newline, so
+        // `gcc 'a` / `b' foo.c`: quote state never crosses a newline, so
         // the quote that spans one never gets to close: each half must be
         // skipped loudly as UnterminatedQuote, and neither half may
         // fabricate a command.

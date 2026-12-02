@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! The producer, consumer and executor pipeline behind the modes.
+//!
+//! [`Interceptor`] runs a build while its events flow from a producer to a
+//! consumer. [`Replayer`] runs a producer that reads an existing input (an
+//! events file or shell text) into a consumer, with no build.
+
 use super::Exit;
 use crate::args::BuildCommand;
 use crate::environment::execution_from_build_command;
@@ -27,9 +33,6 @@ const INTERCEPT_CHANNEL_CAPACITY: usize = 1024;
 const REPLAY_CHANNEL_CAPACITY: usize = 10;
 
 /// A trait for consuming events from a channel-based stream.
-///
-/// # Thread Safety
-/// Implementers must be `Send` to allow usage across thread boundaries.
 #[cfg_attr(test, mockall::automock)]
 pub trait Consumer: Send {
     /// Consumes all items from the receiver until the channel is closed.
@@ -41,20 +44,10 @@ pub trait Consumer: Send {
     /// The consumer writes its output but does not publish it: only the
     /// caller knows whether the whole run succeeded, so it commits the
     /// returned file or drops it to roll it back.
-    ///
-    /// # Arguments
-    /// * `receiver` - Channel receiver to consume items from
-    ///
-    /// # Returns
-    /// * `Ok(AtomicFile)` - All items were written, the output waits for the commit
-    /// * `Err(DynError)` - An error occurred during processing
     fn consume(self: Box<Self>, receiver: Receiver<intercept::Execution>) -> Result<AtomicFile, DynError>;
 }
 
 /// A trait for producing events to a channel-based stream.
-///
-/// # Thread Safety
-/// Implementers must be `Send + Sync` to allow usage across thread boundaries.
 #[cfg_attr(test, mockall::automock)]
 pub trait Producer: Send + Sync {
     /// Produces items by sending them through the provided sender.
@@ -62,27 +55,13 @@ pub trait Producer: Send + Sync {
     /// This is a blocking operation that continues until all items are produced
     /// or an error occurs. The producer should close the sender when finished
     /// to signal completion to consumers.
-    ///
-    /// # Arguments
-    /// * `sender` - Channel sender to produce items to
-    ///
-    /// # Returns
-    /// * `Ok(())` - All items were successfully produced
-    /// * `Err(DynError)` - An error occurred during production
     fn produce(&self, sender: SyncSender<intercept::Execution>) -> Result<(), DynError>;
 }
 
 /// A trait for cancelling ongoing operations.
-///
-/// # Thread Safety
-/// Implementers must be `Send + Sync` to allow usage across thread boundaries.
 #[cfg_attr(test, mockall::automock)]
 pub trait Cancellable: Send + Sync {
     /// Cancels the ongoing operation.
-    ///
-    /// # Returns
-    /// * `Ok(())` - Cancellation was successful
-    /// * `Err(DynError)` - An error occurred during cancellation
     fn cancel(&self) -> Result<(), DynError>;
 }
 
@@ -107,14 +86,8 @@ pub trait Executor {
     /// During execution, the command and its subprocesses may be intercepted
     /// by Bear's interception mechanisms.
     ///
-    /// # Arguments
-    /// * `command` - The build command to execute
-    /// * `signals` - The process's signal source, forwarded to the build
-    ///
-    /// # Returns
-    /// * `Ok(Outcome)` - The build completed with the given exit status, and
-    ///   the outcome tells whether Bear was interrupted meanwhile
-    /// * `Err(SuperviseError)` - An error occurred during execution
+    /// `signals` is the process's signal source, forwarded to the build. The
+    /// outcome tells whether Bear was interrupted meanwhile.
     fn run(
         &self,
         command: BuildCommand,
@@ -149,6 +122,8 @@ pub struct WhenInterrupted {
 }
 
 impl Interceptor {
+    /// `when_interrupted` decides the output when the build is interrupted
+    /// and does not exit `0`.
     pub fn new(
         producer: Arc<dyn CancellableProducer>,
         consumer: Box<dyn Consumer>,
@@ -160,16 +135,9 @@ impl Interceptor {
 
     /// Runs live command interception for the given build command.
     ///
-    /// # Arguments
-    /// * `command` - The build command to execute with interception
-    /// * `signals` - The process's signal source, forwarded to the build
-    /// * `after_build` - Takes the signal source back as soon as the build
-    ///   has ended, before the output is committed
-    ///
-    /// # Returns
-    /// * `Ok(Exit::Build(status))` - All operations completed, and the build
-    ///   ended with `status`
-    /// * `Err(RuntimeError)` - An error occurred in any component
+    /// `signals` is the process's signal source, forwarded to the build.
+    /// `after_build` takes it back as soon as the build has ended, before the
+    /// output is committed. On success the result carries the build's status.
     pub fn run<S>(
         self,
         command: BuildCommand,
@@ -181,7 +149,8 @@ impl Interceptor {
     {
         let (sender, receiver) = sync_channel::<intercept::Execution>(INTERCEPT_CHANNEL_CAPACITY);
 
-        // Inject the initial command as the first execution
+        // The receiver is alive and the channel has room, so the send cannot
+        // fail or block.
         let _ = sender.send(execution_from_build_command(&command));
 
         let producer_thread = {
@@ -242,15 +211,12 @@ pub struct Replayer {
 }
 
 impl Replayer {
+    /// Pairs a producer with the consumer that processes its events.
     pub fn new(producer: Box<dyn Producer>, consumer: Box<dyn Consumer>) -> Self {
         Self { producer, consumer }
     }
 
     /// Replays stored intercept events through the processing pipeline.
-    ///
-    /// # Returns
-    /// * `Ok(ExitCode::SUCCESS)` - All events were successfully replayed
-    /// * `Err(RuntimeError)` - An error occurred during replay (most likely IO error)
     pub fn run(self) -> Result<ExitCode, RuntimeError> {
         let (sender, receiver) = sync_channel::<intercept::Execution>(REPLAY_CHANNEL_CAPACITY);
 

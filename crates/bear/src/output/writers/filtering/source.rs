@@ -83,7 +83,8 @@ struct CompiledFileRule {
 /// based on source file paths, directory-based rules, and filename-glob rules.
 #[derive(Debug)]
 pub(crate) struct SourceEntryFilter {
-    /// The source filter configuration containing directory rules.
+    /// The source filter configuration: directory rules, filename-glob rules
+    /// and the `only_existing_files` switch.
     config: SourceFilter,
     /// Filename-glob rules, compiled once from `config.files`.
     file_rules: Vec<CompiledFileRule>,

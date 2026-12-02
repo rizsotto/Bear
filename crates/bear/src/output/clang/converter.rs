@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Command to compilation database entry conversion functionality.
+//! Recognized call to compilation database entry conversion.
 //!
 //! The [`CommandConverter`] formats the compile steps of a recognized call
 //! into clang compilation database [`Entry`] objects. Which steps a call has,
@@ -12,13 +12,12 @@
 use super::Entry;
 use super::path_format::{ResolveFn, resolver_for};
 use crate::config;
-use log::warn;
 use semantic::{Argument, Recognized, Role, Step};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-/// A command whose working directory cannot be formatted, so none of its
-/// entries can be produced.
+/// A recognized call whose working directory cannot be formatted, so none of
+/// its entries can be produced.
 #[derive(Debug)]
 pub struct UnresolvedDirectory {
     pub directory: PathBuf,
@@ -26,10 +25,10 @@ pub struct UnresolvedDirectory {
     pub reason: String,
 }
 
-/// Converts commands into compilation database entries.
+/// Converts recognized calls into compilation database entries.
 ///
-/// This converter takes format configuration during construction and uses it
-/// to convert commands into appropriately formatted entries.
+/// The format configuration is given at construction and applies to every
+/// entry.
 pub struct CommandConverter {
     format: config::EntryFormat,
     directory_resolver: ResolveFn,
@@ -57,7 +56,7 @@ impl CommandConverter {
         Self { format, directory_resolver, file_resolver }
     }
 
-    /// Converts a compiler command into compilation database entries.
+    /// Converts a recognized call into compilation database entries.
     ///
     /// Test helper: an unresolvable directory yields no entries.
     #[cfg(test)]
@@ -65,7 +64,7 @@ impl CommandConverter {
         self.try_convert(recognized).unwrap_or_default()
     }
 
-    /// Converts a compiler command into compilation database entries.
+    /// Converts a recognized call into compilation database entries.
     ///
     /// Fails when the working directory cannot be formatted; the error lists
     /// the source files whose entries are dropped because of it.
@@ -93,6 +92,7 @@ impl CommandConverter {
                 });
             }
         };
+        // All compile steps of one call share the same output.
         let output_file = self.create_output_file(&formatted_directory, compiles[0].2);
         Ok(compiles
             .into_iter()
@@ -143,7 +143,7 @@ impl CommandConverter {
         match (self.file_resolver)(formatted_directory, output_path) {
             Ok(formatted_path) => Some(formatted_path),
             Err(e) => {
-                warn!("Failed to format output file path {}: {}", output_path.display(), e);
+                log::warn!("Failed to format output file path {}: {}", output_path.display(), e);
                 Some(output_path.to_path_buf())
             }
         }
@@ -156,7 +156,7 @@ impl CommandConverter {
         match (self.file_resolver)(formatted_directory, source_file_path) {
             Ok(formatted_path) => formatted_path,
             Err(e) => {
-                warn!("Failed to format source file path {}: {}", source_file_path.display(), e);
+                log::warn!("Failed to format source file path {}: {}", source_file_path.display(), e);
                 source_file_path.to_path_buf()
             }
         }
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn test_command_converter_public_api() {
-        // Test that CommandConverter can be used as a public API
+        // An entry from the converter passes `Entry::validate`.
         let sut = {
             let format = Format {
                 paths: PathFormat::default(),
@@ -435,7 +435,6 @@ mod tests {
         let result = sut.convert(&command);
 
         assert_eq!(result.len(), 1);
-        // Verify the entry is valid using the public API
         assert!(result[0].validate().is_ok());
     }
 
@@ -807,7 +806,7 @@ mod tests {
             CommandConverter::new(format)
         };
 
-        // Test that all three formatting methods work consistently
+        // The directory, source and output paths are all formatted.
         let command = Recognized::from_strings(
             "/home/user",
             "gcc",
@@ -824,14 +823,13 @@ mod tests {
 
         let entry = &result[0];
 
-        // Verify all three formatting methods produced results:
-        // 1. Working directory formatting
+        // Working directory
         assert_eq!(entry.directory, PathBuf::from("/home/user"));
 
-        // 2. Source file formatting
+        // Source file
         assert_eq!(entry.file, PathBuf::from("main.c"));
 
-        // 3. Output file formatting
+        // Output file
         assert_eq!(entry.output, Some(PathBuf::from("main.o")));
 
         // Verify the command includes the formatted paths
