@@ -16,13 +16,18 @@ Where tests live and how to write them.
 
 ## Style
 
-- **Name the subject under test `sut`.** Whatever the test exercises - the
-  function result, the struct instance, the parsed value - binds to a
-  variable named `sut`, so every test reads the same way.
+- **Name the system under test `sut`, and what it returns `result`.** `sut`
+  is the thing the test exercises, such as the struct instance. A free
+  function has nothing to bind: call it directly. What the act step
+  computes binds to `result`, so every test reads the same way:
+  `let result = sut.convert(input); assert_eq!(result, expected);`. A
+  fixture is scaffolding, not the system under test: it binds to
+  `fixture`, never `sut`.
 - **Separate prepare from execute and verify.** Structure each test as
-  arrange / act / assert: set up inputs first, then produce `sut`, then
-  assert on it. Keep the three phases visually distinct (blank lines, or
-  `// arrange` / `// act` / `// assert` comments when it aids reading).
+  arrange / act / assert: set up `sut` and its inputs first, then produce
+  `result`, then assert on it. Keep the three phases visually distinct
+  (blank lines, or `// arrange` / `// act` / `// assert` comments when it
+  aids reading).
 - **Drive input-only variations from a table.** When several tests differ
   only in their inputs and expected outputs, do not copy-paste the test
   body. Collect `(input, expected)` tuples in a list and loop over them,
