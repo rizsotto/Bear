@@ -399,9 +399,28 @@ mod tests {
             TestEnvp { strings, ptrs }
         }
 
-        /// Get a pointer to the envp array.
-        fn as_ptr(&self) -> *const *const c_char {
-            self.ptrs.as_ptr()
+        fn parse_state(&self) -> Option<PreloadState> {
+            // SAFETY: ptrs is null-terminated and its entries point into strings, which
+            // self owns. The borrow of self keeps both alive for the call.
+            unsafe { from_envp(self.ptrs.as_ptr()) }
+        }
+
+        fn in_session(&self, ctx: &SessionContext) -> bool {
+            // SAFETY: ptrs is null-terminated and its entries point into strings, which
+            // self owns. The borrow of self keeps both alive for the call.
+            unsafe { in_session(ctx, self.ptrs.as_ptr()) }
+        }
+
+        fn doctor(&self, ctx: &SessionContext) -> Result<DoctoredEnvironment, c_int> {
+            // SAFETY: ptrs is null-terminated and its entries point into strings, which
+            // self owns. The borrow of self keeps both alive for the call.
+            unsafe { DoctoredEnvironment::from_envp(ctx, self.ptrs.as_ptr()) }
+        }
+
+        fn init_session(&self) -> Option<Address> {
+            // SAFETY: ptrs is null-terminated and its entries point into strings, which
+            // self owns. The borrow of self keeps both alive for the call.
+            unsafe { init_session_from_envp(self.ptrs.as_ptr()) }
         }
     }
 
@@ -432,9 +451,7 @@ mod tests {
     fn test_from_envp_returns_none_when_intercept_state_not_found() {
         let envp = TestEnvp::new(&["PATH=/usr/bin", "HOME=/home/user", "SHELL=/bin/sh"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_none());
     }
 
@@ -442,9 +459,7 @@ mod tests {
     fn test_from_envp_returns_none_for_empty_environment() {
         let envp = TestEnvp::new(&[]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_none());
     }
 
@@ -452,9 +467,7 @@ mod tests {
     fn test_from_envp_returns_none_for_invalid_json() {
         let envp = TestEnvp::new(&["PATH=/usr/bin", "BEAR_INTERCEPT=invalid_json_here", "HOME=/home/user"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_none());
     }
 
@@ -467,9 +480,7 @@ mod tests {
             TestEnvp::new(&["PATH=/usr/bin", &intercept_entry, "HOME=/home/user"])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_some());
 
         let parsed_state = result.unwrap();
@@ -485,9 +496,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry, "PATH=/usr/bin"])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_some());
         assert_eq!(result.unwrap(), state);
     }
@@ -501,9 +510,7 @@ mod tests {
             TestEnvp::new(&["PATH=/usr/bin", "HOME=/home/user", &intercept_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_some());
         assert_eq!(result.unwrap(), state);
     }
@@ -524,9 +531,7 @@ mod tests {
 
         let envp = TestEnvp::new(&["PATH=/usr/bin", &preload_entry]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(!result);
     }
 
@@ -538,9 +543,7 @@ mod tests {
 
         let envp = TestEnvp::new(&["PATH=/usr/bin", &intercept_entry]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(!result);
     }
 
@@ -561,9 +564,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry, &preload_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(!result);
     }
 
@@ -579,9 +580,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry, &preload_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(!result);
     }
 
@@ -596,9 +595,7 @@ mod tests {
             TestEnvp::new(&["PATH=/usr/bin", &intercept_entry, &preload_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(result);
     }
 
@@ -615,9 +612,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry, &preload_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(result);
     }
 
@@ -626,9 +621,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&[]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(!result);
     }
 
@@ -652,9 +645,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&["PATH=/usr/bin", "HOME=/home/user", "SHELL=/bin/sh"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -672,9 +663,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&["PATH=/usr/bin"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -691,9 +680,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&["PATH=/usr/bin"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -713,9 +700,7 @@ mod tests {
             TestEnvp::new(&["PATH=/usr/bin", &existing_preload])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -743,9 +728,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&["PATH=/usr/bin"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -774,9 +757,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&["PATH=/usr/bin", "HOME=/home/user"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -798,9 +779,7 @@ mod tests {
     fn test_init_session_from_envp_returns_none_when_not_found() {
         let envp = TestEnvp::new(&["PATH=/usr/bin", "HOME=/home/user"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { init_session_from_envp(envp.as_ptr()) };
+        let result = envp.init_session();
         assert!(result.is_none());
     }
 
@@ -815,9 +794,7 @@ mod tests {
             TestEnvp::new(&["MALFORMED_ENTRY", &intercept_entry, "PATH=/usr/bin"])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         // Should still find the valid state
         assert!(result.is_some());
         assert_eq!(result.unwrap(), state);
@@ -834,9 +811,7 @@ mod tests {
             TestEnvp::new(&["MALFORMED", &intercept_entry, &preload_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { in_session(&ctx, envp.as_ptr()) };
+        let result = envp.in_session(&ctx);
         assert!(result);
     }
 
@@ -846,9 +821,7 @@ mod tests {
         // Entry with value containing equals signs
         let envp = TestEnvp::new(&["MY_VAR=value=with=equals", "PATH=/usr/bin"]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
@@ -872,9 +845,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { from_envp(envp.as_ptr()) };
+        let result = envp.parse_state();
         assert!(result.is_some());
 
         let parsed = result.unwrap();
@@ -895,9 +866,7 @@ mod tests {
             TestEnvp::new(&[&intercept_entry])
         };
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let sut = unsafe { from_envp(envp.as_ptr()) };
+        let sut = envp.parse_state();
 
         assert_eq!(sut, Some(state));
     }
@@ -908,9 +877,7 @@ mod tests {
         let ctx = create_test_ctx();
         let envp = TestEnvp::new(&[]);
 
-        // SAFETY: envp holds the CStrings it points into, and it outlives this
-        // call. The array is null-terminated.
-        let result = unsafe { DoctoredEnvironment::from_envp(&ctx, envp.as_ptr()) };
+        let result = envp.doctor(&ctx);
         assert!(result.is_ok());
 
         let doctored = result.unwrap();
