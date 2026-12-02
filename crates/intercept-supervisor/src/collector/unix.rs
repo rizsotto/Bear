@@ -160,12 +160,12 @@ mod tests {
         set_mode(&nested, 0o755);
 
         for base in [private.path(), nested.as_path()] {
-            let sut = Collector::new(&[base.to_path_buf()], SocketAccess::All, false)
+            let result = Collector::new(&[base.to_path_buf()], SocketAccess::All, false)
                 .err()
                 .expect("others cannot enter the base")
                 .to_string();
-            assert!(sut.contains(&private.path().display().to_string()), "{sut}");
-            assert!(sut.contains("intercept.socket.access to owner"), "{sut}");
+            assert!(result.contains(&private.path().display().to_string()), "{result}");
+            assert!(result.contains("intercept.socket.access to owner"), "{result}");
         }
         assert_eq!(entries(&nested), 0);
         let (_collector, _address) = open_in(private.path(), SocketAccess::Owner);
@@ -181,9 +181,9 @@ mod tests {
         std::os::unix::fs::symlink(open.path(), &link).unwrap();
 
         for access in [SocketAccess::Owner, SocketAccess::All] {
-            let (_collector, sut) = open_in(&link, access);
+            let (_collector, address) = open_in(&link, access);
 
-            assert!(socket_path(&sut).starts_with(real(open.path())), "case: {access:?}: {sut}");
+            assert!(socket_path(&address).starts_with(real(open.path())), "case: {access:?}: {address}");
         }
     }
 
@@ -196,9 +196,9 @@ mod tests {
         let link = open.path().join("link");
         std::os::unix::fs::symlink(private.path(), &link).unwrap();
 
-        let sut = Collector::new(&[link], SocketAccess::All, false);
+        let result = Collector::new(&[link], SocketAccess::All, false);
 
-        assert!(sut.is_err());
+        assert!(result.is_err());
     }
 
     // Requirements: interception-report-channel
@@ -274,9 +274,9 @@ mod tests {
     fn no_usable_base_is_an_error_naming_the_path_when_not_allowed() {
         let bases = [PathBuf::from("/nonexistent/bear/base")];
 
-        let sut = Collector::new(&bases, SocketAccess::Owner, false);
+        let result = Collector::new(&bases, SocketAccess::Owner, false);
 
-        let message = sut.err().expect("no base works").to_string();
+        let message = result.err().expect("no base works").to_string();
         assert!(message.contains("/nonexistent/bear/base"), "{message}");
         assert!(Collector::new(&[], SocketAccess::Owner, false).is_err());
     }
@@ -322,8 +322,8 @@ mod tests {
         let (collector, address) = open_in(base.path(), SocketAccess::Owner);
         std::fs::remove_file(socket_path(&address)).unwrap();
 
-        let sut = collector.shutdown();
+        let result = collector.shutdown();
 
-        assert!(sut.is_err());
+        assert!(result.is_err());
     }
 }

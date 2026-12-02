@@ -74,19 +74,19 @@ mod tests {
         track(&path, || std::fs::write(&path, "x")).unwrap();
         let tracked_after_track = is_tracked(&path);
         untrack(&path, || std::fs::remove_file(&path).unwrap());
-        let sut = is_tracked(&path);
+        let result = is_tracked(&path);
 
         assert!(tracked_after_track);
-        assert!(!sut);
+        assert!(!result);
     }
 
     #[test]
     fn test_track_does_not_record_a_failed_create() {
         let path = Path::new("/nonexistent/failed");
 
-        let sut = track(path, || Err::<(), _>("failed"));
+        let result = track(path, || Err::<(), _>("failed"));
 
-        assert_eq!(sut, Err("failed"));
+        assert_eq!(result, Err("failed"));
         assert!(!is_tracked(path));
     }
 

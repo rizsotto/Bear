@@ -468,9 +468,9 @@ mod tests {
         let mut buffer = Vec::new();
         WrapperConfigWriter::write(&original_config, &mut buffer).unwrap();
 
-        let sut = WrapperConfigReader::read(Cursor::new(buffer)).unwrap();
+        let result = WrapperConfigReader::read(Cursor::new(buffer)).unwrap();
 
-        assert_eq!(sut, original_config);
+        assert_eq!(result, original_config);
     }
 
     #[test]

@@ -618,12 +618,12 @@ mod tests {
             let from_kernel =
                 signals.iter().map(|signal| Received { signal: *signal, from_kernel: true }).collect();
 
-            let sut = not_from_kernel(from_kernel);
+            let result = not_from_kernel(from_kernel);
 
             let expected: Vec<Received> =
                 signals.iter().map(|signal| Received { signal: *signal, from_kernel: false }).collect();
-            assert_eq!(sut, expected, "signals: {signals:?}");
-            for received in sut {
+            assert_eq!(result, expected, "signals: {signals:?}");
+            for received in result {
                 assert!(relays(received.signal, received.from_kernel, true), "{received:?} is skipped");
             }
         }
@@ -645,9 +645,9 @@ mod tests {
         for (queued, changed, expected) in cases {
             let input = format!("{queued:?} then {changed:?}");
 
-            let sut = termination_first(queued, changed);
+            let result = termination_first(queued, changed);
 
-            assert_eq!(sut, expected, "{input}");
+            assert_eq!(result, expected, "{input}");
         }
     }
 
@@ -660,9 +660,9 @@ mod tests {
             (libc::SIGQUIT, "interrupted by SIGQUIT; stopped before finishing"),
         ];
         for (signal, expected) in cases {
-            let sut = abort_warning(signal);
+            let result = abort_warning(signal);
 
-            assert_eq!(sut, expected, "signal: {signal}");
+            assert_eq!(result, expected, "signal: {signal}");
         }
     }
 
@@ -675,9 +675,9 @@ mod tests {
             (&[], None),
         ];
         for (signals, expected) in cases {
-            let sut = first_termination(signals);
+            let result = first_termination(signals);
 
-            assert_eq!(sut, expected, "signals: {signals:?}");
+            assert_eq!(result, expected, "signals: {signals:?}");
         }
     }
 
@@ -688,10 +688,10 @@ mod tests {
         for (code, expect_success) in cases {
             let (mut command, probe) = shell(&format!("echo $$; exit {code}"));
 
-            let sut = supervise(&mut command, probe.exits()).expect("supervise failed").status;
+            let result = supervise(&mut command, probe.exits()).expect("supervise failed").status;
 
-            assert_eq!(sut.success(), expect_success, "exit {code} success mismatch");
-            assert_eq!(sut.code(), Some(code), "exit {code} code mismatch");
+            assert_eq!(result.success(), expect_success, "exit {code} success mismatch");
+            assert_eq!(result.code(), Some(code), "exit {code} code mismatch");
         }
     }
 
@@ -699,9 +699,9 @@ mod tests {
     fn ended_source_waits_for_the_child() {
         let (mut command, probe) = shell("read _; exit 3");
 
-        let sut = supervise(&mut command, probe.release()).expect("supervise failed").status;
+        let result = supervise(&mut command, probe.release()).expect("supervise failed").status;
 
-        assert_eq!(sut.code(), Some(3));
+        assert_eq!(result.code(), Some(3));
     }
 
     #[test]
@@ -711,9 +711,9 @@ mod tests {
         for signal in cases {
             let (mut command, probe) = shell("echo $$; exec cat");
 
-            let sut = supervise(&mut command, probe.signal(signal)).expect("supervise failed").status;
+            let result = supervise(&mut command, probe.signal(signal)).expect("supervise failed").status;
 
-            assert_eq!(sut.signal(), Some(signal), "signal {signal}");
+            assert_eq!(result.signal(), Some(signal), "signal {signal}");
         }
     }
 
@@ -724,24 +724,24 @@ mod tests {
         // stops it, so no orphan is left.
         let (mut command, probe) = shell("trap 'kill $!; exit 5' TERM; sleep 60 & echo $$; wait; exit 0");
 
-        let sut = supervise(&mut command, probe.signal(libc::SIGTERM)).expect("supervise failed");
+        let result = supervise(&mut command, probe.signal(libc::SIGTERM)).expect("supervise failed");
 
-        assert!(sut.interrupted);
-        assert_eq!(sut.status.code(), Some(5));
+        assert!(result.interrupted);
+        assert_eq!(result.status.code(), Some(5));
     }
 
     #[test]
     fn waits_for_a_build_that_ignores_the_signal() {
         let (mut command, probe) = shell("trap '' TERM; echo $$; read _; exit 3");
 
-        let sut = supervise(
+        let result = supervise(
             &mut command,
             probe.signal_then_release(Received { signal: libc::SIGTERM, from_kernel: false }),
         )
         .expect("supervise failed")
         .status;
 
-        assert_eq!(sut.code(), Some(3));
+        assert_eq!(result.code(), Some(3));
     }
 
     #[test]
@@ -762,9 +762,12 @@ mod tests {
             (libc::SIGHUP, true, false, true),
         ];
         for (signal, from_kernel, shares_group, expected) in cases {
-            let sut = relays(signal, from_kernel, shares_group);
+            let result = relays(signal, from_kernel, shares_group);
 
-            assert_eq!(sut, expected, "signal {signal}, kernel {from_kernel}, shares group {shares_group}");
+            assert_eq!(
+                result, expected,
+                "signal {signal}, kernel {from_kernel}, shares group {shares_group}"
+            );
         }
     }
 
@@ -781,10 +784,11 @@ mod tests {
             let (mut command, probe) = shell(WAITS_FOR_RELEASE);
             let received = Received { signal, from_kernel: true };
 
-            let sut = supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
+            let result =
+                supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
 
-            assert!(sut.interrupted);
-            assert_eq!(sut.status.code(), Some(3), "signal {signal} was relayed");
+            assert!(result.interrupted);
+            assert_eq!(result.status.code(), Some(3), "signal {signal} was relayed");
         }
     }
 
@@ -796,9 +800,10 @@ mod tests {
             let (mut command, probe) = shell_in_own_group(WAITS_FOR_RELEASE);
             let received = Received { signal, from_kernel: true };
 
-            let sut = supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
+            let result =
+                supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
 
-            assert_eq!(sut.status.code(), Some(4), "signal {signal}");
+            assert_eq!(result.status.code(), Some(4), "signal {signal}");
         }
     }
 

@@ -416,9 +416,9 @@ mod tests {
                 fixture.report(execution);
             }
             fixture.collector.shutdown().unwrap();
-            let sut = join_within(worker, Duration::from_secs(5));
+            let result = join_within(worker, Duration::from_secs(5));
 
-            assert_eq!(sorted_commands(&sut), sorted_commands(&expected), "case: {}", fixture.name);
+            assert_eq!(sorted_commands(&result), sorted_commands(&expected), "case: {}", fixture.name);
         }
     }
 
@@ -441,9 +441,9 @@ mod tests {
             fixture.collector.shutdown().unwrap();
 
             let worker = fixture.collect_in_thread();
-            let sut = join_within(worker, Duration::from_secs(5));
+            let result = join_within(worker, Duration::from_secs(5));
 
-            assert_eq!(sorted_commands(&sut), sorted_commands(&expected), "case: {}", fixture.name);
+            assert_eq!(sorted_commands(&result), sorted_commands(&expected), "case: {}", fixture.name);
         }
     }
 
@@ -455,8 +455,8 @@ mod tests {
 
             fixture.collector.shutdown().unwrap();
 
-            let sut = join_within(worker, Duration::from_secs(5));
-            assert!(sut.is_empty(), "case: {}", fixture.name);
+            let result = join_within(worker, Duration::from_secs(5));
+            assert!(result.is_empty(), "case: {}", fixture.name);
         }
     }
 
@@ -500,12 +500,12 @@ mod tests {
                 sent.merge(sender.join().unwrap());
             }
             fixture.collector.shutdown().unwrap();
-            let sut = join_within(worker, Duration::from_secs(120));
+            let result = join_within(worker, Duration::from_secs(120));
 
             let mut collector = Failures::default();
             let mut seen = Vec::new();
-            for result in sut {
-                match result {
+            for received in result {
+                match received {
                     Ok(execution) => seen.push(execution.arguments[1].clone()),
                     Err(err) => collector.add(err),
                 }
@@ -545,9 +545,9 @@ mod tests {
 
             fixture.report(&expected);
             fixture.collector.shutdown().unwrap();
-            let sut = join_within(worker, Duration::from_secs(5));
+            let result = join_within(worker, Duration::from_secs(5));
 
-            assert_eq!(sut, vec![expected], "case: {}", fixture.name);
+            assert_eq!(result, vec![expected], "case: {}", fixture.name);
         }
     }
 
@@ -563,9 +563,9 @@ mod tests {
             fixture.collector.shutdown().unwrap();
 
             let worker = fixture.collect_in_thread();
-            let sut = join_within(worker, Duration::from_secs(10));
+            let result = join_within(worker, Duration::from_secs(10));
 
-            assert_eq!(sorted_commands(&sut), sorted_commands(&expected), "case: {}", fixture.name);
+            assert_eq!(sorted_commands(&result), sorted_commands(&expected), "case: {}", fixture.name);
         }
     }
 
@@ -581,9 +581,9 @@ mod tests {
 
             fixture.report(&numbered(7));
             fixture.collector.shutdown().unwrap();
-            let sut = join_within(worker, Duration::from_secs(5));
+            let result = join_within(worker, Duration::from_secs(5));
 
-            assert_eq!(sut, vec![numbered(7)], "case: {}", fixture.name);
+            assert_eq!(result, vec![numbered(7)], "case: {}", fixture.name);
             drop(bad);
         }
     }
@@ -632,16 +632,16 @@ mod tests {
         fn takes_a_record_that_arrives_in_pieces() {
             let record = ExecutionWireSerializer::encode(&numbered(1)).unwrap();
 
-            let sut = read_record(OneByteAtATime(Cursor::new(record)));
+            let result = read_record(OneByteAtATime(Cursor::new(record)));
 
-            assert_eq!(sut.unwrap(), Some(numbered(1)));
+            assert_eq!(result.unwrap(), Some(numbered(1)));
         }
 
         #[test]
         fn returns_none_for_the_end_of_stream() {
-            let sut = read_record(Cursor::new(ExecutionWireSerializer::END_OF_STREAM));
+            let result = read_record(Cursor::new(ExecutionWireSerializer::END_OF_STREAM));
 
-            assert_eq!(sut.unwrap(), None);
+            assert_eq!(result.unwrap(), None);
         }
 
         #[test]
@@ -658,9 +658,9 @@ mod tests {
             ];
 
             for (case, bytes, expected) in cases {
-                let sut = read_record(Cursor::new(bytes.to_vec()));
+                let result = read_record(Cursor::new(bytes.to_vec()));
 
-                let message = sut.unwrap_err().to_string();
+                let message = result.unwrap_err().to_string();
                 assert!(message.contains(&expected), "case: {case}: {message}");
             }
         }

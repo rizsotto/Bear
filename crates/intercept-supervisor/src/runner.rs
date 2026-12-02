@@ -723,7 +723,7 @@ mod test {
     #[test]
     fn test_build_environment_create_preload() {
         use std::collections::HashMap;
-        let sut = {
+        let result = {
             let context = {
                 let environment = {
                     let mut builder = HashMap::new();
@@ -755,20 +755,20 @@ mod test {
         // Check platform-specific preload configuration
         #[cfg(target_os = "macos")]
         {
-            assert_eq!(sut.environment_overrides.get(KEY_INTERCEPT_STATE), Some(&expected_state));
-            let dyld_preload = sut.environment_overrides.get(KEY_OS_MACOS_PRELOAD_PATH).unwrap();
+            assert_eq!(result.environment_overrides.get(KEY_INTERCEPT_STATE), Some(&expected_state));
+            let dyld_preload = result.environment_overrides.get(KEY_OS_MACOS_PRELOAD_PATH).unwrap();
             assert_first_path_entry(&expected_library, dyld_preload);
 
-            assert_eq!(sut.environment_overrides.get(KEY_OS_MACOS_FLAT_NAMESPACE), Some(&"1".to_string()));
+            assert_eq!(result.environment_overrides.get(KEY_OS_MACOS_FLAT_NAMESPACE), Some(&"1".to_string()));
         }
         #[cfg(not(target_os = "macos"))]
         {
-            assert_eq!(sut.environment_overrides.get(KEY_INTERCEPT_STATE), Some(&expected_state));
-            let ld_preload = sut.environment_overrides.get(KEY_OS_PRELOAD_PATH).unwrap();
+            assert_eq!(result.environment_overrides.get(KEY_INTERCEPT_STATE), Some(&expected_state));
+            let ld_preload = result.environment_overrides.get(KEY_OS_PRELOAD_PATH).unwrap();
             assert_first_path_entry(&expected_library, ld_preload);
         }
 
-        assert!(sut._wrapper_directory.is_none());
+        assert!(result._wrapper_directory.is_none());
     }
 
     // Requirements: interception-report-channel
@@ -778,9 +778,9 @@ mod test {
         let fx = fixture::Fixture::new().with_preload_supported(true);
         let address = Address::Unix(PathBuf::from("/run/user/1000/bear-1a2b3c4d/sock"));
 
-        let sut = BuildEnvironment::create_as_preload(&fx.context(), address).unwrap();
+        let result = BuildEnvironment::create_as_preload(&fx.context(), address).unwrap();
 
-        let state = sut.environment_overrides.get(KEY_INTERCEPT_STATE).unwrap();
+        let state = result.environment_overrides.get(KEY_INTERCEPT_STATE).unwrap();
         assert!(state.contains(r#""destination":"unix:/run/user/1000/bear-1a2b3c4d/sock""#), "{state}");
     }
 
@@ -791,9 +791,9 @@ mod test {
         // where library injection is unavailable (Windows, macOS with SIP).
         let fx = fixture::Fixture::new();
 
-        let sut = BuildEnvironment::create_as_preload(&fx.context(), fixture::test_address());
+        let result = BuildEnvironment::create_as_preload(&fx.context(), fixture::test_address());
 
-        let Err(error) = sut else {
+        let Err(error) = result else {
             panic!("forced preload must be rejected when unsupported");
         };
         assert!(
@@ -809,10 +809,11 @@ mod test {
     #[test]
     fn test_wrapper_environment_path_setting_when_it_was_empty_before() {
         let fx = fixture::Fixture::new();
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| true)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| true)
+                .unwrap();
 
-        let path = sut.environment_overrides.get("PATH").unwrap();
+        let path = result.environment_overrides.get("PATH").unwrap();
         let expected = get_wrapper_dir_path(fx.current_dir_tempdir());
         assert_first_path_entry(&expected, path);
     }
@@ -833,13 +834,14 @@ mod test {
 
         let executables = vec![cc_path.clone(), clang_path.clone()];
         let address = fixture::test_address();
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &executables, address.clone(), |_| true)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &executables, address.clone(), |_| true)
+                .unwrap();
 
-        let path = sut.environment_overrides.get("PATH").unwrap();
+        let path = result.environment_overrides.get("PATH").unwrap();
         assert_first_path_entry(&get_wrapper_dir_path(fx.current_dir_tempdir()), path);
 
-        let wrapper_dir = sut._wrapper_directory.as_ref().expect("wrapper directory");
+        let wrapper_dir = result._wrapper_directory.as_ref().expect("wrapper directory");
         let wrapper_config = wrapper_dir.config();
         assert_eq!(wrapper_config.collector_address, address);
         assert_eq!(wrapper_config.get_executable("cc").unwrap(), cc_path);
@@ -847,8 +849,8 @@ mod test {
         assert_eq!(wrapper_config.get_executable("gcc").unwrap(), gcc_path);
         assert_eq!(wrapper_config.get_executable("g++").unwrap(), gxx_path);
 
-        assert!(sut.environment_overrides.get("CC").unwrap().contains(".bear"));
-        assert!(sut.environment_overrides.get("CXX").unwrap().contains(".bear"));
+        assert!(result.environment_overrides.get("CC").unwrap().contains(".bear"));
+        assert!(result.environment_overrides.get("CXX").unwrap().contains(".bear"));
     }
 
     // Requirements: interception-wrapper-mechanism
@@ -927,12 +929,13 @@ mod test {
         let compiler_path = fx.add_compiler_on_path(basename);
         let fx = fx.with_env("CC", "fake-cc");
 
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
+                .unwrap();
 
-        let wrapper_config = sut._wrapper_directory.as_ref().unwrap().config();
+        let wrapper_config = result._wrapper_directory.as_ref().unwrap().config();
         assert_eq!(wrapper_config.get_executable(basename).unwrap(), &compiler_path);
-        assert!(sut.environment_overrides.get("CC").unwrap().contains(".bear"));
+        assert!(result.environment_overrides.get("CC").unwrap().contains(".bear"));
     }
 
     // U2: resolve_program_path returns absolute path as-is.
@@ -947,11 +950,12 @@ mod test {
         let compiler_path = fx.add_compiler_off_path(compiler_name);
         let fx = fx.with_env("CC", &compiler_path.to_string_lossy());
 
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
+                .unwrap();
 
         assert!(
-            sut._wrapper_directory.as_ref().unwrap().config().get_executable(compiler_name).is_some(),
+            result._wrapper_directory.as_ref().unwrap().config().get_executable(compiler_name).is_some(),
             "absolute CC path should be registered as {compiler_name}",
         );
     }
@@ -962,10 +966,11 @@ mod test {
         let fx =
             fixture::Fixture::new().with_path_string("/usr/bin").with_env("CC", "nonexistent-compiler-xyz");
 
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
+                .unwrap();
 
-        assert!(!sut.environment_overrides.contains_key("CC"));
+        assert!(!result.environment_overrides.contains_key("CC"));
     }
 
     // U3: resolve_program_path resolves relative path against cwd
@@ -976,10 +981,11 @@ mod test {
         fx.add_compiler_in_cwd_subdir("tools", compiler_name);
         let fx = fx.with_env("CC", &format!("tools/{compiler_name}"));
 
-        let sut = BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
-            .unwrap();
+        let result =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
+                .unwrap();
 
-        let resolved = sut
+        let resolved = result
             ._wrapper_directory
             .as_ref()
             .unwrap()
@@ -987,7 +993,7 @@ mod test {
             .get_executable(compiler_name)
             .unwrap_or_else(|| panic!("relative CC=tools/{compiler_name} should resolve against cwd"));
         assert!(resolved.is_absolute(), "resolved path should be absolute, got: {}", resolved.display());
-        assert!(sut.environment_overrides.get("CC").unwrap().contains(".bear"));
+        assert!(result.environment_overrides.get("CC").unwrap().contains(".bear"));
     }
 
     #[cfg(unix)]
@@ -1255,12 +1261,12 @@ mod test {
             let compiler_path = fx.add_compiler_on_path(basename);
             let fx = fx.with_env("CC", &compiler_path.to_string_lossy());
 
-            let sut =
+            let result =
                 BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
                     .unwrap();
 
             assert_eq!(
-                sut.environment_overrides.get("CC").unwrap(),
+                result.environment_overrides.get("CC").unwrap(),
                 &fx.wrapper_path_for(basename).to_string_lossy().into_owned(),
                 "no-flag override must be the raw wrapper path, no shell quoting",
             );
@@ -1273,16 +1279,16 @@ mod test {
             let compiler_path = fx.add_compiler_on_path(basename);
             let fx = fx.with_env("CC", &format!("{basename} -std=c11 -Wall"));
 
-            let sut =
+            let result =
                 BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
                     .unwrap();
 
             assert_eq!(
-                sut._wrapper_directory.as_ref().unwrap().config().get_executable(basename).unwrap(),
+                result._wrapper_directory.as_ref().unwrap().config().get_executable(basename).unwrap(),
                 &compiler_path
             );
             let expected = format!("{} -std=c11 -Wall", fx.wrapper_path_for(basename).to_string_lossy());
-            assert_eq!(sut.environment_overrides.get("CC").unwrap(), &expected);
+            assert_eq!(result.environment_overrides.get("CC").unwrap(), &expected);
         }
 
         // Unix-only for the same reason as
@@ -1296,12 +1302,12 @@ mod test {
             let compiler_path = fx.add_compiler_off_path(basename);
             let fx = fx.with_env("CC", &format!("{} -m32 -DX=1", compiler_path.to_string_lossy()));
 
-            let sut =
+            let result =
                 BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
                     .unwrap();
 
             let expected = format!("{} -m32 -DX=1", fx.wrapper_path_for(basename).to_string_lossy());
-            assert_eq!(sut.environment_overrides.get("CC").unwrap(), &expected);
+            assert_eq!(result.environment_overrides.get("CC").unwrap(), &expected);
         }
 
         #[test]
@@ -1309,13 +1315,16 @@ mod test {
             for value in ["", "   ", "\t\n"] {
                 let fx = fixture::Fixture::new().with_path_string("/usr/bin").with_env("CC", value);
 
-                let sut =
+                let result =
                     BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| {
                         false
                     })
                     .unwrap();
 
-                assert!(!sut.environment_overrides.contains_key("CC"), "CC={value:?} must not be rewritten");
+                assert!(
+                    !result.environment_overrides.contains_key("CC"),
+                    "CC={value:?} must not be rewritten"
+                );
             }
         }
 
@@ -1351,17 +1360,17 @@ mod test {
             let path_value = std::env::join_paths([&masq_dir, &real_dir]).unwrap().into_string().unwrap();
             let fx = fx.with_path_string(&path_value).with_env("CC", "gcc -std=c11");
 
-            let sut =
+            let result =
                 BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
                     .unwrap();
 
             assert_eq!(
-                sut._wrapper_directory.as_ref().unwrap().config().get_executable("gcc").unwrap(),
+                result._wrapper_directory.as_ref().unwrap().config().get_executable("gcc").unwrap(),
                 &real_gcc,
                 "masquerade symlink must be resolved past, just like without flags",
             );
             let expected = format!("{} -std=c11", fx.wrapper_path_for("gcc").to_string_lossy());
-            assert_eq!(sut.environment_overrides.get("CC").unwrap(), &expected);
+            assert_eq!(result.environment_overrides.get("CC").unwrap(), &expected);
         }
 
         /// Windows coverage of `CC=<absolute path> -flag` using the path
@@ -1378,15 +1387,15 @@ mod test {
             let forward_slash_path = compiler_path.to_string_lossy().replace('\\', "/");
             let fx = fx.with_env("CC", &format!("{forward_slash_path} -DBEAR_TEST=1"));
 
-            let sut =
+            let result =
                 BuildEnvironment::create_as_wrapper(&fx.context(), &[], fixture::test_address(), |_| false)
                     .unwrap();
 
             assert!(
-                sut._wrapper_directory.as_ref().unwrap().config().get_executable(basename).is_some(),
+                result._wrapper_directory.as_ref().unwrap().config().get_executable(basename).is_some(),
                 "forward-slash absolute CC path must register a wrapper for {basename}",
             );
-            let cc_value = sut.environment_overrides.get("CC").unwrap();
+            let cc_value = result.environment_overrides.get("CC").unwrap();
             assert!(
                 cc_value.ends_with(" -DBEAR_TEST=1"),
                 "override must preserve -DBEAR_TEST=1: {cc_value:?}"
