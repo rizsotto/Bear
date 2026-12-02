@@ -47,6 +47,7 @@ fn all_flag_results_are_valid() {
     let tables = load_tables().unwrap();
     for (id, table) in &tables {
         for entry in &table.flags {
+            entry.validate().unwrap_or_else(|e| panic!("{}: flag '{}': {}", id, entry.match_.pattern, e));
             rule_to_rust(&entry.result, entry.pass.as_deref(), entry.language.as_deref())
                 .unwrap_or_else(|e| panic!("{}: flag '{}': {}", id, entry.match_.pattern, e));
         }

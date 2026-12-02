@@ -54,44 +54,35 @@ fn effect_to_rust(effect: &str) -> Result<&'static str> {
     }
 }
 
-/// Map a pass name to its Rust `CompilerPass` expression.
-fn pass_to_rust(pass: &str) -> Result<&'static str> {
+/// Map a pass name to its Rust `CompilerPass` expression. `FlagEntry::validate`
+/// has already rejected any other name.
+fn pass_to_rust(pass: &str) -> &'static str {
     match pass {
-        "compiling" => Ok("CompilerPass::Compiling"),
-        "linking" => Ok("CompilerPass::Linking"),
-        other => bail!("unknown pass value '{}'", other),
+        "compiling" => "CompilerPass::Compiling",
+        "linking" => "CompilerPass::Linking",
+        // FlagEntry::validate allows only these two passes.
+        other => unreachable!("validate rejects pass '{other}'"),
     }
 }
 
 /// Map a flag result string to its Rust `RuleKind` expression. `pass` names
 /// the pass that writes the file of an `output` rule. `language` is the
 /// language an `input` rule forces, or the one a `sets_language_of_call`
-/// rule sets.
+/// rule sets. The input must have passed `FlagEntry::validate`.
 pub fn rule_to_rust(result: &str, pass: Option<&str>, language: Option<&str>) -> Result<String> {
     match (result, pass, language) {
-        ("output", Some(pass), None) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass)?)),
-        (_, Some(_), _) => bail!("'pass' goes only with 'result: output'"),
+        ("output", Some(pass), _) => Ok(format!("RuleKind::Output(Some({}))", pass_to_rust(pass))),
         ("input", None, None) => Ok("RuleKind::Input(None)".to_string()),
-        ("input", None, Some(language)) => {
-            Ok(format!("RuleKind::Input(Some(\"{}\"))", checked_language(language)?))
-        }
+        ("input", None, Some(language)) => Ok(format!("RuleKind::Input(Some(\"{}\"))", language)),
         ("sets_language_of_call", None, Some(language)) => {
-            Ok(format!("RuleKind::SetsCallLanguage(\"{}\")", checked_language(language)?))
+            Ok(format!("RuleKind::SetsCallLanguage(\"{}\")", language))
         }
-        ("sets_language_of_call", None, None) => bail!("'sets_language_of_call' needs a 'language'"),
-        (_, _, Some(_)) => bail!("'language' goes only with 'result: input' or 'sets_language_of_call'"),
+        // FlagEntry::validate requires a language for this result.
+        ("sets_language_of_call", None, None) => unreachable!("validate requires a language here"),
         ("sets_language", None, None) => Ok("RuleKind::SetsLanguage".to_string()),
         ("output", None, None) => Ok("RuleKind::Output(None)".to_string()),
         (other, None, None) => Ok(format!("RuleKind::Effect({})", effect_to_rust(other)?)),
+        // FlagEntry::validate allows a pass only on output, a language only on input.
+        _ => unreachable!("validate rejects a pass or language on result '{result}'"),
     }
-}
-
-/// A language that names the files a flag forces: a plain word, not `none`.
-fn checked_language(language: &str) -> Result<&str> {
-    let plain =
-        !language.is_empty() && language.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-'));
-    if !plain || language == "none" {
-        bail!("language '{}' must be a word of letters, digits, '+' and '-', and not 'none'", language);
-    }
-    Ok(language)
 }

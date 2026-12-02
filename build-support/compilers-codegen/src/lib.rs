@@ -612,7 +612,14 @@ mod tests {
         ];
 
         for (result, language) in cases {
-            let sut = rule_to_rust(result, None, language);
+            let entry = FlagEntry {
+                match_: FlagMatch { pattern: "-x".to_string(), count: None },
+                result: result.to_string(),
+                pass: None,
+                language: language.map(str::to_string),
+            };
+
+            let sut = entry.validate();
 
             assert!(sut.is_err(), "case {result} {language:?}");
         }
@@ -660,7 +667,14 @@ mod tests {
         ];
 
         for (result, pass) in cases {
-            let sut = rule_to_rust(result, Some(pass), None);
+            let entry = FlagEntry {
+                match_: FlagMatch { pattern: "-x".to_string(), count: None },
+                result: result.to_string(),
+                pass: Some(pass.to_string()),
+                language: None,
+            };
+
+            let sut = entry.validate();
 
             assert!(sut.is_err(), "case {result} {pass}");
         }

@@ -261,6 +261,7 @@ pub struct FlagMatch {
 
 impl FlagEntry {
     /// `count: rest` consumes tokens a rule cannot turn into an output or input file.
+    /// `pass` and `language` go only with the results that read them.
     pub fn validate(&self) -> Result<()> {
         self.match_.validate()?;
         if self.match_.count == Some(Count::Rest) && (self.result == "output" || self.result == "input") {
@@ -280,6 +281,29 @@ impl FlagEntry {
                     pattern
                 );
             }
+        }
+        if let Some(pass) = self.pass.as_deref() {
+            if self.result != "output" {
+                bail!("'pass' goes only with 'result: output'");
+            }
+            if !matches!(pass, "compiling" | "linking") {
+                bail!("unknown pass value '{}'", pass);
+            }
+        }
+        match (self.result.as_str(), self.language.as_deref()) {
+            ("input", Some(language)) | ("sets_language_of_call", Some(language)) => {
+                let plain = !language.is_empty()
+                    && language.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-'));
+                if !plain || language == "none" {
+                    bail!(
+                        "language '{}' must be a word of letters, digits, '+' and '-', and not 'none'",
+                        language
+                    );
+                }
+            }
+            ("sets_language_of_call", None) => bail!("'sets_language_of_call' needs a 'language'"),
+            (_, None) => {}
+            (_, Some(_)) => bail!("'language' goes only with 'result: input' or 'sets_language_of_call'"),
         }
         Ok(())
     }
