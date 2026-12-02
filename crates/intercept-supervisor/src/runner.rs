@@ -384,7 +384,7 @@ pub enum ConfigurationError {
 /// Returns `None` for empty or whitespace-only values; the caller logs a
 /// warning and skips. Anything more elaborate than whitespace-separated
 /// tokens (shell quoting, metacharacters, command substitutions) belongs
-/// in `CFLAGS`/`CXXFLAGS` -- see `interception-cc-env-var-flags`.
+/// in `CFLAGS`/`CXXFLAGS`, see `interception-cc-env-var-flags`.
 fn parse_program_env_value(value: &str) -> Option<(String, Vec<String>)> {
     let mut tokens = value.split_whitespace().map(str::to_string);
     let program = tokens.next()?;
@@ -404,7 +404,7 @@ const MASQUERADE_WRAPPERS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", 
 /// directory stays cheap. For symlinks, uses `canonicalize` to follow the
 /// chain because only the basename of the final target is inspected; the
 /// canonicalised path itself is discarded. Callers must not use this helper
-/// when registering a compiler -- canonicalisation would change the name
+/// when registering a compiler: canonicalisation would change the name
 /// (e.g. `/usr/bin/gcc` -> `/usr/bin/gcc-13`) and break wrapper lookup.
 fn is_masquerade_wrapper(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
@@ -1163,8 +1163,8 @@ mod test {
     }
 
     /// An explicit CC=/path/to/ccache-masquerade/gcc must not be stored
-    /// verbatim in the wrapper config -- that would recreate the recursion
-    /// the masquerade filter is meant to prevent.
+    /// verbatim in the wrapper config, because that would recreate the
+    /// recursion the masquerade filter is meant to prevent.
     // Requirements: interception-wrapper-recursion
     #[cfg(unix)]
     #[test]
@@ -1243,8 +1243,8 @@ mod test {
         /// emitted before this requirement.
         ///
         /// Unix-only: the fixture builds `CC` from a TempDir path, which is
-        /// backslash-separated on Windows -- not a realistic `CC` value in
-        /// MSYS2/Git Bash (the shells where `bear -- make` runs on Windows).
+        /// backslash-separated on Windows, which is not a realistic `CC` value
+        /// in MSYS2/Git Bash (the shells where `bear -- make` runs on Windows).
         /// Windows coverage of absolute `CC` paths lives in
         /// `forward_slash_absolute_cc_registers_wrapper_on_windows`.
         #[cfg(unix)]

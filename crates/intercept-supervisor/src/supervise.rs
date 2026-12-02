@@ -35,7 +35,7 @@ pub struct Outcome {
     pub interrupted: bool,
 }
 
-/// This method supervises the execution of a command.
+/// Supervises the execution of a command.
 ///
 /// It starts the command and waits for its completion. While waiting it
 /// relays every termination signal from `signals` to the build, and
@@ -178,6 +178,10 @@ fn is_termination(signal: c_int) -> bool {
     platform::TERMINATION.contains(&signal)
 }
 
+/// A terminal key press (`SIGINT`, `SIGQUIT`) already reached a child that
+/// is in Bear's process group, so relaying it again would deliver it twice.
+/// Every other signal is relayed.
+///
 /// `from_kernel`: signal-hook reported `Cause::Kernel`.
 /// `child_shares_group`: the child is still in Bear's process group.
 #[cfg(unix)]
@@ -383,12 +387,12 @@ mod platform {
         (child != -1).then_some(child == own)
     }
 
-    /// Best-effort delivery of a signal to a process.
+    /// Relays a signal to a process.
     ///
-    /// Signal forwarding is best effort: a failure to deliver must not turn
-    /// into a hard supervision error (only spawn/wait failures are fatal).
-    /// `ESRCH` - the target already exited, the normal exit-then-signal race -
-    /// is benign and logged at debug; any other errno is logged at error.
+    /// A failed delivery must not turn into a supervision error, because only
+    /// spawn and wait failures are fatal. `ESRCH` means the target already
+    /// exited, the normal exit-then-signal race, so it is logged at debug.
+    /// Any other errno is logged at error.
     fn send(pid: libc::pid_t, signal: libc::c_int) {
         // SAFETY: kill() is an async-signal-safe libc call taking a
         // plain integer; it cannot violate memory safety. We inspect errno

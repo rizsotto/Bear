@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Reporter module for command interception layer.
-//!
-//! This module provides abstractions and implementations for reporting intercepted events
-//! to a remote collector. It defines error types for initialization and reporting failures,
-//! a trait for reporting events, and a factory for creating reporter instances.
-//!
-//! The main responsibilities include:
-//! - Defining the `Reporter` trait for sending events.
-//! - Providing error types for initialization and reporting.
-//! - Implementing a factory to create socket-based reporters.
+//! The `Reporter` trait that agents use to send an execution to the
+//! collector, the error type of a failed report, and the factory that builds
+//! the socket-based reporter.
 
 use crate::Execution;
 use crate::wire::{Address, SocketReporter};
@@ -20,7 +13,6 @@ pub trait Reporter {
     /// Sends an execution to the remote collector.
     ///
     /// The execution is serialized and sent to the remote collector.
-    /// The connection is opened and closed for each execution.
     fn report(&self, execution: Execution) -> Result<(), ReporterError>;
 }
 
@@ -37,7 +29,7 @@ pub enum ReporterError {
 pub struct ReporterFactory;
 
 impl ReporterFactory {
-    /// Creates a new socket-based reporter using the destination from the environment.
+    /// Creates a new socket-based reporter for the given collector address.
     ///
     /// The created reporter is not connected yet; it only stores the destination address.
     pub fn create(address: Address) -> SocketReporter {

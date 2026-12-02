@@ -60,7 +60,7 @@ impl ManagedDirectory {
 
 impl Drop for ManagedDirectory {
     fn drop(&mut self) {
-        // Best-effort cleanup - ignore errors
+        // A failed removal in drop has no caller to report to.
         cleanup::untrack(&self.path, || {
             if self.path.exists() {
                 let _ = std::fs::remove_dir_all(&self.path);

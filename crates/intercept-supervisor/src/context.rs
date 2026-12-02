@@ -149,8 +149,8 @@ fn is_sip_enabled() -> bool {
         }
         Err(_) => {
             // If we can't run csrutil, assume SIP is disabled
-            // This is a conservative approach - better to try preload and fail
-            // than to unnecessarily force wrapper mode
+            // Conservative: better to try preload and fail than to force
+            // wrapper mode for no reason.
             false
         }
     }

@@ -175,9 +175,9 @@ impl Reporter for SocketReporter {
 /// queue is full, where TCP would have resent the SYN. A short backoff
 /// (1, 2, 4 ... 256 ms) rides out a burst. A stale socket file gives the same
 /// error, so the wait is bounded at 511 ms. Any other error returns at once.
-/// The collector's UNIX read timeout must stay below this budget, so a stuck
-/// peer cannot outlast the reporters waiting behind it. 511 ms covers two
-/// stuck peers in a row at the 200 ms read timeout.
+/// The collector's UNIX read timeout (200 ms) must stay below this budget, so a
+/// stuck peer cannot outlast the reporters waiting behind it. 511 ms covers two
+/// stuck peers in a row.
 #[cfg(unix)]
 pub fn connect_unix(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixStream> {
     use std::io::ErrorKind;

@@ -26,9 +26,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// How long a read waits for a silent peer. It must stay below the 511 ms that
-/// a reporter retries a refused UNIX connect, so a stuck peer cannot outlast
-/// the reporters waiting behind it.
+/// How long a read waits for a silent peer. It must stay below the reporter's
+/// connect budget, see `intercept::wire::connect_unix`.
 #[cfg(unix)]
 const UNIX_READ_TIMEOUT: Duration = Duration::from_millis(200);
 /// When the accept queue is full, Linux drops the client's last handshake

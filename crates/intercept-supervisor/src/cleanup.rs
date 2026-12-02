@@ -2,9 +2,10 @@
 
 //! The temporary artifacts of a run, known to a process-wide list.
 //!
-//! The output temp file and the wrapper directory add their path when they are created and
-//! forget it when they are done. [`remove_tracked`] removes whatever is left, so an abort can
-//! clean up without owning the values that hold the artifacts.
+//! Each artifact (the output temp file, the wrapper directory, the report
+//! socket directory) adds its path when it is created and forgets it when it
+//! is done. [`remove_tracked`] removes whatever is left, so an abort can clean
+//! up without owning the values that hold the artifacts.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
