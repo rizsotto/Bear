@@ -114,10 +114,10 @@ mod tests {
             // act
             let mut buf = Vec::new();
             write_user(&mut buf, "bear", level, "hi").unwrap();
-            let sut = String::from_utf8(buf).unwrap();
+            let result = String::from_utf8(buf).unwrap();
 
             // assert
-            assert_eq!(sut, expected, "level {level}");
+            assert_eq!(result, expected, "level {level}");
         }
     }
 
@@ -127,10 +127,10 @@ mod tests {
         // arrange / act: a warning from the wrapper process
         let mut buf = Vec::new();
         write_user(&mut buf, "wrapper", log::Level::Warn, "report failed").unwrap();
-        let sut = String::from_utf8(buf).unwrap();
+        let result = String::from_utf8(buf).unwrap();
 
         // assert: the emitting process is named, not the crate
-        assert_eq!(sut, "wrapper: warning: report failed\n");
+        assert_eq!(result, "wrapper: warning: report failed\n");
     }
 
     // Requirements: cli-diagnostic-format
@@ -148,10 +148,10 @@ mod tests {
             "sent",
         )
         .unwrap();
-        let sut = String::from_utf8(buf).unwrap();
+        let result = String::from_utf8(buf).unwrap();
 
         // assert
-        assert_eq!(sut, "[01:02:03.004 DEBUG preload[4242] intercept::wire] sent\n");
+        assert_eq!(result, "[01:02:03.004 DEBUG preload[4242] intercept::wire] sent\n");
     }
 
     // Requirements: cli-diagnostic-format
@@ -160,10 +160,10 @@ mod tests {
         // arrange / act: the shorter level names pad to five columns
         let mut buf = Vec::new();
         write_developer(&mut buf, "01:02:03.004", "bear", 7, log::Level::Info, "bear::modes", "cfg").unwrap();
-        let sut = String::from_utf8(buf).unwrap();
+        let result = String::from_utf8(buf).unwrap();
 
         // assert: "INFO" padded to width 5, then the field separator
-        assert_eq!(sut, "[01:02:03.004 INFO  bear[7] bear::modes] cfg\n");
+        assert_eq!(result, "[01:02:03.004 INFO  bear[7] bear::modes] cfg\n");
     }
 
     // Requirements: cli-diagnostic-format
@@ -173,9 +173,9 @@ mod tests {
         // `fmt::Arguments`; make sure that type is accepted, not just `&str`
         let mut buf = Vec::new();
         write_user(&mut buf, "bear", log::Level::Error, format_args!("code {}", 42)).unwrap();
-        let sut = String::from_utf8(buf).unwrap();
+        let result = String::from_utf8(buf).unwrap();
 
         // assert
-        assert_eq!(sut, "bear: error: code 42\n");
+        assert_eq!(result, "bear: error: code 42\n");
     }
 }

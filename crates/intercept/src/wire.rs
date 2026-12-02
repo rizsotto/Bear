@@ -252,9 +252,9 @@ mod tests {
             for execution in sample_executions() {
                 let record = ExecutionWireSerializer::encode(&execution).unwrap();
 
-                let sut = decode(&record);
+                let result = decode(&record);
 
-                assert_eq!(sut, execution);
+                assert_eq!(result, execution);
             }
         }
 
@@ -270,17 +270,17 @@ mod tests {
             ];
 
             for (case, header, expected) in cases {
-                let sut = ExecutionWireSerializer::decode_header(header);
+                let result = ExecutionWireSerializer::decode_header(header);
 
-                assert_eq!(sut.ok(), expected, "case: {case}");
+                assert_eq!(result.ok(), expected, "case: {case}");
             }
         }
 
         #[test]
         fn decode_body_rejects_garbage() {
-            let sut = ExecutionWireSerializer::decode_body(b"xxxxx");
+            let result = ExecutionWireSerializer::decode_body(b"xxxxx");
 
-            assert!(sut.is_err(), "{sut:?}");
+            assert!(result.is_err(), "{result:?}");
         }
     }
 
@@ -297,12 +297,12 @@ mod tests {
             ];
 
             for text in cases {
-                let sut: Address = text.parse().unwrap();
+                let result: Address = text.parse().unwrap();
 
-                assert_eq!(sut.to_string(), text, "case: {text}");
-                let json = serde_json::to_string(&sut).unwrap();
+                assert_eq!(result.to_string(), text, "case: {text}");
+                let json = serde_json::to_string(&result).unwrap();
                 assert_eq!(json, format!("\"{text}\""), "case: {text}");
-                assert_eq!(serde_json::from_str::<Address>(&json).unwrap(), sut, "case: {text}");
+                assert_eq!(serde_json::from_str::<Address>(&json).unwrap(), result, "case: {text}");
             }
         }
 
@@ -311,9 +311,9 @@ mod tests {
             let cases = ["", "unix:", "unix:relative/sock", "localhost", "/tmp/sock", "tcp:127.0.0.1:1"];
 
             for text in cases {
-                let sut = text.parse::<Address>();
+                let result = text.parse::<Address>();
 
-                assert!(sut.is_err(), "case: {text:?}");
+                assert!(result.is_err(), "case: {text:?}");
             }
         }
     }
@@ -338,10 +338,10 @@ mod tests {
             });
 
             let (mut connection, _) = listener.accept().unwrap();
-            let sut = received(&mut connection);
+            let result = received(&mut connection);
 
             sender.join().unwrap().expect("report should succeed");
-            assert_eq!(sut, compiler_call());
+            assert_eq!(result, compiler_call());
         }
 
         #[cfg(unix)]
@@ -354,10 +354,10 @@ mod tests {
                 std::thread::spawn(move || SocketReporter::new(Address::Unix(path)).report(compiler_call()));
 
             let (mut connection, _) = listener.accept().unwrap();
-            let sut = received(&mut connection);
+            let result = received(&mut connection);
 
             sender.join().unwrap().expect("report should succeed");
-            assert_eq!(sut, compiler_call());
+            assert_eq!(result, compiler_call());
         }
 
         #[cfg(unix)]
@@ -388,22 +388,22 @@ mod tests {
                 let execution = Execution::from_strings("/usr/bin/cc", vec!["cc"], "/tmp", HashMap::new());
                 // SAFETY: a zeroed sigaction is a valid starting value; the
                 // handler only stores to an atomic. The old action is restored.
-                let (sut, previous) = unsafe {
+                let (result, previous) = unsafe {
                     let mut action: libc::sigaction = std::mem::zeroed();
                     action.sa_sigaction = on_sigpipe as extern "C" fn(libc::c_int) as usize;
                     let mut previous: libc::sigaction = std::mem::zeroed();
                     libc::sigaction(libc::SIGPIPE, &action, &mut previous);
                     SIGPIPE_SEEN.store(false, Ordering::SeqCst);
                     let record = ExecutionWireSerializer::encode(&execution).unwrap();
-                    let result = stream.write_all(&record);
-                    (result, previous)
+                    let written = stream.write_all(&record);
+                    (written, previous)
                 };
                 let seen = SIGPIPE_SEEN.load(Ordering::SeqCst);
                 // SAFETY: restores the action saved above.
                 unsafe { libc::sigaction(libc::SIGPIPE, &previous, std::ptr::null_mut()) };
 
                 assert!(!seen, "SIGPIPE was raised");
-                match sut {
+                match result {
                     Err(err) => assert_eq!(err.kind(), ErrorKind::BrokenPipe),
                     other => panic!("expected BrokenPipe, got {other:?}"),
                 }
@@ -437,10 +437,10 @@ mod tests {
                 std::fs::rename(&replacement, &target).unwrap();
             });
 
-            let sut = connect_unix(&path);
+            let result = connect_unix(&path);
 
             swapper.join().unwrap();
-            assert!(sut.is_ok(), "{sut:?}");
+            assert!(result.is_ok(), "{result:?}");
             drop(listener);
         }
 
@@ -449,9 +449,9 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let path = stale_socket(directory.path());
 
-            let sut = connect_unix(&path);
+            let result = connect_unix(&path);
 
-            assert_eq!(sut.unwrap_err().kind(), ErrorKind::ConnectionRefused);
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::ConnectionRefused);
         }
 
         #[test]
@@ -460,9 +460,9 @@ mod tests {
             let path = directory.path().join("missing");
             let started = Instant::now();
 
-            let sut = connect_unix(&path);
+            let result = connect_unix(&path);
 
-            assert_eq!(sut.unwrap_err().kind(), ErrorKind::NotFound);
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::NotFound);
             assert!(started.elapsed() < Duration::from_millis(100));
         }
     }

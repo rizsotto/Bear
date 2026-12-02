@@ -866,9 +866,9 @@ mod tests {
             TestEnvp::new(&[&intercept_entry])
         };
 
-        let sut = envp.parse_state();
+        let result = envp.parse_state();
 
-        assert_eq!(sut, Some(state));
+        assert_eq!(result, Some(state));
     }
 
     #[test]

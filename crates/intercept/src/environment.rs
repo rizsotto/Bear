@@ -164,9 +164,9 @@ mod tests {
         ];
 
         for (key, expected) in cases {
-            let sut = program_env(key);
+            let result = program_env(key);
 
-            assert_eq!(sut, expected, "program_env({key:?})");
+            assert_eq!(result, expected, "program_env({key:?})");
         }
     }
 
@@ -194,9 +194,9 @@ mod tests {
         ];
 
         for (key, expected) in cases {
-            let sut = relevant_env(key);
+            let result = relevant_env(key);
 
-            assert_eq!(sut, expected, "relevant_env({key:?})");
+            assert_eq!(result, expected, "relevant_env({key:?})");
         }
     }
 
