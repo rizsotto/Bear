@@ -58,7 +58,8 @@ impl CompilerRecognizer {
     /// platform-default probe (`default_probe` -- the real
     /// `--version` probe on Unix, a no-op on Windows where compiler
     /// basenames are unambiguous).
-    pub fn new() -> Self {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self::with_probe(CompilerHints::new(), default_probe())
     }
 
@@ -186,6 +187,7 @@ impl CompilerRecognizer {
     }
 }
 
+#[cfg(test)]
 impl Default for CompilerRecognizer {
     fn default() -> Self {
         Self::new()

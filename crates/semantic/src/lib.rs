@@ -15,12 +15,12 @@
 //!    [`interpreters::create`].
 //!
 //! 2. **Parsing** - a recognized call is a [`Recognized`]: the observed
-//!    [`Execution`], the call read as an [`Interpretation`], and the
-//!    [`Tool`] that read it.
+//!    [`Execution`], the call read as an `Interpretation`, and the
+//!    `Tool` that read it.
 //!
 //! # Interpretation
 //!
-//! An [`Interpretation`] is a list of [`Argument`]. Each item keeps its raw
+//! An `Interpretation` is a list of [`Argument`]. Each item keeps its raw
 //! tokens and a [`Role`]: launcher, compiler, input, output, flag, or an
 //! `@file` that was not read. Response files that were read are spliced in
 //! where the `@file` stood, and environment-derived words sit before or
@@ -28,22 +28,21 @@
 //! is a view over that list:
 //!
 //! - `arguments()` - the items in output order, each with where it came
-//!   from ([`Provenance`])
-//! - `inputs()` and `outputs()` - the files the call reads and writes
+//!   from (its provenance)
+//! - `outputs()` - the files the call writes
 //!
-//! [`Recognized::passes`] gives the [`CompilerPass`]es each input goes
-//! through, and [`Recognized::steps`] gives the [`Step`]s: one compile step per
+//! [`Recognized::steps`] gives the [`Step`]s: one compile step per
 //! translation unit, and a link step when an input reaches linking. Each
 //! step has its inputs, its arguments, and its output (the rule is on
-//! [`Step`]). Both need the [`Tool`] (its source mode and kind), so they
-//! live on [`Recognized`].
+//! [`Step`]). It needs the `Tool` (its source mode and kind), so it
+//! lives on [`Recognized`].
 //!
 //! # Core types
 //!
-//! - [`Recognized`] - an observed execution, its [`Interpretation`], and
-//!   the [`Tool`]
-//! - [`Tool`] - the call-level facts: the family id and its [`SourceMode`]
-//! - [`Interpretation`] - a recognized call as classified [`Argument`]
+//! - [`Recognized`] - an observed execution, its `Interpretation`, and
+//!   the `Tool`
+//! - `Tool` - the call-level facts: the family id and its [`SourceMode`]
+//! - `Interpretation` - a recognized call as classified [`Argument`]
 //! - [`Argument`], [`Role`], [`FileType`] - one item and what
 //!   it means
 //! - [`PassEffect`] - how an argument affects the compilation pipeline
@@ -59,17 +58,14 @@ mod interpretation;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-pub use interpretation::{
-    Argument, CompilerPass, FileType, Interpretation, PassEffect, Provenance, Role, SourceMode, Step,
-};
+pub(crate) use interpretation::Interpretation;
+pub use interpretation::{Argument, CompilerPass, FileType, PassEffect, Role, SourceMode, Step};
 pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer};
 pub use interpreters::compilers::identity::SpellingError;
 pub use interpreters::compilers::print_compilers;
 pub use interpreters::matchers::{is_c_family_source, is_header_file, looks_like_a_source_file};
 
 use intercept::Execution;
-use std::ops::RangeInclusive;
-use std::path::Path;
 
 /// Responsible for recognizing the semantic meaning of an executed command.
 ///
@@ -104,14 +100,15 @@ pub enum RecognizeResult {
 #[derive(Debug)]
 pub struct Recognized {
     pub execution: Execution,
-    pub interpretation: Interpretation,
-    pub tool: Tool,
+    pub(crate) interpretation: Interpretation,
+    pub(crate) tool: Tool,
 }
 
 /// What is known about a call as a whole, as opposed to its arguments.
 #[derive(Debug)]
-pub struct Tool {
+pub(crate) struct Tool {
     /// The id of the compiler family that read the flags.
+    #[allow(dead_code, reason = "kept for planned use; read by tests and the debug log today")]
     pub id: &'static str,
     pub kind: ToolKind,
     pub source_mode: SourceMode,
@@ -120,7 +117,7 @@ pub struct Tool {
 /// What kind of program a family describes. It sets the last pass the
 /// program can run: an assembler stops at assembling, so it never links.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolKind {
+pub(crate) enum ToolKind {
     Compiler,
     Assembler,
 }
@@ -130,11 +127,5 @@ impl Recognized {
     /// [`Step`].
     pub fn steps(&self) -> Vec<Step<'_>> {
         self.interpretation.steps(self.tool.source_mode, self.tool.kind)
-    }
-
-    /// The passes `input` goes through, per the tool's kind. `None` when it
-    /// goes through none, or when no input has that path.
-    pub fn passes(&self, input: &Path) -> Option<RangeInclusive<CompilerPass>> {
-        self.interpretation.passes(input, self.tool.kind)
     }
 }

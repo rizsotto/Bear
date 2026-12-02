@@ -17,7 +17,7 @@ use crate::ToolKind;
 
 /// A recognized call, read as a list of classified arguments.
 #[derive(Debug)]
-pub struct Interpretation {
+pub(crate) struct Interpretation {
     /// Every item in output order, each with where it came from: launcher
     /// (if any), compiler, environment words that go first, the command line
     /// with read response files spliced in where the `@file` stood,
@@ -31,7 +31,7 @@ pub struct Interpretation {
 pub struct Argument {
     pub tokens: Vec<String>,
     pub role: Role,
-    pub provenance: Provenance,
+    pub(crate) provenance: Provenance,
 }
 
 /// What an item means in the call.
@@ -67,7 +67,7 @@ pub enum Role {
 /// (a flag at the end of a response file, its value on the command line),
 /// it is where the first token came from.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Provenance {
+pub(crate) enum Provenance {
     CommandLine,
     /// A response file, as written after the `@`. The innermost one when
     /// files nest.
@@ -190,7 +190,7 @@ fn is_null_device(path: &Path) -> bool {
 impl Argument {
     /// An output argument. `path` must appear in `tokens` as written, so it can
     /// be swapped when the tokens are written back.
-    pub fn output(
+    pub(crate) fn output(
         tokens: Vec<String>,
         path: PathBuf,
         pass: Option<CompilerPass>,
@@ -240,18 +240,11 @@ impl Interpretation {
 
     /// The items in output order: launcher, compiler, environment words that
     /// go first, the command line, environment words that go last.
-    pub fn arguments(&self) -> impl Iterator<Item = &Argument> {
+    pub(crate) fn arguments(&self) -> impl Iterator<Item = &Argument> {
         self.arguments.iter()
     }
 
-    pub fn inputs(&self) -> impl Iterator<Item = &Path> {
-        self.arguments().filter_map(|item| match &item.role {
-            Role::Input { path, .. } => Some(path.as_path()),
-            _ => None,
-        })
-    }
-
-    pub fn outputs(&self) -> impl Iterator<Item = &Path> {
+    fn outputs(&self) -> impl Iterator<Item = &Path> {
         self.arguments().filter_map(|item| match &item.role {
             Role::Output { path, .. } => Some(path.as_path()),
             _ => None,
@@ -300,6 +293,7 @@ impl Interpretation {
     /// The passes `input` goes through. `None` when it goes through none.
     /// It is found by its path, the first input with that path. `None` as
     /// well when no input has that path.
+    #[cfg(test)]
     pub(crate) fn passes(&self, input: &Path, kind: ToolKind) -> Option<RangeInclusive<CompilerPass>> {
         let file_type = self.arguments().find_map(|item| match &item.role {
             Role::Input { path, file_type } if path == input => Some(*file_type),
