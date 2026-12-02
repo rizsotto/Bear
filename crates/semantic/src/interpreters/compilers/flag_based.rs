@@ -9,7 +9,7 @@ use super::super::matchers::source::{file_type_of, file_type_of_language};
 use super::super::matchers::{
     EnvMapping, EnvPosition, EnvRule, EnvSeparator, FlagAnalyzer, FlagPattern, FlagRule, RuleKind,
 };
-use super::response_file::{Syntax, read, tokenize_msvc};
+use super::response_file::{Syntax, read, tokenize};
 use crate::interpretation::Provenance;
 use crate::{
     Argument, CompilerPass, Execution, FileType, Interpretation, PassEffect, RecognizeResult, Recognized,
@@ -474,10 +474,7 @@ fn environment_words(
                 }
             }
             EnvMapping::Expand { position } => {
-                let words = match syntax {
-                    Syntax::Msvc => tokenize_msvc(value),
-                    Syntax::GnuClang => shell_words::split(value).unwrap_or_else(|_| vec![value.clone()]),
-                };
+                let words = tokenize(value, syntax);
                 if !words.is_empty() {
                     result.push(EnvWords { variable: rule.variable, position, words });
                 }
@@ -999,6 +996,29 @@ mod environment_mapping_tests {
         assert!(prepend.is_empty());
         let args = collect_args(&append);
         assert_eq!(args, vec!["/link", "foo.lib"]);
+    }
+
+    // Requirements: output-env-derived-flags
+    #[test]
+    fn expand_gnu_splits_like_a_response_file() {
+        let rules =
+            &[EnvRule::new("ARMCOMPILER6_CLANGOPT", EnvMapping::Expand { position: EnvPosition::Prepend })];
+        let cases: &[(&str, &[&str])] = &[
+            ("-O2   -Wall\t-g", &["-O2", "-Wall", "-g"]),
+            ("-DNAME='a b' -Wall", &["-DNAME=a b", "-Wall"]),
+            (r#"-DNAME="a b" -Wall"#, &["-DNAME=a b", "-Wall"]),
+            ("-DNAME='a b -Wall", &["-DNAME=a b -Wall"]),
+            (r#"-O2 "-DNAME=a b"#, &["-O2", "-DNAME=a b"]),
+        ];
+
+        for (value, expected) in cases {
+            let mut env = HashMap::new();
+            env.insert("ARMCOMPILER6_CLANGOPT".to_string(), value.to_string());
+
+            let sut = interpret_environment(&env, rules, Syntax::GnuClang, &analyzer("gcc"), false);
+
+            assert_eq!(collect_args(&sut.0), *expected, "input: {value}");
+        }
     }
 
     fn family(id: &str) -> &'static FamilyDef {

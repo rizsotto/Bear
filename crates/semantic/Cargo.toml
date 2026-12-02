@@ -26,7 +26,6 @@ testing = []
 intercept = { path = "../intercept" }
 thiserror.workspace = true
 log.workspace = true
-shell-words.workspace = true
 regex-lite.workspace = true
 libc.workspace = true
 

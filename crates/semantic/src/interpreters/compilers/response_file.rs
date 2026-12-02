@@ -63,7 +63,7 @@ fn resolve(base: &Path, raw_path: &str) -> PathBuf {
     if path.is_absolute() { path.to_path_buf() } else { base.join(path) }
 }
 
-fn tokenize(content: &str, syntax: Syntax) -> Vec<String> {
+pub(super) fn tokenize(content: &str, syntax: Syntax) -> Vec<String> {
     match syntax {
         Syntax::GnuClang => tokenize_gnu(content),
         Syntax::Msvc => tokenize_msvc(content),
@@ -137,7 +137,7 @@ fn tokenize_gnu(content: &str) -> Vec<String> {
 /// and backslashes are literal except when they precede a quote (`2n` -> `n`
 /// backslashes and a quote toggle; `2n+1` -> `n` backslashes and a literal
 /// quote).
-pub(super) fn tokenize_msvc(content: &str) -> Vec<String> {
+fn tokenize_msvc(content: &str) -> Vec<String> {
     let chars: Vec<char> = content.chars().collect();
     let mut tokens = Vec::new();
     let mut current = String::new();

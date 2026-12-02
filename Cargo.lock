@@ -961,7 +961,6 @@ dependencies = [
  "log",
  "mockall",
  "regex-lite",
- "shell-words",
  "tempfile",
  "thiserror",
 ]
