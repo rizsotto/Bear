@@ -107,7 +107,7 @@ impl Syntax {
     /// The generated `Syntax` expression for this value.
     pub fn to_rust(self) -> &'static str {
         match self {
-            Syntax::Gnu => "Syntax::GnuClang",
+            Syntax::Gnu => "Syntax::Gnu",
             Syntax::Msvc => "Syntax::Msvc",
         }
     }

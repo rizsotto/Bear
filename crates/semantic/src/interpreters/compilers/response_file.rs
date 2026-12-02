@@ -24,7 +24,7 @@ const MAX_DEPTH: usize = 16;
 pub(super) enum Syntax {
     /// GCC/Clang family: whitespace separates tokens; single or double quotes
     /// group whitespace; a backslash quotes the next character.
-    GnuClang,
+    Gnu,
     /// MSVC and clang-cl: Windows command-line rules; only double quotes group
     /// tokens; backslash escaping is positional, meaningful next to quotes.
     Msvc,
@@ -65,7 +65,7 @@ fn resolve(base: &Path, raw_path: &str) -> PathBuf {
 
 pub(super) fn tokenize(content: &str, syntax: Syntax) -> Vec<String> {
     match syntax {
-        Syntax::GnuClang => tokenize_gnu(content),
+        Syntax::Gnu => tokenize_gnu(content),
         Syntax::Msvc => tokenize_msvc(content),
     }
 }
@@ -273,7 +273,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("flags.resp"), "-I/opt/include -DEXTRA=2").unwrap();
 
-        let sut = read("flags.resp", dir.path(), Syntax::GnuClang, 1);
+        let sut = read("flags.resp", dir.path(), Syntax::Gnu, 1);
 
         assert_eq!(sut, Some(vec!["-I/opt/include".to_string(), "-DEXTRA=2".to_string()]));
     }
@@ -284,7 +284,7 @@ mod tests {
         let resp = dir.path().join("abs.resp");
         fs::write(&resp, "-DONLY").unwrap();
 
-        let sut = read(&resp.display().to_string(), Path::new("/elsewhere"), Syntax::GnuClang, 1);
+        let sut = read(&resp.display().to_string(), Path::new("/elsewhere"), Syntax::Gnu, 1);
 
         assert_eq!(sut, Some(vec!["-DONLY".to_string()]));
     }
@@ -293,7 +293,7 @@ mod tests {
     fn read_gives_none_for_a_missing_file() {
         let dir = tempfile::tempdir().unwrap();
 
-        let sut = read("gone.resp", dir.path(), Syntax::GnuClang, 1);
+        let sut = read("gone.resp", dir.path(), Syntax::Gnu, 1);
 
         assert_eq!(sut, None);
     }
@@ -303,7 +303,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("a.resp"), "-DA").unwrap();
 
-        assert!(read("a.resp", dir.path(), Syntax::GnuClang, MAX_DEPTH).is_some());
-        assert_eq!(read("a.resp", dir.path(), Syntax::GnuClang, MAX_DEPTH + 1), None);
+        assert!(read("a.resp", dir.path(), Syntax::Gnu, MAX_DEPTH).is_some());
+        assert_eq!(read("a.resp", dir.path(), Syntax::Gnu, MAX_DEPTH + 1), None);
     }
 }
