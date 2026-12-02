@@ -113,7 +113,6 @@ mod tests {
     use super::*;
     use crate::testing::Item;
     use crate::{CompilerPass, FileType, PassEffect, Recognized};
-    use std::borrow::Cow;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
 
@@ -146,35 +145,6 @@ mod tests {
     /// Short alias for `Flag(PassEffect::InfoAndExit)`.
     fn info() -> Item {
         Flag(PassEffect::InfoAndExit)
-    }
-
-    /// The items of a recognized call, with the accessors the table tests read.
-    struct View {
-        arguments: Vec<ViewItem>,
-    }
-
-    #[derive(Debug)]
-    struct ViewItem {
-        kind: Item,
-        tokens: Vec<String>,
-    }
-
-    impl View {
-        fn of(recognized: &Recognized) -> Self {
-            let arguments =
-                recognized.interpretation.items().into_iter().map(|(kind, tokens)| ViewItem { kind, tokens });
-            Self { arguments: arguments.collect() }
-        }
-    }
-
-    impl ViewItem {
-        fn kind(&self) -> Item {
-            self.kind
-        }
-
-        fn as_arguments(&self, _path_updater: &dyn Fn(&Path) -> Cow<Path>) -> Vec<String> {
-            self.tokens.clone()
-        }
     }
 
     fn assert_command(result: RecognizeResult, expected: Vec<(Item, Vec<&str>)>) {
@@ -606,9 +576,9 @@ mod tests {
                 let execution = create_execution("gcc", args, "/project");
                 let result = sut.recognize(execution);
                 if let RecognizeResult::Recognized(recognized) = result {
-                    let cmd = View::of(&recognized);
-                    assert_eq!(cmd.arguments[1].kind(), configures(CompilerPass::Compiling));
-                    assert_eq!(cmd.arguments[1].as_arguments(&|p| Cow::Borrowed(p)), expected_flag_args);
+                    let cmd = recognized.interpretation.items();
+                    assert_eq!(cmd[1].0, configures(CompilerPass::Compiling));
+                    assert_eq!(cmd[1].1, expected_flag_args);
                 }
             }
         }
@@ -642,10 +612,10 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert!(cmd.arguments.len() >= 10);
-                let source_count = cmd.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
-                let output_count = cmd.arguments.iter().filter(|a| a.kind() == Output).count();
+                let cmd = recognized.interpretation.items();
+                assert!(cmd.len() >= 10);
+                let source_count = cmd.iter().filter(|a| matches!(a.0, Input(_))).count();
+                let output_count = cmd.iter().filter(|a| a.0 == Output).count();
                 assert_eq!(source_count, 2);
                 assert_eq!(output_count, 1);
             } else {
@@ -709,9 +679,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                for argument in &cmd.arguments[1..=3] {
-                    assert_eq!(argument.kind(), configures(CompilerPass::Linking));
+                let cmd = recognized.interpretation.items();
+                for argument in &cmd[1..=3] {
+                    assert_eq!(argument.0, configures(CompilerPass::Linking));
                 }
             }
 
@@ -731,10 +701,10 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments[1].kind(), configures(CompilerPass::Preprocessing));
-                assert_eq!(cmd.arguments[2].kind(), configures(CompilerPass::Linking));
-                assert_eq!(cmd.arguments[3].kind(), configures(CompilerPass::Linking));
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd[1].0, configures(CompilerPass::Preprocessing));
+                assert_eq!(cmd[2].0, configures(CompilerPass::Linking));
+                assert_eq!(cmd[3].0, configures(CompilerPass::Linking));
             }
         }
 
@@ -755,11 +725,11 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments[1].kind(), ArgumentsFile);
-                assert_eq!(cmd.arguments[2].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(cmd.arguments[3].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(cmd.arguments[4].kind(), driver());
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd[1].0, ArgumentsFile);
+                assert_eq!(cmd[2].0, configures(CompilerPass::Compiling));
+                assert_eq!(cmd[3].0, configures(CompilerPass::Compiling));
+                assert_eq!(cmd[4].0, driver());
             }
         }
 
@@ -804,10 +774,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-I".to_string()));
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/opt/include".to_string()));
@@ -831,10 +800,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 5);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 5);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
             } else {
@@ -857,10 +825,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 5);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 5);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/usr/include/c++/11".to_string()));
             } else {
@@ -886,10 +853,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 8);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 8);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/opt/include".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
@@ -915,10 +881,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/System/Library/Frameworks".to_string()));
                 assert!(args.contains(&"/usr/local/objc".to_string()));
@@ -945,10 +910,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 8);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 8);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
                 assert!(args.contains(&"/usr/include/c++/11".to_string()));
@@ -975,8 +939,8 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 4);
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 4);
             } else {
                 panic!("Expected compiler command");
             }
@@ -1007,14 +971,14 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
+                let cmd = recognized.interpretation.items();
                 // -E, -M and -MM stop the compiler after preprocessing (the
                 // latter two imply -E); the rest only configure it.
                 for i in [1, 9, 10] {
-                    assert_eq!(cmd.arguments[i].kind(), stops_at(CompilerPass::Preprocessing), "index {i}");
+                    assert_eq!(cmd[i].0, stops_at(CompilerPass::Preprocessing), "index {i}");
                 }
                 for i in (2..9).chain(11..13) {
-                    assert_eq!(cmd.arguments[i].kind(), configures(CompilerPass::Preprocessing), "index {i}");
+                    assert_eq!(cmd[i].0, configures(CompilerPass::Preprocessing), "index {i}");
                 }
             }
         }
@@ -1124,18 +1088,17 @@ mod tests {
             );
             let result = sut.recognize(pure_linking);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
+                let cmd = recognized.interpretation.items();
                 let object_files: Vec<_> = cmd
-                    .arguments
                     .iter()
                     .filter(|a| {
-                        let args = a.as_arguments(&|p| Cow::Borrowed(p));
+                        let args = a.1.clone();
                         args.len() == 1 && (args[0].ends_with(".o") || args[0].ends_with(".a"))
                     })
                     .collect();
                 assert_eq!(object_files.len(), 4);
                 for obj_file in object_files {
-                    assert_eq!(obj_file.kind(), Input(FileType::Object));
+                    assert_eq!(obj_file.0, Input(FileType::Object));
                 }
             }
         }
@@ -1150,15 +1113,15 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                let arch_arg = cmd.arguments.iter().find(|a| {
-                    let tokens = a.as_arguments(&|p| Cow::Borrowed(p));
+                let cmd = recognized.interpretation.items();
+                let arch_arg = cmd.iter().find(|a| {
+                    let tokens = a.1.clone();
                     tokens.len() == 2 && tokens[0] == "-arch" && tokens[1] == "arm64"
                 });
                 assert!(arch_arg.is_some(), "-arch arm64 should be captured as a single argument pair");
-                assert_eq!(arch_arg.unwrap().kind(), configures(CompilerPass::Compiling));
-                let bad_source = cmd.arguments.iter().any(|a| {
-                    let tokens = a.as_arguments(&|p| Cow::Borrowed(p));
+                assert_eq!(arch_arg.unwrap().0, configures(CompilerPass::Compiling));
+                let bad_source = cmd.iter().any(|a| {
+                    let tokens = a.1.clone();
                     tokens.len() == 1 && tokens[0] == "arm64"
                 });
                 assert!(!bad_source, "arm64 must not be misclassified as a source file");
@@ -1273,9 +1236,9 @@ mod tests {
                 let execution = create_execution("clang", args, "/project");
                 let result = sut.recognize(execution);
                 if let RecognizeResult::Recognized(recognized) = result {
-                    let cmd = View::of(&recognized);
-                    assert_eq!(cmd.arguments.len(), 3);
-                    assert_eq!(cmd.arguments[1].as_arguments(&|p| Cow::Borrowed(p)), expected_flag_args);
+                    let cmd = recognized.interpretation.items();
+                    assert_eq!(cmd.len(), 3);
+                    assert_eq!(cmd[1].1, expected_flag_args);
                 }
             }
         }
@@ -1403,10 +1366,10 @@ mod tests {
                 "/project",
             );
             if let RecognizeResult::Recognized(recognized) = sut.recognize(execution) {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                for argument in &cmd.arguments[1..5] {
-                    assert_eq!(argument.kind(), configures(CompilerPass::Compiling));
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                for argument in &cmd[1..5] {
+                    assert_eq!(argument.0, configures(CompilerPass::Compiling));
                 }
             } else {
                 panic!("Expected compiler command");
@@ -1430,12 +1393,12 @@ mod tests {
                 "/project",
             );
             if let RecognizeResult::Recognized(recognized) = sut.recognize(execution) {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 7);
-                for argument in &cmd.arguments[1..6] {
-                    assert_eq!(argument.kind(), configures(CompilerPass::Compiling));
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 7);
+                for argument in &cmd[1..6] {
+                    assert_eq!(argument.0, configures(CompilerPass::Compiling));
                 }
-                assert_eq!(cmd.arguments[6].kind(), Input(FileType::Source));
+                assert_eq!(cmd[6].0, Input(FileType::Source));
             } else {
                 panic!("Expected compiler command");
             }
@@ -1535,10 +1498,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-I".to_string()));
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/opt/include".to_string()));
@@ -1562,10 +1524,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 5);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 5);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
             } else {
@@ -1588,10 +1549,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 5);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 5);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/usr/include/c++/11".to_string()));
             } else {
@@ -1617,10 +1577,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 8);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 8);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/opt/include".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
@@ -1645,8 +1604,8 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 4);
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 4);
             } else {
                 panic!("Expected compiler command");
             }
@@ -1668,10 +1627,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"-isystem".to_string()));
                 assert!(args.contains(&"/System/Library/Frameworks".to_string()));
                 assert!(args.contains(&"/usr/local/objc".to_string()));
@@ -1698,10 +1656,9 @@ mod tests {
             );
             let result = sut.recognize(execution);
             if let RecognizeResult::Recognized(recognized) = result {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 8);
-                let args: Vec<String> =
-                    cmd.arguments.iter().flat_map(|a| a.as_arguments(&|p| Cow::Borrowed(p))).collect();
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 8);
+                let args: Vec<String> = cmd.iter().flat_map(|a| a.1.clone()).collect();
                 assert!(args.contains(&"/usr/include".to_string()));
                 assert!(args.contains(&"/usr/local/include".to_string()));
                 assert!(args.contains(&"/usr/include/c++/11".to_string()));
@@ -1724,9 +1681,9 @@ mod tests {
                 "/home/user/project",
             );
             if let RecognizeResult::Recognized(recognized) = sut.recognize(user_execution) {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 5);
-                assert_eq!(cmd.arguments[0].kind(), Compiler);
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 5);
+                assert_eq!(cmd[0].0, Compiler);
             } else {
                 panic!("Expected compiler command for user-facing invocation");
             }
@@ -1848,12 +1805,12 @@ mod tests {
                 "/project",
             );
             if let RecognizeResult::Recognized(recognized) = sut.recognize(execution) {
-                let cmd = View::of(&recognized);
-                assert_eq!(cmd.arguments.len(), 6);
-                assert_eq!(cmd.arguments[1].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(cmd.arguments[2].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(cmd.arguments[3].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(cmd.arguments[4].kind(), configures(CompilerPass::Preprocessing));
+                let cmd = recognized.interpretation.items();
+                assert_eq!(cmd.len(), 6);
+                assert_eq!(cmd[1].0, configures(CompilerPass::Compiling));
+                assert_eq!(cmd[2].0, configures(CompilerPass::Compiling));
+                assert_eq!(cmd[3].0, configures(CompilerPass::Compiling));
+                assert_eq!(cmd[4].0, configures(CompilerPass::Preprocessing));
             } else {
                 panic!("Expected compiler command for Flang");
             }
@@ -1980,9 +1937,9 @@ mod tests {
                 let execution = create_execution("nvcc", args, "/test");
                 let result = sut.recognize(execution);
                 if let RecognizeResult::Recognized(recognized) = result {
-                    let cmd = View::of(&recognized);
-                    assert_eq!(cmd.arguments.len(), 4);
-                    assert_eq!(cmd.arguments[1].kind(), configures(CompilerPass::Compiling));
+                    let cmd = recognized.interpretation.items();
+                    assert_eq!(cmd.len(), 4);
+                    assert_eq!(cmd[1].0, configures(CompilerPass::Compiling));
                 }
             }
         }
@@ -2173,9 +2130,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, stops_at(CompilerPass::Assembling));
             }
         }
 
@@ -2190,9 +2147,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Preprocessing));
-                assert_eq!(parsed.arguments[2].kind(), configures(CompilerPass::Preprocessing));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, configures(CompilerPass::Preprocessing));
+                assert_eq!(parsed[2].0, configures(CompilerPass::Preprocessing));
             }
         }
 
@@ -2204,9 +2161,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Linking));
-                assert_eq!(parsed.arguments[2].kind(), configures(CompilerPass::Linking));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, configures(CompilerPass::Linking));
+                assert_eq!(parsed[2].0, configures(CompilerPass::Linking));
             }
         }
 
@@ -2217,8 +2174,8 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), info());
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, info());
             }
         }
     }
@@ -2233,9 +2190,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, stops_at(CompilerPass::Assembling));
             }
         }
 
@@ -2250,9 +2207,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Preprocessing));
-                assert_eq!(parsed.arguments[2].kind(), configures(CompilerPass::Preprocessing));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, configures(CompilerPass::Preprocessing));
+                assert_eq!(parsed[2].0, configures(CompilerPass::Preprocessing));
             }
         }
 
@@ -2264,9 +2221,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Linking));
-                assert_eq!(parsed.arguments[2].kind(), configures(CompilerPass::Linking));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, configures(CompilerPass::Linking));
+                assert_eq!(parsed[2].0, configures(CompilerPass::Linking));
             }
         }
 
@@ -2281,10 +2238,10 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 4);
-                assert_eq!(parsed.arguments[1].kind(), none());
-                assert_eq!(parsed.arguments[2].kind(), none());
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 4);
+                assert_eq!(parsed[1].0, none());
+                assert_eq!(parsed[2].0, none());
             }
         }
 
@@ -2295,9 +2252,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), none());
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, none());
             }
         }
     }
@@ -2313,10 +2270,10 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, stops_at(CompilerPass::Assembling));
+                assert_eq!(parsed[2].0, Input(FileType::Source));
             }
         }
 
@@ -2330,20 +2287,17 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 4);
-                assert_eq!(parsed.arguments[1].kind(), driver());
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 4);
+                assert_eq!(parsed[1].0, driver());
                 assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
+                    parsed[1].1,
                     vec!["-cc=gcc".to_string()],
                     "-cc=gcc must be retained as a single token"
                 );
-                assert_eq!(parsed.arguments[2].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Source));
-                assert_eq!(
-                    parsed.arguments[3].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["hello.c".to_string()]
-                );
+                assert_eq!(parsed[2].0, stops_at(CompilerPass::Assembling));
+                assert_eq!(parsed[3].0, Input(FileType::Source));
+                assert_eq!(parsed[3].1, vec!["hello.c".to_string()]);
             }
         }
 
@@ -2358,14 +2312,11 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
-                assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed.arguments);
-                assert_eq!(parsed.arguments[1].kind(), driver());
-                assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["-cc".to_string(), "gcc".to_string()]
-                );
+                let parsed = recognized.interpretation.items();
+                let source_count = parsed.iter().filter(|a| matches!(a.0, Input(_))).count();
+                assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed);
+                assert_eq!(parsed[1].0, driver());
+                assert_eq!(parsed[1].1, vec!["-cc".to_string(), "gcc".to_string()]);
             }
         }
 
@@ -2380,8 +2331,8 @@ mod tests {
                 let result = sut.recognize(execution);
                 assert!(matches!(result, RecognizeResult::Recognized(_)), "args: {:?}", args);
                 if let RecognizeResult::Recognized(recognized) = result {
-                    let parsed = View::of(&recognized);
-                    assert_eq!(parsed.arguments[1].kind(), info(), "args: {:?}", args);
+                    let parsed = recognized.interpretation.items();
+                    assert_eq!(parsed[1].0, info(), "args: {:?}", args);
                 }
             }
         }
@@ -2398,10 +2349,10 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, stops_at(CompilerPass::Assembling));
+                assert_eq!(parsed[2].0, Input(FileType::Source));
             }
         }
 
@@ -2418,20 +2369,17 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 4);
-                assert_eq!(parsed.arguments[1].kind(), driver());
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 4);
+                assert_eq!(parsed[1].0, driver());
                 assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
+                    parsed[1].1,
                     vec!["-Vgcc_ntoaarch64le".to_string()],
                     "-Vgcc_ntoaarch64le must be retained as a single token"
                 );
-                assert_eq!(parsed.arguments[2].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Source));
-                assert_eq!(
-                    parsed.arguments[3].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["hello.c".to_string()]
-                );
+                assert_eq!(parsed[2].0, stops_at(CompilerPass::Assembling));
+                assert_eq!(parsed[3].0, Input(FileType::Source));
+                assert_eq!(parsed[3].1, vec!["hello.c".to_string()]);
             }
         }
 
@@ -2445,10 +2393,10 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), driver());
-                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
-                assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed.arguments);
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, driver());
+                let source_count = parsed.iter().filter(|a| matches!(a.0, Input(_))).count();
+                assert_eq!(source_count, 1, "only hello.c must be a source, got {:?}", parsed);
             }
         }
     }
@@ -2534,13 +2482,9 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments[1].kind(), info());
-                assert!(
-                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
-                    "got {:?}",
-                    parsed.arguments
-                );
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed[1].0, info());
+                assert!(!parsed.iter().any(|a| matches!(a.0, Input(_))), "got {:?}", parsed);
             }
         }
 
@@ -2555,12 +2499,8 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert!(
-                    !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
-                    "got {:?}",
-                    parsed.arguments
-                );
+                let parsed = recognized.interpretation.items();
+                assert!(!parsed.iter().any(|a| matches!(a.0, Input(_))), "got {:?}", parsed);
             }
         }
     }
@@ -2581,15 +2521,12 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 4);
-                assert_eq!(parsed.arguments[1].kind(), none());
-                assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["-m".to_string(), "65536".to_string()]
-                );
-                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Assembly));
-                assert_eq!(parsed.arguments[3].kind(), Input(FileType::Object), "got {:?}", parsed.arguments);
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 4);
+                assert_eq!(parsed[1].0, none());
+                assert_eq!(parsed[1].1, vec!["-m".to_string(), "65536".to_string()]);
+                assert_eq!(parsed[2].0, Input(FileType::Assembly));
+                assert_eq!(parsed[3].0, Input(FileType::Object), "got {:?}", parsed);
             }
         }
     }
@@ -2605,10 +2542,10 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                assert_eq!(parsed.arguments.len(), 3);
-                assert_eq!(parsed.arguments[1].kind(), stops_at(CompilerPass::Assembling));
-                assert_eq!(parsed.arguments[2].kind(), Input(FileType::Source));
+                let parsed = recognized.interpretation.items();
+                assert_eq!(parsed.len(), 3);
+                assert_eq!(parsed[1].0, stops_at(CompilerPass::Assembling));
+                assert_eq!(parsed[2].0, Input(FileType::Source));
             }
         }
 
@@ -2675,13 +2612,9 @@ mod tests {
                 let result = sut.recognize(execution);
                 assert!(matches!(result, RecognizeResult::Recognized(_)), "args: {:?}", args);
                 if let RecognizeResult::Recognized(recognized) = result {
-                    let parsed = View::of(&recognized);
-                    assert_eq!(parsed.arguments[1].kind(), info(), "args: {:?}", args);
-                    assert!(
-                        !parsed.arguments.iter().any(|a| matches!(a.kind(), Input(_))),
-                        "got {:?}",
-                        parsed.arguments
-                    );
+                    let parsed = recognized.interpretation.items();
+                    assert_eq!(parsed[1].0, info(), "args: {:?}", args);
+                    assert!(!parsed.iter().any(|a| matches!(a.0, Input(_))), "got {:?}", parsed);
                 }
             }
         }
@@ -2711,22 +2644,16 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
-                assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed.arguments);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Linking));
+                let parsed = recognized.interpretation.items();
+                let source_count = parsed.iter().filter(|a| matches!(a.0, Input(_))).count();
+                assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed);
+                assert_eq!(parsed[1].0, configures(CompilerPass::Linking));
+                assert_eq!(parsed[1].1, vec!["-Xlinker".to_string(), "-rpath".to_string()]);
+                assert_eq!(parsed[2].0, configures(CompilerPass::Compiling));
+                assert_eq!(parsed[2].1, vec!["-Xcc".to_string(), "-DFOO".to_string()]);
+                assert_eq!(parsed[3].0, configures(CompilerPass::Compiling));
                 assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["-Xlinker".to_string(), "-rpath".to_string()]
-                );
-                assert_eq!(parsed.arguments[2].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(
-                    parsed.arguments[2].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["-Xcc".to_string(), "-DFOO".to_string()]
-                );
-                assert_eq!(parsed.arguments[3].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(
-                    parsed.arguments[3].as_arguments(&|p| Cow::Borrowed(p)),
+                    parsed[3].1,
                     vec!["-Xfrontend".to_string(), "-enable-cross-import-overlays".to_string()]
                 );
             }
@@ -2772,14 +2699,11 @@ mod tests {
             let result = sut.recognize(execution);
             assert!(matches!(result, RecognizeResult::Recognized(_)));
             if let RecognizeResult::Recognized(recognized) = result {
-                let parsed = View::of(&recognized);
-                let source_count = parsed.arguments.iter().filter(|a| matches!(a.kind(), Input(_))).count();
-                assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed.arguments);
-                assert_eq!(parsed.arguments[1].kind(), configures(CompilerPass::Compiling));
-                assert_eq!(
-                    parsed.arguments[1].as_arguments(&|p| Cow::Borrowed(p)),
-                    vec!["-import-objc-header".to_string(), "Bridging.h".to_string()]
-                );
+                let parsed = recognized.interpretation.items();
+                let source_count = parsed.iter().filter(|a| matches!(a.0, Input(_))).count();
+                assert_eq!(source_count, 1, "only a.swift must be a source, got {:?}", parsed);
+                assert_eq!(parsed[1].0, configures(CompilerPass::Compiling));
+                assert_eq!(parsed[1].1, vec!["-import-objc-header".to_string(), "Bridging.h".to_string()]);
             }
         }
     }
