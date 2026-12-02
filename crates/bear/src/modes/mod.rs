@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn interrupted_run_keeps_or_publishes_by_output() {
         let db = Path::new("db.json");
-        // (case, sut, publish, warning)
+        // (case, result, publish, warning)
         let cases = [
             (
                 "appended, existed",
@@ -843,9 +843,9 @@ mod tests {
             ),
         ];
 
-        for (case, sut, publish, warning) in cases {
-            assert_eq!(sut.publish, publish, "case: {case}");
-            assert_eq!(sut.warning, warning, "case: {case}");
+        for (case, result, publish, warning) in cases {
+            assert_eq!(result.publish, publish, "case: {case}");
+            assert_eq!(result.warning, warning, "case: {case}");
         }
     }
 
@@ -929,10 +929,10 @@ mod tests {
         for (case, ignore) in cases {
             let fixture = fixture::ConfiguredRun::with_compiler("invalid_compiler_type", ignore);
 
-            let sut =
+            let result =
                 Mode::configure(fixture.context(), fixture.arguments()).err().map(|error| error.to_string());
 
-            let Some(message) = sut else {
+            let Some(message) = result else {
                 panic!("case: {case}, expected the configuration to be rejected");
             };
             assert!(message.contains(&fixture.compiler_path()), "case: {case}, message: {message}");
@@ -950,9 +950,9 @@ mod tests {
         for (case, ignore) in cases {
             let fixture = fixture::ConfiguredRun::with_compiler("gcc", ignore);
 
-            let sut = Mode::configure(fixture.context(), fixture.arguments());
+            let result = Mode::configure(fixture.context(), fixture.arguments());
 
-            assert!(sut.is_ok(), "case: {case}, expected the configuration to be accepted");
+            assert!(result.is_ok(), "case: {case}, expected the configuration to be accepted");
         }
     }
 
@@ -1004,10 +1004,10 @@ mod tests {
         ];
 
         for (case, environment, expected) in cases {
-            let sut = socket_bases(&environment, None);
+            let result = socket_bases(&environment, None);
 
             let expected: Vec<PathBuf> = expected.into_iter().map(PathBuf::from).collect();
-            assert_eq!(sut, expected, "case: {case}");
+            assert_eq!(result, expected, "case: {case}");
         }
     }
 
@@ -1016,9 +1016,9 @@ mod tests {
     fn a_configured_socket_dir_is_the_only_base() {
         let environment = environment_with(&[("XDG_RUNTIME_DIR", "/run/user/1"), ("TMPDIR", "/var/t")]);
 
-        let sut = socket_bases(&environment, Some(Path::new("/run/build")));
+        let result = socket_bases(&environment, Some(Path::new("/run/build")));
 
-        assert_eq!(sut, vec![PathBuf::from("/run/build")]);
+        assert_eq!(result, vec![PathBuf::from("/run/build")]);
     }
 
     // Requirements: interception-report-channel
@@ -1034,9 +1034,9 @@ mod tests {
         ];
 
         for (case, configured, uid, expected) in cases {
-            let sut = socket_access(configured, uid);
+            let result = socket_access(configured, uid);
 
-            assert_eq!(sut, expected, "case: {case}");
+            assert_eq!(result, expected, "case: {case}");
         }
     }
 

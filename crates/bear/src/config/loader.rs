@@ -359,9 +359,9 @@ mod test {
         ];
 
         for (content, expected) in cases {
-            let sut: Main = Loader::from_reader(content.as_bytes()).unwrap();
+            let result: Main = Loader::from_reader(content.as_bytes()).unwrap();
 
-            assert_eq!(sut.sources.only_existing_files, expected, "content: {content:?}");
+            assert_eq!(result.sources.only_existing_files, expected, "content: {content:?}");
         }
     }
 
@@ -374,9 +374,9 @@ mod test {
         ];
 
         for (yaml, expected) in cases {
-            let sut: Main = Loader::from_reader(yaml.as_bytes()).unwrap();
+            let result: Main = Loader::from_reader(yaml.as_bytes()).unwrap();
 
-            assert_eq!(sut.format.arguments.from_response_files, expected, "yaml: {yaml:?}");
+            assert_eq!(result.format.arguments.from_response_files, expected, "yaml: {yaml:?}");
         }
         assert_eq!(Main::default().format.arguments.from_response_files, None);
     }
@@ -401,9 +401,9 @@ mod test {
     // Requirements: output-duplicate-detection
     #[test]
     fn test_default_duplicate_filter_matches_directory_and_file_only() {
-        let sut = DuplicateFilter::default();
+        let result = DuplicateFilter::default();
 
-        assert_eq!(sut.match_on, vec![OutputFields::Directory, OutputFields::File]);
+        assert_eq!(result.match_on, vec![OutputFields::Directory, OutputFields::File]);
     }
 
     #[test]
@@ -568,10 +568,10 @@ mod test {
             fs::write(&config_file, format!("schema: \"4.2\"\ncompilers:\n  {compiler}")).unwrap();
 
             let with_lookups = Loader::from_file(&config_file, true);
-            let sut = Loader::from_file(&config_file, false);
+            let result = Loader::from_file(&config_file, false);
 
             assert!(with_lookups.is_err(), "{case}");
-            assert!(sut.is_ok(), "{case}: {sut:?}");
+            assert!(result.is_ok(), "{case}: {result:?}");
         }
     }
 
@@ -593,9 +593,9 @@ mod test {
             let config_file = temp_dir.path().join("bear.yml");
             fs::write(&config_file, format!("schema: \"4.2\"\n{yaml}")).unwrap();
 
-            let sut = Loader::from_file(&config_file, false);
+            let result = Loader::from_file(&config_file, false);
 
-            let message = sut.expect_err(key).to_string();
+            let message = result.expect_err(key).to_string();
             assert!(message.contains(key), "{key}: {message}");
             assert!(message.contains(&config_file.display().to_string()), "{key}: {message}");
         }

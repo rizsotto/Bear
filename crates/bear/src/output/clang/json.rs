@@ -273,12 +273,12 @@ mod tests {
 
         for (input, expected) in cases {
             // A bound, so a reader that never ends fails the test instead of hanging it.
-            let sut: Vec<bool> = deserialize_seq::<String, _>(input.as_bytes())
+            let result: Vec<bool> = deserialize_seq::<String, _>(input.as_bytes())
                 .take(expected.len() + 10)
                 .map(|item| item.is_ok())
                 .collect();
 
-            assert_eq!(sut, expected, "input: {input:?}");
+            assert_eq!(result, expected, "input: {input:?}");
         }
     }
 }

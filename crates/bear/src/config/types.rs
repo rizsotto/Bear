@@ -345,17 +345,17 @@ mod tests {
 
     #[test]
     fn test_header_strategy_default_is_siblings() {
-        let sut = HeaderStrategy::default();
+        let result = HeaderStrategy::default();
 
-        assert_eq!(sut, HeaderStrategy::Siblings);
+        assert_eq!(result, HeaderStrategy::Siblings);
     }
 
     #[test]
     fn test_headers_default_is_disabled_with_siblings_strategy() {
-        let sut = Headers::default();
+        let result = Headers::default();
 
-        assert!(!sut.enabled, "headers should be disabled by default");
-        assert_eq!(sut.strategy, HeaderStrategy::Siblings);
+        assert!(!result.enabled, "headers should be disabled by default");
+        assert_eq!(result.strategy, HeaderStrategy::Siblings);
     }
 
     #[test]
@@ -366,9 +366,9 @@ mod tests {
         for (input, expected) in cases {
             let yaml = format!("strategy: {input}");
 
-            let sut: Headers = serde_saphyr::from_str(&yaml).unwrap();
+            let result: Headers = serde_saphyr::from_str(&yaml).unwrap();
 
-            assert_eq!(sut.strategy, expected, "case: strategy: {input}");
+            assert_eq!(result.strategy, expected, "case: strategy: {input}");
         }
     }
 
@@ -376,9 +376,9 @@ mod tests {
     fn test_header_strategy_rejects_unknown_variant() {
         let yaml = "strategy: unknown";
 
-        let sut: Result<Headers, _> = serde_saphyr::from_str(yaml);
+        let result: Result<Headers, _> = serde_saphyr::from_str(yaml);
 
-        assert!(sut.is_err(), "expected deserialization to fail for: {yaml}");
+        assert!(result.is_err(), "expected deserialization to fail for: {yaml}");
     }
 
     #[test]
@@ -390,9 +390,9 @@ mod tests {
         for spelling in cases {
             let yaml = format!("path: /usr/bin/cc\nas: {spelling}");
 
-            let sut: Compiler = serde_saphyr::from_str(&yaml).unwrap();
+            let result: Compiler = serde_saphyr::from_str(&yaml).unwrap();
 
-            assert_eq!(sut.as_.as_deref(), Some(spelling), "case: as: {spelling}");
+            assert_eq!(result.as_.as_deref(), Some(spelling), "case: as: {spelling}");
         }
     }
 
@@ -406,9 +406,9 @@ mod tests {
         let cases = [("mode: wrapper", InterceptMode::Wrapper), ("mode: preload", InterceptMode::Preload)];
 
         for (yaml, mode) in cases {
-            let sut = parse_intercept(yaml);
+            let result = parse_intercept(yaml);
 
-            assert_eq!(sut, Intercept { mode, socket: None }, "case: {yaml}");
+            assert_eq!(result, Intercept { mode, socket: None }, "case: {yaml}");
         }
     }
 
@@ -425,10 +425,10 @@ mod tests {
         for (keys, dir, access) in cases {
             let yaml = format!("mode: preload\nsocket:\n    {keys}");
 
-            let sut = parse_intercept(&yaml);
+            let result = parse_intercept(&yaml);
 
-            assert_eq!(sut.socket, Some(Socket { dir, access }), "case: {keys}");
-            assert!(sut.effective_socket().is_some(), "case: {keys}");
+            assert_eq!(result.socket, Some(Socket { dir, access }), "case: {keys}");
+            assert!(result.effective_socket().is_some(), "case: {keys}");
         }
     }
 
@@ -437,9 +437,9 @@ mod tests {
     fn test_intercept_rejects_a_bad_access_value() {
         let yaml = "mode: preload\nsocket:\n    access: group";
 
-        let sut: Result<Intercept, _> = serde_saphyr::from_str(yaml);
+        let result: Result<Intercept, _> = serde_saphyr::from_str(yaml);
 
-        assert!(sut.is_err());
+        assert!(result.is_err());
     }
 
     // Requirements: interception-report-channel
@@ -448,9 +448,9 @@ mod tests {
         let cases = ["mode: preload\nsocket:", "mode: preload\nsocket: {}", "mode: preload"];
 
         for yaml in cases {
-            let sut = parse_intercept(yaml);
+            let result = parse_intercept(yaml);
 
-            assert!(sut.effective_socket().is_none(), "case: {yaml}");
+            assert!(result.effective_socket().is_none(), "case: {yaml}");
         }
     }
 }

@@ -235,9 +235,9 @@ mod tests {
     fn test_check_compiler_paths_rejects_missing_path() {
         let config = main_with_compiler("/nonexistent/compiler", false);
 
-        let sut = check_compiler_paths(&config);
+        let result = check_compiler_paths(&config);
 
-        match sut {
+        match result {
             Err(ValidationError::PathNotFound { path }) => assert_eq!(path, "/nonexistent/compiler"),
             other => panic!("Expected PathNotFound validation error, got: {other:?}"),
         }
@@ -249,9 +249,9 @@ mod tests {
         let mut config = main_with_compiler("/opt/toolchain/cc", false);
         config.compilers.extend(main_with_compiler("/opt/toolchain/cc", true).compilers);
 
-        let sut = Main::validate(&config);
+        let result = Main::validate(&config);
 
-        match sut {
+        match result {
             Err(ValidationError::DuplicateEntry { field: "compiler", idx: 1 }) => {}
             other => panic!("Expected a duplicate compiler entry at 1, got: {other:?}"),
         }
@@ -264,9 +264,9 @@ mod tests {
         for (case, ignore) in cases {
             let config = main_with_compiler("/nonexistent/compiler", ignore);
 
-            let sut = Main::validate(&config);
+            let result = Main::validate(&config);
 
-            assert!(sut.is_ok(), "{case}: {sut:?}");
+            assert!(result.is_ok(), "{case}: {result:?}");
         }
     }
 
@@ -296,9 +296,9 @@ mod tests {
         ];
 
         for (case, intercept, unix, ok) in cases {
-            let sut = check_socket(intercept, unix);
+            let result = check_socket(intercept, unix);
 
-            assert_eq!(sut.is_ok(), ok, "case: {case}");
+            assert_eq!(result.is_ok(), ok, "case: {case}");
         }
     }
 
@@ -342,9 +342,9 @@ mod tests {
         ];
 
         for (case, config, keys) in cases {
-            let sut = reject_local_file_settings(&config);
+            let result = reject_local_file_settings(&config);
 
-            match (sut, keys.is_empty()) {
+            match (result, keys.is_empty()) {
                 (Ok(()), true) => {}
                 (Err(error), false) => {
                     let message = error.to_string();

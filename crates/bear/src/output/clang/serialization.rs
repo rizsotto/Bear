@@ -253,9 +253,9 @@ mod test {
     fn write_surfaces_a_tail_flush_error() {
         let input = expected_values_with_arguments();
 
-        let sut = Sut::write(FlushFails, input.into_iter());
+        let result = Sut::write(FlushFails, input.into_iter());
 
-        assert!(matches!(sut, Err(SerializationError::Io(_))), "flush errors must not be swallowed");
+        assert!(matches!(result, Err(SerializationError::Io(_))), "flush errors must not be swallowed");
     }
 
     fn expected_quoted_values_with_argument() -> Vec<Entry> {

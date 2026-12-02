@@ -129,10 +129,10 @@ mod tests {
         ];
 
         for (case, compilers, expected) in cases {
-            let sut = wrapped_executables(&compilers);
+            let result = wrapped_executables(&compilers);
 
             let expected: Vec<PathBuf> = expected.into_iter().map(PathBuf::from).collect();
-            assert_eq!(sut, expected, "case: {case}");
+            assert_eq!(result, expected, "case: {case}");
         }
     }
 
@@ -144,8 +144,8 @@ mod tests {
     fn excluding_every_compiler_leaves_path_discovery_enabled() {
         let compilers = vec![ignored("/usr/bin/mycc"), ignored("/usr/bin/nope")];
 
-        let sut = wrapped_executables(&compilers);
+        let result = wrapped_executables(&compilers);
 
-        assert!(sut.is_empty(), "an all-excluded configuration must not count as a configured list");
+        assert!(result.is_empty(), "an all-excluded configuration must not count as a configured list");
     }
 }

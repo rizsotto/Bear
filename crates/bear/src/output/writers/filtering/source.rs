@@ -467,9 +467,9 @@ mod tests {
             let config = SourceFilter { only_existing_files: false, directories: vec![], files: case.files };
             let mut sut = SourceEntryFilter::from(config);
 
-            let actual = sut.accept(&create_test_entry(case.path, "/project"));
+            let result = sut.accept(&create_test_entry(case.path, "/project"));
 
-            assert_eq!(actual, case.expected, "case: {}", case.name);
+            assert_eq!(result, case.expected, "case: {}", case.name);
         }
     }
 
@@ -601,9 +601,9 @@ mod tests {
                 case.file.to_string()
             };
 
-            let actual = sut.accept(&entry(&file, dir.path()));
+            let result = sut.accept(&entry(&file, dir.path()));
 
-            assert_eq!(actual, case.expected, "case: {}", case.name);
+            assert_eq!(result, case.expected, "case: {}", case.name);
         }
     }
 
@@ -616,9 +616,9 @@ mod tests {
         let mut sut = filter_with(true, vec![rule]);
         let file = dir.path().join("src/existing.c");
 
-        let actual = sut.accept(&entry(file.to_str().unwrap(), dir.path()));
+        let result = sut.accept(&entry(file.to_str().unwrap(), dir.path()));
 
-        assert!(!actual);
+        assert!(!result);
     }
 
     // Requirements: output-missing-source-filter, output-generated-file-filter
@@ -644,9 +644,9 @@ mod tests {
             })
             .with_statistics(Arc::clone(&stats));
 
-            let actual = sut.accept(&entry(file, dir.path()));
+            let result = sut.accept(&entry(file, dir.path()));
 
-            assert_eq!(actual, expected, "case: {name}");
+            assert_eq!(result, expected, "case: {name}");
             let counted = stats.entries_dropped_missing_source.load(Ordering::Relaxed);
             assert_eq!(counted, usize::from(file == "src/missing.h"), "case: {name}");
         }
@@ -663,12 +663,12 @@ mod tests {
         let denied = locked.join("existing.c").try_exists().is_err();
         let mut sut = filter_with(true, vec![]);
 
-        let actual = sut.accept(&entry("src/existing.c", dir.path()));
+        let result = sut.accept(&entry("src/existing.c", dir.path()));
 
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Root bypasses permissions: the file is found, so the check proves nothing.
         if denied {
-            assert!(actual);
+            assert!(result);
         }
     }
 }

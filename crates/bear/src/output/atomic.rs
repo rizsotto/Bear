@@ -300,9 +300,9 @@ mod tests {
     fn test_create_fails_on_missing_directory() {
         let final_path = path::Path::new("/nonexistent/directory/output.json");
 
-        let sut = AtomicFile::create(final_path);
+        let result = AtomicFile::create(final_path);
 
-        match sut {
+        match result {
             Err(WriterCreationError::Io(path, _)) => assert_eq!(path, final_path),
             _ => panic!("Expected WriterCreationError::Io"),
         }
@@ -319,9 +319,9 @@ mod tests {
         fs::create_dir(&final_path).unwrap();
         fs::write(final_path.join("sentinel"), "untouched").unwrap();
 
-        let sut = output.commit();
+        let result = output.commit();
 
-        match sut {
+        match result {
             Err(WriterError::Io(path, _)) => assert_eq!(path, final_path),
             Ok(()) => panic!("Expected the commit to fail"),
         }

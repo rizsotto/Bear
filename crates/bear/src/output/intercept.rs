@@ -115,9 +115,9 @@ mod tests {
 
         let executions = expected_values();
 
-        let sut = Sut::write(FailingFlushWriter, executions.into_iter());
+        let result = Sut::write(FailingFlushWriter, executions.into_iter());
 
-        assert!(matches!(sut, Err(SerializationError::Io(_))), "the tail flush error must propagate");
+        assert!(matches!(result, Err(SerializationError::Io(_))), "the tail flush error must propagate");
     }
 
     #[test]

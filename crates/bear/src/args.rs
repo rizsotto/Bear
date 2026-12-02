@@ -403,9 +403,9 @@ mod test {
     fn test_intercept_requires_output() {
         let execution = vec!["bear", "intercept", "--", "make", "all"];
 
-        let sut = cli().try_get_matches_from(execution);
+        let result = cli().try_get_matches_from(execution);
 
-        let error = sut.expect_err("intercept without --output must be a usage error");
+        let error = result.expect_err("intercept without --output must be a usage error");
         assert_eq!(error.kind(), clap::error::ErrorKind::MissingRequiredArgument);
     }
 
@@ -592,10 +592,10 @@ mod test {
 
         // act
         let matches = cli().get_matches_from(execution);
-        let sut = Arguments::try_from(matches);
+        let result = Arguments::try_from(matches);
 
         // assert
-        assert!(matches!(sut, Err(ParseError::ConfigNotApplicableToPrintCompilers)));
+        assert!(matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)));
     }
 
     #[test]
@@ -703,9 +703,9 @@ mod test {
 
         for execution in executions {
             let matches = cli().try_get_matches_from(&execution).expect("the flag is accepted");
-            let sut = Arguments::try_from(matches).unwrap();
+            let result = Arguments::try_from(matches).unwrap();
 
-            assert!(!sut.local_lookups, "case {execution:?}");
+            assert!(!result.local_lookups, "case {execution:?}");
         }
     }
 
@@ -721,9 +721,9 @@ mod test {
 
         for execution in executions {
             let matches = cli().try_get_matches_from(&execution).unwrap();
-            let sut = Arguments::try_from(matches).unwrap();
+            let result = Arguments::try_from(matches).unwrap();
 
-            assert!(sut.local_lookups, "case {execution:?}");
+            assert!(result.local_lookups, "case {execution:?}");
         }
     }
 
@@ -736,9 +736,9 @@ mod test {
         ];
 
         for execution in executions {
-            let sut = cli().try_get_matches_from(&execution);
+            let result = cli().try_get_matches_from(&execution);
 
-            let error = sut.expect_err(&format!("case {execution:?} must be rejected"));
+            let error = result.expect_err(&format!("case {execution:?} must be rejected"));
             assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument, "case {execution:?}");
         }
     }
@@ -748,9 +748,9 @@ mod test {
     fn test_no_local_lookups_conflicts_with_print_compilers() {
         let execution = vec!["bear", "semantic", "--no-local-lookups", "--print-compilers"];
 
-        let sut = cli().try_get_matches_from(execution);
+        let result = cli().try_get_matches_from(execution);
 
-        let error = sut.expect_err("the two options must conflict");
+        let error = result.expect_err("the two options must conflict");
         assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 }

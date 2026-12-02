@@ -586,11 +586,11 @@ mod tests {
             let from_file = Path::new(case.from_file);
             let to_file = Path::new(case.to_file);
 
-            let sut = rewrite_arguments(&args, from_file, to_file);
+            let result = rewrite_arguments(&args, from_file, to_file);
 
             let expected = case.expected.map(|v| v.into_iter().map(String::from).collect::<Vec<_>>());
-            assert_eq!(sut, expected, "case: {}", case.name);
-            if let Some(actual) = &sut {
+            assert_eq!(result, expected, "case: {}", case.name);
+            if let Some(actual) = &result {
                 assert!(!actual.iter().any(|a| a == "-o" || a.starts_with("-o") && a.len() > 2));
             }
         }
@@ -650,13 +650,13 @@ mod tests {
         ];
 
         for case in cases {
-            let sut = join_header_path(
+            let result = join_header_path(
                 Path::new(case.dir),
                 std::ffi::OsStr::new(case.file),
                 Path::new(case.sample),
             );
 
-            assert_eq!(sut.to_string_lossy(), case.expected, "case: {}", case.name);
+            assert_eq!(result.to_string_lossy(), case.expected, "case: {}", case.name);
         }
     }
 
@@ -822,10 +822,10 @@ mod tests {
         ];
 
         for case in cases {
-            let sut = parse_make_prerequisites(case.content);
+            let result = parse_make_prerequisites(case.content);
 
             let expected: Vec<PathBuf> = case.expected.iter().map(PathBuf::from).collect();
-            assert_eq!(sut, expected, "case: {}", case.name);
+            assert_eq!(result, expected, "case: {}", case.name);
         }
     }
 
@@ -871,10 +871,10 @@ mod tests {
         for case in cases {
             let args: Vec<String> = case.args.iter().map(|s| s.to_string()).collect();
 
-            let sut = locate_dep_file(&args);
+            let result = locate_dep_file(&args);
 
             let expected = case.expected.map(PathBuf::from);
-            assert_eq!(sut, expected, "case: {}", case.name);
+            assert_eq!(result, expected, "case: {}", case.name);
         }
     }
 

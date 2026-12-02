@@ -319,9 +319,9 @@ mod tests {
         let file_path = temp_path.join("test.txt");
         fs::write(&file_path, "test content").unwrap();
 
-        let sut = resolver_for(PathResolver::Canonical)(&temp_path, Path::new("test.txt")).unwrap();
+        let result = resolver_for(PathResolver::Canonical)(&temp_path, Path::new("test.txt")).unwrap();
 
-        assert_eq!(sut, strip_windows_extended_length_prefix(file_path));
+        assert_eq!(result, strip_windows_extended_length_prefix(file_path));
     }
 
     // Requirements: output-path-format
@@ -340,9 +340,9 @@ mod tests {
         ];
 
         for (resolver, expected) in cases {
-            let sut = resolver_for(resolver)(directory, directory).unwrap();
+            let result = resolver_for(resolver)(directory, directory).unwrap();
 
-            assert_eq!(sut, expected, "resolver: {resolver:?}");
+            assert_eq!(result, expected, "resolver: {resolver:?}");
         }
     }
 

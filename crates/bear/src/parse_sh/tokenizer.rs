@@ -762,8 +762,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -777,8 +777,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -798,8 +798,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -812,9 +812,9 @@ mod tests {
     // conscious one.
     #[test]
     fn backslash_newline_inside_single_quotes_joins_the_lines() {
-        let sut = tokens("gcc '-DX=a\\\nb' foo.c");
+        let result = tokens("gcc '-DX=a\\\nb' foo.c");
 
-        assert_eq!(sut, vec![word("gcc", 1), word("-DX=ab", 1), word("foo.c", 1), nl()]);
+        assert_eq!(result, vec![word("gcc", 1), word("-DX=ab", 1), word("foo.c", 1), nl()]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -829,8 +829,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -845,8 +845,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -867,17 +867,17 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn an_unterminated_quote_in_a_redirect_target_is_a_loud_skip() {
-        let sut = tokens("cmd > 'oops");
+        let result = tokens("cmd > 'oops");
 
-        assert_eq!(sut, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
+        assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -893,8 +893,12 @@ mod tests {
         ];
 
         for input in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, vec![word("gcc", 1), word("-c", 1), word("foo.c", 1), nl()], "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(
+                result,
+                vec![word("gcc", 1), word("-c", 1), word("foo.c", 1), nl()],
+                "case: {input:?}"
+            );
         }
     }
 
@@ -903,9 +907,9 @@ mod tests {
     fn an_unterminated_substitution_in_a_redirect_target_is_a_loud_skip() {
         // The `$(` never closes on this line, so the line boundary is
         // misread: same loud-skip treatment as an unterminated quote.
-        let sut = tokens("cmd > $(oops");
+        let result = tokens("cmd > $(oops");
 
-        assert_eq!(sut, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
+        assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -927,18 +931,18 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = tokens(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn a_heredoc_is_a_skip_and_its_body_produces_no_tokens() {
-        let sut = tokens("cat <<EOF\ngcc -c fake.c\nEOF\ngcc -c real.c\n");
+        let result = tokens("cat <<EOF\ngcc -c fake.c\nEOF\ngcc -c real.c\n");
 
         assert_eq!(
-            sut,
+            result,
             vec![
                 word("cat", 1),
                 skipped(1, SkipReason::HereDoc),
@@ -954,10 +958,10 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn a_heredoc_inside_a_trailing_comment_is_not_detected() {
-        let sut = tokens("gcc -c a.c # see <<EOF docs\ngcc -c b.c\n");
+        let result = tokens("gcc -c a.c # see <<EOF docs\ngcc -c b.c\n");
 
         assert_eq!(
-            sut,
+            result,
             vec![
                 word("gcc", 1),
                 word("-c", 1),
@@ -976,10 +980,10 @@ mod tests {
     fn a_heredoc_delimiter_ends_at_a_closing_parenthesis() {
         // `(cat <<EOF)`: the delimiter is `EOF`, not `EOF)`, so the body
         // ends at the `EOF` line and later commands are tokenized again.
-        let sut = tokens("(cat <<EOF)\nbody\nEOF\ngcc -c after.c\n");
+        let result = tokens("(cat <<EOF)\nbody\nEOF\ngcc -c after.c\n");
 
         assert_eq!(
-            sut,
+            result,
             vec![
                 skipped(1, SkipReason::Subshell),
                 word("cat", 1),
@@ -997,10 +1001,10 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn queues_every_heredoc_on_a_line_in_redirect_order() {
-        let sut = tokens("cat <<A <<B\nbody a\nA\nbody b\nB\ngcc -c x.c\n");
+        let result = tokens("cat <<A <<B\nbody a\nA\nbody b\nB\ngcc -c x.c\n");
 
         assert_eq!(
-            sut,
+            result,
             vec![
                 word("cat", 1),
                 skipped(1, SkipReason::HereDoc),
@@ -1043,11 +1047,11 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn emits_markers_for_recursive_make_directory_lines() {
-        let sut =
+        let result =
             tokens("make[1]: Entering directory '/build/lib'\nmake[1]: Leaving directory '/build/lib'\n");
 
         assert_eq!(
-            sut,
+            result,
             vec![
                 Ok(Token::Marker(Marker::Entering("/build/lib".to_string()))),
                 nl(),

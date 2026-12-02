@@ -445,9 +445,9 @@ mod tests {
     /// Shorthand for the common shape: commands from `/build` with an
     /// empty base environment, asserting only the argument vectors.
     fn arguments_of(input: &str) -> Vec<Vec<String>> {
-        let sut = interpret(input, &context("/build", &[]));
-        assert!(sut.skipped.is_empty(), "unexpected skips for {input:?}");
-        sut.executions.into_iter().map(|e| e.arguments).collect()
+        let result = interpret(input, &context("/build", &[]));
+        assert!(result.skipped.is_empty(), "unexpected skips for {input:?}");
+        result.executions.into_iter().map(|e| e.arguments).collect()
     }
 
     fn args(words: &[&str]) -> Vec<String> {
@@ -459,14 +459,14 @@ mod tests {
     fn events_stream_in_input_order() {
         let input = "gcc -c a.c\ngcc $X b.c\ngcc -c c.c\n";
 
-        let sut: Vec<Event> = parse(input.as_bytes(), &context("/build", &[]))
+        let result: Vec<Event> = parse(input.as_bytes(), &context("/build", &[]))
             .map(|event| event.expect("an in-memory reader cannot fail"))
             .collect();
 
-        assert_eq!(sut.len(), 3);
-        assert!(matches!(&sut[0], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "a.c"])));
-        assert!(matches!(&sut[1], Event::Skipped(s) if s.line == 2));
-        assert!(matches!(&sut[2], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "c.c"])));
+        assert_eq!(result.len(), 3);
+        assert!(matches!(&result[0], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "a.c"])));
+        assert!(matches!(&result[1], Event::Skipped(s) if s.line == 2));
+        assert!(matches!(&result[2], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "c.c"])));
     }
 
     // Requirements: interception-shell-text-parsing
@@ -490,19 +490,19 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn emits_one_execution_per_simple_command() {
-        let sut = interpret("mv objs/a.o a.lo", &context("/build", &[]));
+        let result = interpret("mv objs/a.o a.lo", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("mv", &["mv", "objs/a.o", "a.lo"], "/build", &[])]);
-        assert!(sut.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("mv", &["mv", "objs/a.o", "a.lo"], "/build", &[])]);
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn emits_execution_for_a_compile_command() {
-        let sut = interpret("gcc -c -o foo.o foo.c", &context("/build", &[]));
+        let result = interpret("gcc -c -o foo.o foo.c", &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "-c", "-o", "foo.o", "foo.c"], "/build", &[])]
         );
     }
@@ -540,8 +540,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = arguments_of(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = arguments_of(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -561,8 +561,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = arguments_of(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = arguments_of(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -579,8 +579,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = arguments_of(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = arguments_of(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -600,10 +600,10 @@ mod tests {
         ];
 
         for (input, reason) in cases {
-            let sut = interpret(input, &context("/build", &[]));
-            assert!(sut.executions.is_empty(), "no executions expected for {input:?}");
-            assert_eq!(sut.skipped.len(), 1, "exactly one skip expected for {input:?}");
-            assert_eq!(sut.skipped[0].reason, reason, "case: {input:?}");
+            let result = interpret(input, &context("/build", &[]));
+            assert!(result.executions.is_empty(), "no executions expected for {input:?}");
+            assert_eq!(result.skipped.len(), 1, "exactly one skip expected for {input:?}");
+            assert_eq!(result.skipped[0].reason, reason, "case: {input:?}");
         }
     }
 
@@ -613,11 +613,11 @@ mod tests {
         // Two keyword segments (`for ...; do`) and a `; done` would each
         // have been a skip per segment; the line-granular rule reports the
         // line once, with the first reason.
-        let sut = interpret("for i in a b; do", &context("/build", &[]));
+        let result = interpret("for i in a b; do", &context("/build", &[]));
 
-        assert!(sut.executions.is_empty());
-        assert_eq!(sut.skipped.len(), 1, "one skip per line, not one per segment");
-        assert_eq!(sut.skipped[0].reason, SkipReason::Keyword);
+        assert!(result.executions.is_empty());
+        assert_eq!(result.skipped.len(), 1, "one skip per line, not one per segment");
+        assert_eq!(result.skipped[0].reason, SkipReason::Keyword);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -629,10 +629,10 @@ mod tests {
         let cases: Vec<&str> = vec!["gcc -c ok.c && gcc $X bad.c", "gcc $X bad.c && gcc -c ok.c"];
 
         for input in cases {
-            let sut = interpret(input, &context("/build", &[]));
-            assert!(sut.executions.is_empty(), "whole line must be dropped for {input:?}");
-            assert_eq!(sut.skipped.len(), 1, "case: {input:?}");
-            assert_eq!(sut.skipped[0].reason, SkipReason::ParameterExpansion, "case: {input:?}");
+            let result = interpret(input, &context("/build", &[]));
+            assert!(result.executions.is_empty(), "whole line must be dropped for {input:?}");
+            assert_eq!(result.skipped.len(), 1, "case: {input:?}");
+            assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion, "case: {input:?}");
         }
     }
 
@@ -644,28 +644,28 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cd_on_same_line_affects_the_following_command_only() {
-        let sut = interpret("cd sub && gcc -c foo.c", &context("/build", &[]));
+        let result = interpret("cd sub && gcc -c foo.c", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build/sub", &[])]);
-        assert!(sut.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build/sub", &[])]);
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
     #[cfg(unix)]
     #[test]
     fn cd_persists_across_logical_lines() {
-        let sut = interpret("cd sub\ngcc -c foo.c", &context("/build", &[]));
+        let result = interpret("cd sub\ngcc -c foo.c", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build/sub", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build/sub", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
     #[cfg(unix)]
     #[test]
     fn relative_cd_with_dotdot_normalizes_lexically() {
-        let sut = interpret("cd ../bar && gcc x.c", &context("/build/foo", &[]));
+        let result = interpret("cd ../bar && gcc x.c", &context("/build/foo", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "x.c"], "/build/bar", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "x.c"], "/build/bar", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -681,9 +681,9 @@ mod tests {
         ];
 
         for (working_dir, input, expected_dir) in cases {
-            let sut = interpret(input, &context(working_dir, &[]));
+            let result = interpret(input, &context(working_dir, &[]));
             assert_eq!(
-                sut.executions,
+                result.executions,
                 vec![execution("gcc", &["gcc", "x.c"], expected_dir, &[])],
                 "case: {input:?} from {working_dir:?}"
             );
@@ -694,49 +694,49 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cd_dash_restores_the_previous_working_directory() {
-        let sut = interpret("cd sub\ncd -\ngcc x.c", &context("/build", &[]));
+        let result = interpret("cd sub\ncd -\ngcc x.c", &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "x.c"], "/build", &[])],
             "cd - must restore the previous directory, never join a l l `-`"
         );
-        assert!(sut.skipped.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
     #[cfg(unix)]
     #[test]
     fn cd_dash_toggles_between_the_last_two_directories() {
-        let sut = interpret("cd sub\ncd -\ncd -\ngcc x.c", &context("/build", &[]));
+        let result = interpret("cd sub\ncd -\ncd -\ngcc x.c", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "x.c"], "/build/sub", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "x.c"], "/build/sub", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
     #[cfg(unix)]
     #[test]
     fn cd_dash_without_a_previous_directory_is_a_loud_skip() {
-        let sut = interpret("cd -\ngcc x.c", &context("/build", &[]));
+        let result = interpret("cd -\ngcc x.c", &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "x.c"], "/build", &[])],
             "the working directory must stay unchanged"
         );
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnsupportedCd);
-        assert_eq!(sut.skipped[0].line, 1);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnsupportedCd);
+        assert_eq!(result.skipped[0].line, 1);
     }
 
     // Requirements: interception-shell-text-parsing
     #[cfg(unix)]
     #[test]
     fn bare_cd_leaves_the_working_directory_unchanged() {
-        let sut = interpret("cd\ngcc -c foo.c", &context("/build", &[]));
+        let result = interpret("cd\ngcc -c foo.c", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])]);
-        assert!(sut.skipped.is_empty(), "a bare cd must not be a skip");
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])]);
+        assert!(result.skipped.is_empty(), "a bare cd must not be a skip");
     }
 
     // Requirements: interception-shell-text-parsing
@@ -747,16 +747,16 @@ mod tests {
                      make[1]: Leaving directory '/build/lib'\n\
                      gcc -c b.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[]),
                 execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty(), "markers must not be reported as skips");
+        assert!(result.skipped.is_empty(), "markers must not be reported as skips");
     }
 
     // Requirements: interception-shell-text-parsing
@@ -764,9 +764,9 @@ mod tests {
     fn recognizes_entering_marker_without_job_number() {
         let input = "make: Entering directory `/build/lib'\ngcc -c a.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -774,9 +774,9 @@ mod tests {
     fn leaving_marker_with_empty_stack_falls_back_to_initial_working_dir() {
         let input = "make[1]: Leaving directory '/build/lib'\ngcc -c a.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -788,16 +788,16 @@ mod tests {
                      make[2]: Leaving directory '/a/b/c'\n\
                      gcc -c outer.c\n";
 
-        let sut = interpret(input, &context("/a", &[]));
+        let result = interpret(input, &context("/a", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "inner.c"], "/a/b/c", &[]),
                 execution("gcc", &["gcc", "-c", "outer.c"], "/a/b", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty(), "markers must not be reported as skips");
+        assert!(result.skipped.is_empty(), "markers must not be reported as skips");
     }
 
     // Requirements: interception-shell-text-parsing
@@ -808,9 +808,9 @@ mod tests {
                      make[1]: Leaving directory '/a/b'\n\
                      gcc -c a.c\n";
 
-        let sut = interpret(input, &context("/a", &[]));
+        let result = interpret(input, &context("/a", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/a", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/a", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -821,18 +821,18 @@ mod tests {
     fn crlf_terminated_make_marker_still_parses() {
         let input = "make[1]: Entering directory '/build/lib'\r\ngcc -c a.c\r\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn per_command_assignment_overlays_the_base_environment() {
-        let sut = interpret("CC=gcc gcc -c foo.c", &context("/build", &[("PATH", "/usr/bin")]));
+        let result = interpret("CC=gcc gcc -c foo.c", &context("/build", &[("PATH", "/usr/bin")]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[("PATH", "/usr/bin"), ("CC", "gcc")])]
         );
     }
@@ -840,10 +840,10 @@ mod tests {
     // Requirements: interception-shell-text-parsing
     #[test]
     fn a_plain_command_keeps_the_base_environment_unchanged() {
-        let sut = interpret("gcc -c foo.c", &context("/build", &[("PATH", "/usr/bin")]));
+        let result = interpret("gcc -c foo.c", &context("/build", &[("PATH", "/usr/bin")]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[("PATH", "/usr/bin")])]
         );
     }
@@ -853,15 +853,15 @@ mod tests {
     fn skips_propagate_with_the_absolute_physical_line() {
         let input = "gcc -c foo.c\n(ranlib libz.a || true) >/dev/null 2>&1\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])]);
-        assert_eq!(sut.skipped.len(), 1);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1);
         assert_eq!(
-            sut.skipped[0].line, 2,
+            result.skipped[0].line, 2,
             "skip must report the physical start line, not the lexer's line-1"
         );
-        assert_eq!(sut.skipped[0].reason, SkipReason::Subshell);
+        assert_eq!(result.skipped[0].reason, SkipReason::Subshell);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -873,22 +873,22 @@ mod tests {
         // fabricate a command.
         let input = "gcc 'a\nb' foo.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "must not fabricate a command from a split quote");
-        assert_eq!(sut.skipped.len(), 2);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnterminatedQuote);
-        assert_eq!(sut.skipped[1].reason, SkipReason::UnterminatedQuote);
+        assert!(result.executions.is_empty(), "must not fabricate a command from a split quote");
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnterminatedQuote);
+        assert_eq!(result.skipped[1].reason, SkipReason::UnterminatedQuote);
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn an_unterminated_quote_in_a_redirect_target_is_a_loud_skip() {
-        let sut = interpret("cmd > 'oops", &context("/build", &[]));
+        let result = interpret("cmd > 'oops", &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "the command before the redirect must not survive");
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnterminatedQuote);
+        assert!(result.executions.is_empty(), "the command before the redirect must not survive");
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnterminatedQuote);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -899,14 +899,14 @@ mod tests {
         // `gcc -c fake.c` text inside the quote must not become an event.
         let input = "cmd > \"a\ngcc -c fake.c > b\"\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "must not fabricate commands from quoted redirect text");
-        assert_eq!(sut.skipped.len(), 2);
-        assert_eq!(sut.skipped[0].line, 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnterminatedQuote);
-        assert_eq!(sut.skipped[1].line, 2);
-        assert_eq!(sut.skipped[1].reason, SkipReason::UnterminatedQuote);
+        assert!(result.executions.is_empty(), "must not fabricate commands from quoted redirect text");
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!(result.skipped[0].line, 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnterminatedQuote);
+        assert_eq!(result.skipped[1].line, 2);
+        assert_eq!(result.skipped[1].reason, SkipReason::UnterminatedQuote);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -919,25 +919,25 @@ mod tests {
         let cases: Vec<&str> = vec!["gcc -c foo.c > $(logdir)/x.log", "gcc -c foo.c > $(dirname x)/log"];
 
         for input in cases {
-            let sut = interpret(input, &context("/build", &[]));
+            let result = interpret(input, &context("/build", &[]));
             assert_eq!(
-                sut.executions,
+                result.executions,
                 vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])],
                 "case: {input:?}"
             );
-            assert!(sut.skipped.is_empty(), "case: {input:?}");
+            assert!(result.skipped.is_empty(), "case: {input:?}");
         }
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn an_unterminated_substitution_in_a_redirect_target_is_a_loud_skip() {
-        let sut = interpret("cmd > $(oops\ngcc -c a.c\n", &context("/build", &[]));
+        let result = interpret("cmd > $(oops\ngcc -c a.c\n", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].line, 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnterminatedQuote);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].line, 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnterminatedQuote);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -945,12 +945,12 @@ mod tests {
     fn all_skipped_input_yields_no_executions() {
         let input = "(ranlib libz.a || true) >/dev/null 2>&1\ngcc $CFLAGS foo.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert!(sut.executions.is_empty());
-        assert_eq!(sut.skipped.len(), 2);
-        assert_eq!(sut.skipped[0].reason, SkipReason::Subshell);
-        assert_eq!(sut.skipped[1].reason, SkipReason::ParameterExpansion);
+        assert!(result.executions.is_empty());
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!(result.skipped[0].reason, SkipReason::Subshell);
+        assert_eq!(result.skipped[1].reason, SkipReason::ParameterExpansion);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -958,11 +958,11 @@ mod tests {
     fn heredoc_body_lines_are_swallowed_not_fabricated_into_commands() {
         let input = "cat <<EOF\nsome random text\nEOF\ngcc -c a.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
-        assert_eq!(sut.skipped.len(), 1, "only the `<<` line itself is a loud skip");
-        assert_eq!(sut.skipped[0].reason, SkipReason::HereDoc);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1, "only the `<<` line itself is a loud skip");
+        assert_eq!(result.skipped[0].reason, SkipReason::HereDoc);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -970,9 +970,9 @@ mod tests {
     fn heredoc_with_quoted_delimiter_swallows_its_body() {
         let input = "cat <<'EOF'\n$notexpanded\nEOF\ngcc -c b.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "b.c"], "/build", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "b.c"], "/build", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -983,11 +983,11 @@ mod tests {
         // tokenized into commands.
         let input = "cat <<EOF\n  EOF\necho pwned\nEOF\ngcc -c a.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::HereDoc);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::HereDoc);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -995,18 +995,18 @@ mod tests {
     fn dash_heredoc_matches_a_tab_indented_terminator() {
         let input = "cat <<-EOF\n\tbody\n\tEOF\ngcc -c c.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("gcc", &["gcc", "-c", "c.c"], "/build", &[])]);
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "c.c"], "/build", &[])]);
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn herestring_is_not_mistaken_for_a_heredoc() {
-        let sut = interpret("cmd <<< input\n", &context("/build", &[]));
+        let result = interpret("cmd <<< input\n", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("cmd", &["cmd"], "/build", &[])]);
-        assert!(sut.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("cmd", &["cmd"], "/build", &[])]);
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1014,17 +1014,17 @@ mod tests {
     fn heredoc_inside_a_trailing_comment_swallows_nothing() {
         let input = "gcc -c a.c # see <<EOF docs\ngcc -c b.c\ngcc -c c.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "a.c"], "/build", &[]),
                 execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
                 execution("gcc", &["gcc", "-c", "c.c"], "/build", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1032,24 +1032,24 @@ mod tests {
     fn heredoc_inside_a_subshell_does_not_swallow_the_rest_of_the_input() {
         let input = "(cat <<EOF)\ngcc -c real.c\nEOF\ngcc -c after.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![execution("gcc", &["gcc", "-c", "after.c"], "/build", &[])],
             "the delimiter is EOF, not EOF), so the body ends at line 3"
         );
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::Subshell);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::Subshell);
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn clobber_redirect_does_not_fabricate_an_execution() {
-        let sut = interpret("cc -c x.c >| out.txt", &context("/build", &[]));
+        let result = interpret("cc -c x.c >| out.txt", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("cc", &["cc", "-c", "x.c"], "/build", &[])]);
-        assert!(sut.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("cc", &["cc", "-c", "x.c"], "/build", &[])]);
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1066,8 +1066,8 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let sut = arguments_of(input);
-            assert_eq!(sut, expected, "case: {input:?}");
+            let result = arguments_of(input);
+            assert_eq!(result, expected, "case: {input:?}");
         }
     }
 
@@ -1076,32 +1076,32 @@ mod tests {
     fn a_brace_group_may_span_lines() {
         let input = "{\ngcc -c a.c\ngcc -c b.c\n}\ngcc -c c.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "a.c"], "/build", &[]),
                 execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
                 execution("gcc", &["gcc", "-c", "c.c"], "/build", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn nested_brace_groups_balance_by_depth() {
-        let sut = interpret("{ { echo a; }; echo b; }", &context("/build", &[]));
+        let result = interpret("{ { echo a; }; echo b; }", &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("echo", &["echo", "a"], "/build", &[]),
                 execution("echo", &["echo", "b"], "/build", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1111,16 +1111,16 @@ mod tests {
         // A brace group runs in the current shell, so unlike a subshell
         // its `cd` leaks out: the command after the group must be recorded
         // in the directory the group changed to.
-        let sut = interpret("{ cd sub; gcc -c a.c; }\ngcc -c b.c", &context("/build", &[]));
+        let result = interpret("{ cd sub; gcc -c a.c; }\ngcc -c b.c", &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "a.c"], "/build/sub", &[]),
                 execution("gcc", &["gcc", "-c", "b.c"], "/build/sub", &[]),
             ]
         );
-        assert!(sut.skipped.is_empty());
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1129,20 +1129,20 @@ mod tests {
         // `}` is a reserved word only in command position; after other
         // words it is an ordinary argument, and must not be read as a
         // group close (which would then look unbalanced).
-        let sut = interpret("echo a }", &context("/build", &[]));
+        let result = interpret("echo a }", &context("/build", &[]));
 
-        assert_eq!(sut.executions, vec![execution("echo", &["echo", "a", "}"], "/build", &[])]);
-        assert!(sut.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("echo", &["echo", "a", "}"], "/build", &[])]);
+        assert!(result.skipped.is_empty());
     }
 
     // Requirements: interception-shell-text-parsing
     #[test]
     fn an_unmatched_closing_brace_skips_its_line_loudly() {
-        let sut = interpret("echo a; }", &context("/build", &[]));
+        let result = interpret("echo a; }", &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "an unmatched `}}` is a syntax error: the line is skipped");
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnbalancedBrace);
+        assert!(result.executions.is_empty(), "an unmatched `}}` is a syntax error: the line is skipped");
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1152,11 +1152,11 @@ mod tests {
         // closes after it: the pair is balanced in the source, so the run
         // must report only the parameter expansion, never a fabricated
         // unbalanced brace at end of input from a half-tracked group.
-        let sut = interpret("{ gcc $X foo.c; }", &context("/build", &[]));
+        let result = interpret("{ gcc $X foo.c; }", &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "the poisoned line emits nothing");
-        assert_eq!(sut.skipped.len(), 1, "one skip only: the braces balance");
-        assert_eq!(sut.skipped[0].reason, SkipReason::ParameterExpansion);
+        assert!(result.executions.is_empty(), "the poisoned line emits nothing");
+        assert_eq!(result.skipped.len(), 1, "one skip only: the braces balance");
+        assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1165,14 +1165,14 @@ mod tests {
         // Line 1's braces balance despite its skip; the stray `}` on line
         // 2 must still be caught, not absorbed by a leaked open from line
         // 1. Both lines are fully skipped, so nothing is emitted.
-        let sut = interpret("{ gcc $X foo.c; }\necho a; }", &context("/build", &[]));
+        let result = interpret("{ gcc $X foo.c; }\necho a; }", &context("/build", &[]));
 
-        assert!(sut.executions.is_empty(), "both lines are skipped");
-        assert_eq!(sut.skipped.len(), 2);
-        assert_eq!(sut.skipped[0].reason, SkipReason::ParameterExpansion);
-        assert_eq!(sut.skipped[0].line, 1);
-        assert_eq!(sut.skipped[1].reason, SkipReason::UnbalancedBrace);
-        assert_eq!(sut.skipped[1].line, 2);
+        assert!(result.executions.is_empty(), "both lines are skipped");
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
+        assert_eq!(result.skipped[0].line, 1);
+        assert_eq!(result.skipped[1].reason, SkipReason::UnbalancedBrace);
+        assert_eq!(result.skipped[1].line, 2);
     }
 
     // Requirements: interception-shell-text-parsing
@@ -1182,17 +1182,17 @@ mod tests {
         // but the unclosed group is flagged loudly on the `{` line.
         let input = "gcc -c a.c\n{ gcc -c b.c\n";
 
-        let sut = interpret(input, &context("/build", &[]));
+        let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(
-            sut.executions,
+            result.executions,
             vec![
                 execution("gcc", &["gcc", "-c", "a.c"], "/build", &[]),
                 execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
             ]
         );
-        assert_eq!(sut.skipped.len(), 1);
-        assert_eq!(sut.skipped[0].reason, SkipReason::UnbalancedBrace);
-        assert_eq!(sut.skipped[0].line, 2, "the skip cites the line the open brace was on");
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
+        assert_eq!(result.skipped[0].line, 2, "the skip cites the line the open brace was on");
     }
 }

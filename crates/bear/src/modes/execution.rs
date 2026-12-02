@@ -428,9 +428,9 @@ mod tests {
         let killed_cases = vec![];
 
         for (name, status, interrupted, publish, expected) in cases.into_iter().chain(killed_cases) {
-            let sut = publishes(&Outcome { status, interrupted }, publish);
+            let result = publishes(&Outcome { status, interrupted }, publish);
 
-            assert_eq!(sut, expected, "{name}, publish when interrupted: {publish}");
+            assert_eq!(result, expected, "{name}, publish when interrupted: {publish}");
         }
     }
 
@@ -541,9 +541,9 @@ mod tests {
             )))
         });
 
-        let sut = Replayer::new(Box::new(producer_mock), Box::new(consumer_mock)).run();
+        let result = Replayer::new(Box::new(producer_mock), Box::new(consumer_mock)).run();
 
-        assert!(matches!(sut, Err(RuntimeError::Consumer(_))));
+        assert!(matches!(result, Err(RuntimeError::Consumer(_))));
     }
 
     #[test]
@@ -892,7 +892,7 @@ mod tests {
             })
         });
 
-        let sut = Interceptor::new(
+        let result = Interceptor::new(
             producer_mock.clone(),
             Box::new(consumer_mock),
             Box::new(executor_mock),
@@ -900,7 +900,7 @@ mod tests {
         )
         .run(create_test_command(), std::iter::empty(), drop);
 
-        assert!(matches!(sut, Err(RuntimeError::Executor(_))));
+        assert!(matches!(result, Err(RuntimeError::Executor(_))));
         assert_eq!(producer_mock.cancel_call_count(), 1);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing may be left behind");
     }
@@ -915,7 +915,7 @@ mod tests {
         let mut executor_mock = MockExecutor::new();
         executor_mock.expect_run().times(1).returning(|_, _| Ok(finished(create_failure_exit_status())));
 
-        let sut = Interceptor::new(
+        let result = Interceptor::new(
             producer_mock,
             Box::new(consumer_mock),
             Box::new(executor_mock),
@@ -923,7 +923,7 @@ mod tests {
         )
         .run(create_test_command(), std::iter::empty(), drop);
 
-        assert!(!build_status(sut.expect("a failing build is not an error of Bear")).success());
+        assert!(!build_status(result.expect("a failing build is not an error of Bear")).success());
         assert!(final_path.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "only the output may remain");
     }
@@ -942,10 +942,10 @@ mod tests {
             .returning(|_, _| Ok(Outcome { status: create_failure_exit_status(), interrupted: true }));
         let keep = WhenInterrupted { publish: false, warning: "interrupted".to_string() };
 
-        let sut = Interceptor::new(producer_mock, Box::new(consumer_mock), Box::new(executor_mock), keep)
+        let result = Interceptor::new(producer_mock, Box::new(consumer_mock), Box::new(executor_mock), keep)
             .run(create_test_command(), std::iter::empty(), drop);
 
-        assert!(!build_status(sut.expect("an interrupted build is not an error of Bear")).success());
+        assert!(!build_status(result.expect("an interrupted build is not an error of Bear")).success());
         assert!(!final_path.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "the partial output is rolled back");
     }
@@ -966,7 +966,7 @@ mod tests {
         });
 
         let mut hook_ran = false;
-        let sut = Interceptor::new(
+        let result = Interceptor::new(
             producer_mock,
             Box::new(consumer_mock),
             Box::new(executor_mock),
@@ -978,7 +978,7 @@ mod tests {
             assert!(!final_path.exists(), "the output must not be committed yet");
         });
 
-        assert!(sut.is_ok());
+        assert!(result.is_ok());
         assert!(hook_ran);
         assert!(final_path.exists());
     }
@@ -994,9 +994,9 @@ mod tests {
         });
         let consumer_mock = consumer_with_pending_output(&final_path);
 
-        let sut = Replayer::new(Box::new(producer_mock), Box::new(consumer_mock)).run();
+        let result = Replayer::new(Box::new(producer_mock), Box::new(consumer_mock)).run();
 
-        assert!(matches!(sut, Err(RuntimeError::Producer(_))));
+        assert!(matches!(result, Err(RuntimeError::Producer(_))));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing may be left behind");
     }
 }
