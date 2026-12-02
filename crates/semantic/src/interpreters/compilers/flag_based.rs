@@ -524,14 +524,14 @@ fn split_env_value(value: &str, separator: EnvSeparator) -> Vec<String> {
 mod flag_table_invariants {
     use super::*;
 
-    fn assert_invariants(flags: &[FlagRule]) {
-        assert!(!flags.is_empty(), "Flag table must not be empty");
+    fn assert_invariants(id: &str, flags: &[FlagRule]) {
+        assert!(!flags.is_empty(), "{id}: flag table must not be empty");
 
         // Sorted by flag length descending
         for window in flags.windows(2) {
             assert!(
                 window[0].pattern.flag().len() >= window[1].pattern.flag().len(),
-                "Flags not sorted by length: {:?} (len {}) before {:?} (len {})",
+                "{id}: flags not sorted by length: {:?} (len {}) before {:?} (len {})",
                 window[0].pattern.flag(),
                 window[0].pattern.flag().len(),
                 window[1].pattern.flag(),
@@ -543,14 +543,14 @@ mod flag_table_invariants {
             let flag = rule.pattern.flag();
             assert!(
                 flag.starts_with('-') || flag.starts_with('/'),
-                "Flag {:?} must start with '-' or '/'",
+                "{id}: flag {:?} must start with '-' or '/'",
                 flag
             );
 
             if matches!(rule.kind, RuleKind::Output(_) | RuleKind::Input(_)) {
                 match rule.pattern {
                     FlagPattern::Exactly(_, n) => {
-                        assert!(n <= 1, "Output or input rule {:?} must take 0 or 1 extra args", flag)
+                        assert!(n <= 1, "{id}: output or input rule {:?} must take 0 or 1 extra args", flag)
                     }
                     FlagPattern::ExactlyWithEq(_)
                     | FlagPattern::ExactlyWithEqOrSep(_)
@@ -558,107 +558,21 @@ mod flag_table_invariants {
                     | FlagPattern::ExactlyWithColonOrSep(_)
                     | FlagPattern::ExactlyWithGluedOrSep(_) => {}
                     FlagPattern::Prefix(_, n) => {
-                        assert!(n <= 1, "Output or input rule {:?} must take 0 or 1 extra args", flag)
+                        assert!(n <= 1, "{id}: output or input rule {:?} must take 0 or 1 extra args", flag)
                     }
-                    FlagPattern::Rest(_) => panic!("Output or input rule {:?} must not take the rest", flag),
+                    FlagPattern::Rest(_) => {
+                        panic!("{id}: output or input rule {:?} must not take the rest", flag)
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn gcc() {
-        assert_invariants(&GCC_FLAGS);
-    }
-
-    #[test]
-    fn clang() {
-        assert_invariants(&CLANG_FLAGS);
-    }
-
-    #[test]
-    fn flang() {
-        assert_invariants(&FLANG_FLAGS);
-    }
-
-    #[test]
-    fn cuda() {
-        assert_invariants(&CUDA_FLAGS);
-    }
-
-    #[test]
-    fn intel_fortran() {
-        assert_invariants(&INTEL_FORTRAN_FLAGS);
-    }
-
-    #[test]
-    fn cray_fortran() {
-        assert_invariants(&CRAY_FORTRAN_FLAGS);
-    }
-
-    #[test]
-    fn msvc() {
-        assert_invariants(&MSVC_FLAGS);
-    }
-
-    #[test]
-    fn clang_cl() {
-        assert_invariants(&CLANG_CL_FLAGS);
-    }
-
-    #[test]
-    fn intel_cc() {
-        assert_invariants(&INTEL_CC_FLAGS);
-    }
-
-    #[test]
-    fn nvidia_hpc() {
-        assert_invariants(&NVIDIA_HPC_FLAGS);
-    }
-
-    #[test]
-    fn armclang() {
-        assert_invariants(&ARMCLANG_FLAGS);
-    }
-
-    #[test]
-    fn ibm_xl() {
-        assert_invariants(&IBM_XL_FLAGS);
-    }
-
-    #[test]
-    fn vala() {
-        assert_invariants(&VALA_FLAGS);
-    }
-
-    #[test]
-    fn mpi() {
-        assert_invariants(&MPI_FLAGS);
-    }
-
-    #[test]
-    fn cray_cc() {
-        assert_invariants(&CRAY_CC_FLAGS);
-    }
-
-    #[test]
-    fn qnx() {
-        assert_invariants(&QNX_FLAGS);
-    }
-
-    #[test]
-    fn nasm() {
-        assert_invariants(&NASM_FLAGS);
-    }
-
-    #[test]
-    fn fasm() {
-        assert_invariants(&FASM_FLAGS);
-    }
-
-    #[test]
-    fn swift() {
-        assert_invariants(&SWIFT_FLAGS);
+    fn every_family_table_holds_the_invariants() {
+        for def in FAMILIES {
+            assert_invariants(def.id, def.flags);
+        }
     }
 
     #[test]

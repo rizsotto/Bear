@@ -1095,7 +1095,7 @@ mod tests {
                 let object_files: Vec<_> = cmd
                     .iter()
                     .filter(|a| {
-                        let args = a.1.clone();
+                        let args = &a.1;
                         args.len() == 1 && (args[0].ends_with(".o") || args[0].ends_with(".a"))
                     })
                     .collect();
@@ -1118,13 +1118,13 @@ mod tests {
             if let RecognizeResult::Recognized(recognized) = result {
                 let cmd = recognized.interpretation.items();
                 let arch_arg = cmd.iter().find(|a| {
-                    let tokens = a.1.clone();
+                    let tokens = &a.1;
                     tokens.len() == 2 && tokens[0] == "-arch" && tokens[1] == "arm64"
                 });
                 assert!(arch_arg.is_some(), "-arch arm64 should be captured as a single argument pair");
                 assert_eq!(arch_arg.unwrap().0, configures(CompilerPass::Compiling));
                 let bad_source = cmd.iter().any(|a| {
-                    let tokens = a.1.clone();
+                    let tokens = &a.1;
                     tokens.len() == 1 && tokens[0] == "arm64"
                 });
                 assert!(!bad_source, "arm64 must not be misclassified as a source file");

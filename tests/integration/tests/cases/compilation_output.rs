@@ -1174,7 +1174,7 @@ fn probe_dispatches_cc_to_clang_when_version_advertises_clang() -> Result<()> {
 /// debug log, as emitted by the `OutputLogger` combinator:
 ///
 /// ```text
-/// [...  semantic::interpreters::combinators] clang               : Recognized(Command { ... })
+/// [...  semantic::interpreters::combinators] clang               : Recognized(Recognized { ... })
 /// ```
 ///
 /// The id and the verdict are matched positionally, not by substring: both
@@ -1207,7 +1207,9 @@ fn recognized_ids_come_from_the_verdict_not_the_execution_dump() {
         "\"hello.c\"], environment: {\"CC\": \"x86_64-pc-linux-gnu-gcc\", \"CFLAGS\": ",
         "\"-O2 -ggdb3 -frecord-gcc-switches\"} })\n",
         "[21:17:10.142 DEBUG bear[2649] semantic::interpreters::combinators] clang               : ",
-        "Recognized(Command { executable: \"/tmp/fake-cc/cc\", source_mode: PerSourceStripped })\n",
+        "Recognized(Recognized { execution: Execution { executable: \"/tmp/fake-cc/cc\", arguments: ",
+        "[\"cc\", \"-c\", \"hello.c\"], environment: {} }, interpretation: Interpretation { arguments: [] }, ",
+        "tool: Tool { id: \"clang\", kind: Compiler, source_mode: PerSourceStripped } })\n",
     );
 
     let sut = interpreters_that_recognized(log);

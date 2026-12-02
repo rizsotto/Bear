@@ -230,92 +230,33 @@ mod test {
         assert!(!looks_like_a_source_file("/o"));
     }
 
-    // Requirements: recognition-cpp20-modules
-    #[test]
-    fn test_file_kind() {
-        let cases = [
-            ("h", Some(FileKind::CFamilyHeader)),
-            ("hpp", Some(FileKind::CFamilyHeader)),
-            ("cpp", Some(FileKind::CFamilySource)),
-            ("C", Some(FileKind::CFamilySource)),
-            ("c", Some(FileKind::CFamilySource)),
-            ("mm", Some(FileKind::ObjCSource)),
-            ("m", Some(FileKind::ObjCSource)),
-            ("cppm", Some(FileKind::CxxModule)),
-            ("ixx", Some(FileKind::CxxModule)),
-            ("mxx", Some(FileKind::CxxModule)),
-            ("ccm", Some(FileKind::CxxModule)),
-            ("cxxm", Some(FileKind::CxxModule)),
-            ("c++m", Some(FileKind::CxxModule)),
-            ("swift", Some(FileKind::OtherCompilable)),
-            ("cu", Some(FileKind::OtherCompilable)),
-            ("f90", Some(FileKind::OtherCompilable)),
-            ("o", None),
-            ("vapi", None),
-            ("pcm", None),
-        ];
-
-        for (extension, expected) in cases {
-            let sut = file_kind(extension);
-
-            assert_eq!(sut, expected, "extension: {extension}");
-        }
-    }
-
-    // Requirements: output-compilation-entries
-    #[test]
-    fn test_file_type_agrees_with_the_source_list() {
-        let cases = [
-            ("a.h", FileType::SourceHeader),
-            ("a.c", FileType::Source),
-            ("a.mm", FileType::Source),
-            ("a.cppm", FileType::SourceModule),
-            ("a.ii", FileType::PreprocessedSource),
-            ("a.mi", FileType::PreprocessedSource),
-            ("a.asm", FileType::Assembly),
-            ("a.sx", FileType::AssemblyWithCpp),
-            ("a.swift", FileType::Source),
-            ("a.vapi", FileType::Object),
-            ("a.o", FileType::Object),
-            ("a", FileType::Object),
-        ];
-
-        for (file, expected) in cases {
-            let sut = file_type_of(file);
-
-            assert_eq!(sut, expected, "file: {file}");
-            assert_eq!(looks_like_a_source_file(file), expected != FileType::Object, "file: {file}");
-        }
-        // `mi` and `mii` are preprocessed, and still count as Objective-C donors.
-        assert!(is_c_family_source(Path::new("a.mi")));
-    }
-
     // Requirements: output-compilation-entries
     #[test]
     fn test_every_extension_in_the_table() {
         use FileKind::*;
         use FileType::*;
-        let groups: [(&[&str], FileKind, FileType); 10] = [
-            (&["h", "hh", "H", "hp", "hxx", "hpp", "HPP", "h++", "tcc"], CFamilyHeader, SourceHeader),
-            (&["c", "C", "cc", "CC", "c++", "C++", "cxx", "cpp", "cp"], CFamilySource, Source),
-            (&["m", "mm", "M"], ObjCSource, Source),
-            (&["mi", "mii"], ObjCSource, PreprocessedSource),
-            (&["cppm", "ixx", "mxx", "ccm", "cxxm", "c++m"], CxxModule, SourceModule),
-            (&["i", "ii"], OtherCompilable, PreprocessedSource),
-            (&["s", "asm"], OtherCompilable, Assembly),
-            (&["S", "sx"], OtherCompilable, AssemblyWithCpp),
+        let groups: [(&[&str], Option<FileKind>, FileType); 10] = [
+            (&["h", "hh", "H", "hp", "hxx", "hpp", "HPP", "h++", "tcc"], Some(CFamilyHeader), SourceHeader),
+            (&["c", "C", "cc", "CC", "c++", "C++", "cxx", "cpp", "cp"], Some(CFamilySource), Source),
+            (&["m", "mm", "M"], Some(ObjCSource), Source),
+            // `mi` and `mii` are preprocessed, and still count as Objective-C donors.
+            (&["mi", "mii"], Some(ObjCSource), PreprocessedSource),
+            (&["cppm", "ixx", "mxx", "ccm", "cxxm", "c++m"], Some(CxxModule), SourceModule),
+            (&["i", "ii"], Some(OtherCompilable), PreprocessedSource),
+            (&["s", "asm"], Some(OtherCompilable), Assembly),
+            (&["S", "sx"], Some(OtherCompilable), AssemblyWithCpp),
             (
                 &[
                     "cu", "f", "for", "fpp", "ftn", "F", "FOR", "FPP", "FTN", "f90", "f95", "f03", "f08",
                     "F90", "F95", "F03", "F08", "go", "brig", "d", "di", "dd", "ads", "adb", "vala", "gs",
                     "swift",
                 ],
-                OtherCompilable,
+                Some(OtherCompilable),
                 Source,
             ),
             (
                 &["o", "a", "pcm", "vapi", "gir", "txt", "", "Mi", "I", "ASM", "SX", "Cpp", "hPP"],
-                OtherCompilable,
+                None,
                 Object,
             ),
         ];
@@ -323,13 +264,27 @@ mod test {
         for (extensions, kind, file_type) in groups {
             for extension in extensions {
                 let file = format!("a.{extension}");
-                let expected_kind = (file_type != Object).then_some(kind);
 
-                assert_eq!(file_kind(extension), expected_kind, "extension: {extension}");
+                assert_eq!(file_kind(extension), kind, "extension: {extension}");
                 assert_eq!(file_type_of(&file), file_type, "file: {file}");
                 assert_eq!(looks_like_a_source_file(&file), file_type != Object, "file: {file}");
+                assert_eq!(
+                    is_c_family_source(Path::new(&file)),
+                    matches!(kind, Some(CFamilySource | ObjCSource)),
+                    "file: {file}"
+                );
             }
         }
+    }
+
+    // Requirements: output-compilation-entries
+    #[test]
+    fn test_file_without_extension_is_not_a_source() {
+        let sut = "a";
+
+        assert_eq!(file_type_of(sut), FileType::Object);
+        assert!(!looks_like_a_source_file(sut));
+        assert!(!is_c_family_source(Path::new(sut)));
     }
 
     // Requirements: recognition-cpp20-modules
