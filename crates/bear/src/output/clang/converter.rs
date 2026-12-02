@@ -201,7 +201,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::io;
 
-    fn resolver_identity(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
+    pub(super) fn resolver_identity(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
         Ok(path.to_path_buf())
     }
 
@@ -215,6 +215,10 @@ mod tests {
         } else {
             Ok(path.to_path_buf())
         }
+    }
+
+    fn format_with(entries: EntryFormat) -> Format {
+        Format { paths: PathFormat::default(), entries, arguments: ArgumentsFormat::default() }
     }
 
     #[test]
@@ -232,11 +236,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat::default());
             EntryConverter::new(format)
         };
 
@@ -265,11 +265,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat::default());
             EntryConverter::new(format)
         };
 
@@ -301,11 +297,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat::default());
             EntryConverter::new(format)
         };
 
@@ -329,11 +321,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { include_output_field: true, use_array_format: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { include_output_field: true, use_array_format: false });
             EntryConverter::new(format)
         };
 
@@ -362,11 +350,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -397,11 +381,7 @@ mod tests {
         );
 
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: true },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: true });
             EntryConverter::new(format)
         };
 
@@ -415,11 +395,7 @@ mod tests {
     fn test_converted_entry_passes_validation() {
         // An entry from the converter passes `Entry::validate`.
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -447,7 +423,9 @@ mod tests {
             "/usr/bin/gcc",
             vec![(Item::Input(FileType::Source), vec!["main.c"])],
         );
-        assert!(sut.convert(&cmd).is_empty());
+        let result = sut.convert(&cmd);
+
+        assert!(result.is_empty());
     }
 
     #[test]
@@ -460,10 +438,10 @@ mod tests {
             vec![(Item::Input(FileType::Source), vec!["nonexistent.c"])],
         );
 
-        let entries = sut.convert(&cmd);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].directory, PathBuf::from("/home/user"));
-        assert_eq!(entries[0].file, PathBuf::from("nonexistent.c"));
+        let result = sut.convert(&cmd);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].directory, PathBuf::from("/home/user"));
+        assert_eq!(result[0].file, PathBuf::from("nonexistent.c"));
     }
 
     #[test]
@@ -479,10 +457,10 @@ mod tests {
             vec![(Item::Input(FileType::Source), vec!["main.c"]), (Item::Output, vec!["-o", "main.o"])],
         );
 
-        let entries = sut.convert(&cmd);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].file, PathBuf::from("main.c"));
-        assert_eq!(entries[0].output, Some(PathBuf::from("main.o")));
+        let result = sut.convert(&cmd);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].file, PathBuf::from("main.c"));
+        assert_eq!(result[0].output, Some(PathBuf::from("main.o")));
     }
 
     // Requirements: output-compilation-entries
@@ -535,9 +513,9 @@ mod tests {
         // -M and -MM imply -E: the compiler only emits a dependency rule,
         // nothing is compiled, so no entry may be produced.
         for flag in ["-M", "-MM"] {
-            let sut = recognize_and_convert("/usr/bin/gcc", vec!["gcc", flag, "main.c"]);
+            let result = recognize_and_convert("/usr/bin/gcc", vec!["gcc", flag, "main.c"]);
 
-            assert!(sut.is_empty(), "gcc {flag} main.c must produce no entries, got: {sut:?}");
+            assert!(result.is_empty(), "gcc {flag} main.c must produce no entries, got: {result:?}");
         }
     }
 
@@ -546,10 +524,10 @@ mod tests {
     fn test_dependency_side_effect_compile_produces_entry() {
         // -MD emits the dependency file as a side effect of a real compile
         // step, so the invocation still produces its entry.
-        let sut = recognize_and_convert("/usr/bin/gcc", vec!["gcc", "-MD", "-c", "main.c"]);
+        let result = recognize_and_convert("/usr/bin/gcc", vec!["gcc", "-MD", "-c", "main.c"]);
 
-        assert_eq!(sut.len(), 1, "gcc -MD -c main.c must produce one entry, got: {sut:?}");
-        assert_eq!(sut[0].file, PathBuf::from("main.c"));
+        assert_eq!(result.len(), 1, "gcc -MD -c main.c must produce one entry, got: {result:?}");
+        assert_eq!(result[0].file, PathBuf::from("main.c"));
     }
 
     // Requirements: output-compilation-entries
@@ -558,9 +536,9 @@ mod tests {
         // NASM's -M and -MG emit Makefile dependencies and stop: nothing is
         // assembled, so no entry may be produced.
         for flag in ["-M", "-MG"] {
-            let sut = recognize_and_convert("/usr/bin/nasm", vec!["nasm", flag, "hello.asm"]);
+            let result = recognize_and_convert("/usr/bin/nasm", vec!["nasm", flag, "hello.asm"]);
 
-            assert!(sut.is_empty(), "nasm {flag} hello.asm must produce no entries, got: {sut:?}");
+            assert!(result.is_empty(), "nasm {flag} hello.asm must produce no entries, got: {result:?}");
         }
     }
 
@@ -569,13 +547,13 @@ mod tests {
     fn test_nasm_dependency_side_effect_assembly_produces_entry() {
         // NASM's -MD generates the dependency file as a side effect of a
         // real assembly step, so the invocation still produces its entry.
-        let sut = recognize_and_convert(
+        let result = recognize_and_convert(
             "/usr/bin/nasm",
             vec!["nasm", "-MD", "hello.d", "-f", "elf64", "-o", "hello.o", "hello.asm"],
         );
 
-        assert_eq!(sut.len(), 1, "nasm -MD ... hello.asm must produce one entry, got: {sut:?}");
-        assert_eq!(sut[0].file, PathBuf::from("hello.asm"));
+        assert_eq!(result.len(), 1, "nasm -MD ... hello.asm must produce one entry, got: {result:?}");
+        assert_eq!(result[0].file, PathBuf::from("hello.asm"));
     }
 
     #[test]
@@ -626,11 +604,7 @@ mod tests {
     #[test]
     fn test_compile_and_link_filters_linking_flags() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -792,11 +766,7 @@ mod tests {
     #[test]
     fn test_directory_source_and_output_paths_are_formatted() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: true },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: true });
             EntryConverter::new(format)
         };
 
@@ -925,10 +895,10 @@ mod tests {
             ],
         );
 
-        let entries = sut.convert(&command);
-        assert_eq!(entries.len(), 1);
+        let result = sut.convert(&command);
+        assert_eq!(result.len(), 1);
 
-        let entry = &entries[0];
+        let entry = &result[0];
         // Directory should be absolute
         assert!(entry.directory.is_absolute(), "directory should be absolute: {:?}", entry.directory);
         // File should be absolute
@@ -969,10 +939,10 @@ mod tests {
             ],
         );
 
-        let entries = sut.convert(&command);
-        assert_eq!(entries.len(), 1);
+        let result = sut.convert(&command);
+        assert_eq!(result.len(), 1);
 
-        let entry = &entries[0];
+        let entry = &result[0];
         // Canonical paths should not contain ".."
         let dir_str = entry.directory.to_string_lossy();
         assert!(!dir_str.contains(".."), "canonical directory should not contain '..': {}", dir_str);
@@ -1007,10 +977,10 @@ mod tests {
             ],
         );
 
-        let entries = sut.convert(&command);
-        assert_eq!(entries.len(), 1);
+        let result = sut.convert(&command);
+        assert_eq!(result.len(), 1);
 
-        let entry = &entries[0];
+        let entry = &result[0];
         // Directory should be absolute
         assert!(entry.directory.is_absolute(), "directory should be absolute: {:?}", entry.directory);
         // File should be relative
@@ -1035,11 +1005,7 @@ mod tests {
     #[test]
     fn test_combined_sources_produce_single_entry() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -1079,11 +1045,7 @@ mod tests {
         // a combined entry serializes its single command (with every source) when
         // use_array_format is false.
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: false, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: false, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -1114,11 +1076,7 @@ mod tests {
     #[test]
     fn test_combined_sources_strip_link_only_flags() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -1232,11 +1190,7 @@ mod tests {
     #[test]
     fn test_per_source_full_produces_one_entry_per_source_with_full_arguments() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 
@@ -1287,11 +1241,7 @@ mod tests {
     #[test]
     fn test_per_source_full_strips_link_only_flags() {
         let sut = {
-            let format = Format {
-                paths: PathFormat::default(),
-                entries: EntryFormat { use_array_format: true, include_output_field: false },
-                arguments: ArgumentsFormat::default(),
-            };
+            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
             EntryConverter::new(format)
         };
 

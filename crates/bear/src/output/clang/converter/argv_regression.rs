@@ -6,85 +6,85 @@
 //!
 //! Requirements: output-compilation-entries, recognition-compiler-launchers, output-response-file-inlining, output-env-derived-flags
 
-use super::super::Entry;
-use super::super::path_format::FormatError;
-use super::EntryConverter;
-use crate::config::EntryFormat;
-use intercept::Execution;
-use semantic::interpreters::create;
-use semantic::{CompilerHints, Interpreter, RecognizeResult, Recognized};
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+mod fixture {
+    use crate::config::EntryFormat;
+    use crate::output::clang::Entry;
+    use crate::output::clang::converter::EntryConverter;
+    use crate::output::clang::converter::tests::resolver_identity;
+    use intercept::Execution;
+    use semantic::interpreters::create;
+    use semantic::{CompilerHints, Interpreter, RecognizeResult, Recognized};
+    use std::collections::HashMap;
+    use std::path::Path;
 
-fn resolver_identity(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
-    Ok(path.to_path_buf())
-}
+    pub type Expected = (String, Vec<String>, Option<String>);
 
-/// A scratch directory with the response files the cases refer to, used as
-/// the working directory of every case.
-struct Fixture {
-    dir: tempfile::TempDir,
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("flags.rsp"), "-DFROM_FILE -c b.c").unwrap();
-        std::fs::write(dir.path().join("args.rsp"), "/DFROM_FILE").unwrap();
-        Self { dir }
+    /// A scratch directory with the response files the cases refer to, used as
+    /// the working directory of every case.
+    pub struct Fixture {
+        dir: tempfile::TempDir,
     }
 
-    fn directory(&self) -> &str {
-        self.dir.path().to_str().unwrap()
-    }
+    impl Fixture {
+        pub fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("flags.rsp"), "-DFROM_FILE -c b.c").unwrap();
+            std::fs::write(dir.path().join("args.rsp"), "/DFROM_FILE").unwrap();
+            Self { dir }
+        }
 
-    fn recognize(
-        &self,
-        executable: &str,
-        argv: &[&str],
-        environment: &[(&str, &str)],
-        inline_response_files: bool,
-    ) -> Recognized {
-        let environment: HashMap<&str, &str> = environment.iter().copied().collect();
-        let execution = Execution::from_strings(executable, argv.to_vec(), self.directory(), environment);
-        let sut = create(CompilerHints::new(), vec![], inline_response_files, true);
-        match sut.recognize(execution) {
-            RecognizeResult::Recognized(recognized) => recognized,
-            other => panic!("expected Recognized for {argv:?}, got {other:?}"),
+        pub fn directory(&self) -> &str {
+            self.dir.path().to_str().unwrap()
+        }
+
+        pub fn recognize(
+            &self,
+            executable: &str,
+            argv: &[&str],
+            environment: &[(&str, &str)],
+            inline_response_files: bool,
+        ) -> Recognized {
+            let environment: HashMap<&str, &str> = environment.iter().copied().collect();
+            let execution = Execution::from_strings(executable, argv.to_vec(), self.directory(), environment);
+            let interpreter = create(CompilerHints::new(), vec![], inline_response_files, true);
+            match interpreter.recognize(execution) {
+                RecognizeResult::Recognized(recognized) => recognized,
+                other => panic!("expected Recognized for {argv:?}, got {other:?}"),
+            }
+        }
+
+        /// The entries the converter writes, with the default format.
+        pub fn convert(&self, recognized: &Recognized) -> Vec<Entry> {
+            EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_identity)
+                .convert(recognized)
+        }
+
+        /// The entries as `(file, arguments, output)`.
+        pub fn entries(
+            &self,
+            executable: &str,
+            argv: &[&str],
+            environment: &[(&str, &str)],
+            inline_response_files: bool,
+        ) -> Vec<Expected> {
+            let recognized = self.recognize(executable, argv, environment, inline_response_files);
+            let directory = self.directory();
+            self.convert(&recognized)
+                .into_iter()
+                .map(|entry| {
+                    assert_eq!(entry.directory, Path::new(directory));
+                    (
+                        entry.file.to_string_lossy().to_string(),
+                        entry.arguments,
+                        entry.output.map(|output| output.to_string_lossy().to_string()),
+                    )
+                })
+                .collect()
         }
     }
-
-    /// The entries the converter writes, with the default format.
-    fn convert(&self, recognized: &Recognized) -> Vec<Entry> {
-        EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_identity)
-            .convert(recognized)
-    }
-
-    /// The entries as `(file, arguments, output)`.
-    fn entries(
-        &self,
-        executable: &str,
-        argv: &[&str],
-        environment: &[(&str, &str)],
-        inline_response_files: bool,
-    ) -> Vec<Expected> {
-        let recognized = self.recognize(executable, argv, environment, inline_response_files);
-        let directory = self.directory();
-        self.convert(&recognized)
-            .into_iter()
-            .map(|entry| {
-                assert_eq!(entry.directory, Path::new(directory));
-                (
-                    entry.file.to_string_lossy().to_string(),
-                    entry.arguments,
-                    entry.output.map(|output| output.to_string_lossy().to_string()),
-                )
-            })
-            .collect()
-    }
 }
 
-type Expected = (String, Vec<String>, Option<String>);
+use fixture::{Expected, Fixture};
 
 fn entry(file: &str, arguments: &[&str], output: Option<&str>) -> Expected {
     (file.to_string(), arguments.iter().map(|arg| arg.to_string()).collect(), output.map(String::from))
@@ -481,18 +481,109 @@ fn cases() -> Vec<Case> {
             &["nvc", "-acc=gpu", "-c", "a.c"],
             vec![entry("a.c", &["/usr/bin/nvc", "-acc=gpu", "-c", "a.c"], None)],
         ),
+        // Requirements: output-compilation-entries
+        // `-S` stops before the assembler, so gcc does nothing for `foo.s`.
+        case("gcc -S on an assembly file gets no entry", "/usr/bin/gcc", &["gcc", "-S", "foo.s"], vec![]),
+        // Requirements: output-compilation-entries
+        // `-Mcuda` takes no value, so the source after it is still compiled.
+        case(
+            "nvidia -Mcuda does not swallow the source",
+            "nvfortran",
+            &["nvfortran", "-Mcuda", "a.f90"],
+            vec![entry("a.f90", &["nvfortran", "-Mcuda", "a.f90"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // `-odir` is an nvcc option with a value, not gcc's `-o` glued to "dir".
+        case(
+            "nvcc -odir keeps its value and is not the output",
+            "nvcc",
+            &["nvcc", "-odir", "build", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-odir", "build", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // `-Werror` takes a kind in nvcc.
+        case(
+            "nvcc -Werror keeps its value",
+            "nvcc",
+            &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "nvcc --threads keeps its value",
+            "nvcc",
+            &["nvcc", "--threads", "4", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "--threads", "4", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        case(
+            "nvcc -t keeps its value",
+            "nvcc",
+            &["nvcc", "-t", "4", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-t", "4", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // `--cuda` writes a `.cu.cpp.ii` file and stops after compiling.
+        case(
+            "nvcc --cuda keeps its entry",
+            "nvcc",
+            &["nvcc", "--cuda", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "--cuda", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // `-ldir` is the libdevice directory, not the library "dir".
+        case(
+            "nvcc -ldir keeps its value",
+            "nvcc",
+            &["nvcc", "-ldir", "libdevice", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-ldir", "libdevice", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // A value joined with `=` stays in its option; the source after it is kept.
+        case(
+            "nvcc tool options with equals do not swallow the source",
+            "nvcc",
+            &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"], None)],
+        ),
+        // Requirements: output-compilation-entries
+        // `-Xptxas -c` is a ptxas option, so it does not stop nvcc.
+        case(
+            "nvcc ptxas options do not stop the call",
+            "nvcc",
+            &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"],
+            vec![entry("a.cu", &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"], Some("a.o"))],
+        ),
+        // Requirements: output-compilation-entries
+        // `--clean-targets` runs no phase.
+        case("nvcc --clean-targets gets no entry", "nvcc", &["nvcc", "--clean-targets", "a.cu"], vec![]),
+        // Requirements: output-compilation-entries
+        // `--generate-dependencies` only writes a dependency file, like `-M`.
+        case(
+            "nvcc --generate-dependencies gets no entry",
+            "nvcc",
+            &["nvcc", "--generate-dependencies", "a.cu"],
+            vec![],
+        ),
+        // Requirements: output-compilation-entries
+        // `--dryrun` lists the commands without running them, like `-###`.
+        case("nvcc --dryrun gets no entry", "nvcc", &["nvcc", "--dryrun", "-c", "a.cu"], vec![]),
+        // Requirements: output-compilation-entries
+        // `gcc -###` prints the commands without running them, so it gets no entry.
+        case("gcc -### gets no entry", "gcc", &["gcc", "-###", "-c", "a.c"], vec![]),
     ]
 }
 
+// Requirements: output-compilation-entries
 #[test]
 fn the_converter_writes_the_same_entries_whether_or_not_response_files_are_read() {
     for case in cases() {
         for inline in [false, true] {
             let fixture = Fixture::new();
 
-            let sut = fixture.entries(case.executable, &case.argv, &case.environment, inline);
+            let result = fixture.entries(case.executable, &case.argv, &case.environment, inline);
 
-            assert_eq!(sut, case.expected, "case {:?} with response files inlined: {inline}", case.name);
+            assert_eq!(result, case.expected, "case {:?} with response files inlined: {inline}", case.name);
         }
     }
 }
@@ -511,10 +602,10 @@ fn a_read_response_file_is_part_of_the_entries() {
     let gcc = "/usr/bin/gcc";
     let fixture = Fixture::new();
 
-    let sut = fixture.entries(gcc, &["gcc", "@flags.rsp", "a.c"], &[], true);
+    let result = fixture.entries(gcc, &["gcc", "@flags.rsp", "a.c"], &[], true);
 
     assert_eq!(
-        sut,
+        result,
         [
             entry("b.c", &[gcc, "-DFROM_FILE", "-c", "b.c"], None),
             entry("a.c", &[gcc, "-DFROM_FILE", "-c", "a.c"], None),
@@ -527,9 +618,9 @@ fn a_read_response_file_is_part_of_the_entries() {
 fn an_unread_response_file_stays_in_the_entry_for_gcc() {
     let fixture = Fixture::new();
 
-    let sut = fixture.entries("/usr/bin/gcc", &["gcc", "@flags.rsp", "a.c"], &[], false);
+    let result = fixture.entries("/usr/bin/gcc", &["gcc", "@flags.rsp", "a.c"], &[], false);
 
-    assert_eq!(sut, [entry("a.c", &["/usr/bin/gcc", "@flags.rsp", "a.c"], None)]);
+    assert_eq!(result, [entry("a.c", &["/usr/bin/gcc", "@flags.rsp", "a.c"], None)]);
 }
 
 // Requirements: output-response-file-inlining
@@ -537,9 +628,9 @@ fn an_unread_response_file_stays_in_the_entry_for_gcc() {
 fn a_read_response_file_is_part_of_the_entry_for_msvc() {
     let fixture = Fixture::new();
 
-    let sut = fixture.entries("cl", &["cl", "@args.rsp", "/c", "a.cpp"], &[], true);
+    let result = fixture.entries("cl", &["cl", "@args.rsp", "/c", "a.cpp"], &[], true);
 
-    assert_eq!(sut, [entry("a.cpp", &["cl", "/DFROM_FILE", "/c", "a.cpp"], None)]);
+    assert_eq!(result, [entry("a.cpp", &["cl", "/DFROM_FILE", "/c", "a.cpp"], None)]);
 }
 
 // Requirements: output-response-file-inlining
@@ -547,157 +638,7 @@ fn a_read_response_file_is_part_of_the_entry_for_msvc() {
 fn an_unread_response_file_stays_in_the_entry_for_msvc() {
     let fixture = Fixture::new();
 
-    let sut = fixture.entries("cl", &["cl", "@args.rsp", "/c", "a.cpp"], &[], false);
+    let result = fixture.entries("cl", &["cl", "@args.rsp", "/c", "a.cpp"], &[], false);
 
-    assert_eq!(sut, [entry("a.cpp", &["cl", "@args.rsp", "/c", "a.cpp"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// `-S` stops before the assembler, so gcc does nothing for `foo.s`.
-#[test]
-fn assembling_an_assembly_file_gets_no_entry() {
-    for inline in [false, true] {
-        let fixture = Fixture::new();
-
-        let sut = fixture.entries("/usr/bin/gcc", &["gcc", "-S", "foo.s"], &[], inline);
-
-        assert!(sut.is_empty(), "entries: {sut:?}");
-    }
-}
-
-// Requirements: output-compilation-entries
-// `-Mcuda` takes no value, so the source after it is still compiled.
-#[test]
-fn nvidia_mcuda_does_not_swallow_the_source() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvfortran", &["nvfortran", "-Mcuda", "a.f90"], &[], false);
-
-    assert_eq!(sut, [entry("a.f90", &["nvfortran", "-Mcuda", "a.f90"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// `-odir` is an nvcc option with a value, not gcc's `-o` glued to "dir".
-#[test]
-fn nvcc_odir_keeps_its_value_and_is_not_the_output() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "-odir", "build", "-c", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "-odir", "build", "-c", "a.cu"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// `-Werror` takes a kind in nvcc.
-#[test]
-fn nvcc_werror_keeps_its_value() {
-    let fixture = Fixture::new();
-
-    let sut =
-        fixture.entries("nvcc", &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Werror", "cross-execution-space-call", "-c", "a.cu"], None)]);
-}
-
-// Requirements: output-compilation-entries
-#[test]
-fn nvcc_threads_keeps_its_value() {
-    for threads in [&["--threads", "4"][..], &["-t", "4"][..]] {
-        let fixture = Fixture::new();
-        let mut argv = vec!["nvcc"];
-        argv.extend(threads);
-        argv.extend(["-c", "a.cu"]);
-
-        let sut = fixture.entries("nvcc", &argv, &[], false);
-
-        assert_eq!(sut, [entry("a.cu", &argv, None)]);
-    }
-}
-
-// Requirements: output-compilation-entries
-// `--cuda` writes a `.cu.cpp.ii` file and stops after compiling.
-#[test]
-fn nvcc_cuda_phase_keeps_its_entry() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "--cuda", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "--cuda", "a.cu"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// `-ldir` is the libdevice directory, not the library "dir".
-#[test]
-fn nvcc_ldir_keeps_its_value() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "-ldir", "libdevice", "-c", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "-ldir", "libdevice", "-c", "a.cu"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// A value joined with `=` stays in its option; the source after it is kept.
-#[test]
-fn nvcc_tool_options_with_equals_do_not_swallow_the_source() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Xcompiler=-Wall", "-c", "a.cu"], None)]);
-}
-
-// Requirements: output-compilation-entries
-// `-Xptxas -c` is a ptxas option, so it does not stop nvcc.
-#[test]
-fn nvcc_ptxas_options_do_not_stop_the_call() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"], &[], false);
-
-    assert_eq!(sut, [entry("a.cu", &["nvcc", "-Xptxas", "-c", "-o", "a.o", "a.cu"], Some("a.o"))]);
-}
-
-// Requirements: output-compilation-entries
-// `--clean-targets` runs no phase.
-#[test]
-fn nvcc_clean_targets_gets_no_entry() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "--clean-targets", "a.cu"], &[], false);
-
-    assert!(sut.is_empty(), "entries: {sut:?}");
-}
-
-// Requirements: output-compilation-entries
-// `--generate-dependencies` only writes a dependency file, like `-M`.
-#[test]
-fn nvcc_generate_dependencies_gets_no_entry() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "--generate-dependencies", "a.cu"], &[], false);
-
-    assert!(sut.is_empty(), "entries: {sut:?}");
-}
-
-// Requirements: output-compilation-entries
-// `--dryrun` lists the commands without running them, like `-###`.
-#[test]
-fn nvcc_dryrun_gets_no_entry() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("nvcc", &["nvcc", "--dryrun", "-c", "a.cu"], &[], false);
-
-    assert!(sut.is_empty(), "entries: {sut:?}");
-}
-
-// Requirements: output-compilation-entries
-// `gcc -###` prints the commands without running them, so it gets no entry.
-#[test]
-fn gcc_print_commands_gets_no_entry() {
-    let fixture = Fixture::new();
-
-    let sut = fixture.entries("gcc", &["gcc", "-###", "-c", "a.c"], &[], false);
-
-    assert!(sut.is_empty(), "entries: {sut:?}");
+    assert_eq!(result, [entry("a.cpp", &["cl", "@args.rsp", "/c", "a.cpp"], None)]);
 }
