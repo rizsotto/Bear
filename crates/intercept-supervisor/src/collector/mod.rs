@@ -18,8 +18,8 @@ mod unix;
 use intercept::Execution;
 use intercept::reporter::ReporterError;
 use intercept::wire::{Address, ExecutionWireSerializer, RecordHeader};
-use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{self, Read};
+use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long a read waits for a silent peer. It must stay below the reporter's
-/// connect budget, see `intercept::wire::connect_unix`.
+/// connect budget, see `intercept::wire::send`.
 #[cfg(unix)]
 const UNIX_READ_TIMEOUT: Duration = Duration::from_millis(200);
 /// When the accept queue is full, Linux drops the client's last handshake
@@ -119,15 +119,7 @@ impl Collector {
     /// end then.
     pub fn shutdown(&self) -> Result<(), ReporterError> {
         self.stop_requested.store(true, Ordering::Release);
-        let wake = || -> io::Result<()> {
-            let mut stream: Box<dyn Write> = match &self.address {
-                Address::Tcp(address) => Box::new(TcpStream::connect(address)?),
-                #[cfg(unix)]
-                Address::Unix(path) => Box::new(intercept::wire::connect_unix(path)?),
-            };
-            stream.write_all(&ExecutionWireSerializer::END_OF_STREAM)
-        };
-        wake().map_err(|err| {
+        intercept::wire::send(&self.address, &ExecutionWireSerializer::END_OF_STREAM).map_err(|err| {
             io::Error::new(err.kind(), format!("cannot reach the report socket {}: {err}", self.address))
                 .into()
         })

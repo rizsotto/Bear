@@ -160,12 +160,20 @@ impl Reporter for SocketReporter {
         let execution = execution.trim();
         log::debug!("Execution report: {execution:?}");
         let record = ExecutionWireSerializer::encode(&execution)?;
-        match &self.destination {
-            Address::Tcp(address) => TcpStream::connect(address)?.write_all(&record)?,
-            #[cfg(unix)]
-            Address::Unix(path) => connect_unix(path)?.write_all(&record)?,
-        }
+        send(&self.destination, &record)?;
         Ok(())
+    }
+}
+
+/// Connects to the address and writes the bytes in one `write_all`.
+///
+/// A UNIX connect retries while the collector's queue is full, see
+/// `connect_unix`.
+pub fn send(address: &Address, bytes: &[u8]) -> io::Result<()> {
+    match address {
+        Address::Tcp(address) => TcpStream::connect(address)?.write_all(bytes),
+        #[cfg(unix)]
+        Address::Unix(path) => connect_unix(path)?.write_all(bytes),
     }
 }
 
@@ -179,7 +187,7 @@ impl Reporter for SocketReporter {
 /// stuck peer cannot outlast the reporters waiting behind it. 511 ms covers two
 /// stuck peers in a row.
 #[cfg(unix)]
-pub fn connect_unix(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixStream> {
+fn connect_unix(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixStream> {
     use std::io::ErrorKind;
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
