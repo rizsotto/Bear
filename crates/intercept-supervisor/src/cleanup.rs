@@ -45,7 +45,7 @@ pub(crate) fn is_tracked(path: &Path) -> bool {
 }
 
 /// Removes every recorded path. Keeps the lock: the caller dies next.
-pub fn remove_tracked() {
+pub(crate) fn remove_tracked() {
     let tracked = lock();
     remove_all(&tracked);
     std::mem::forget(tracked);

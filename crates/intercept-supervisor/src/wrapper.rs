@@ -62,9 +62,7 @@ impl Drop for ManagedDirectory {
     fn drop(&mut self) {
         // A failed removal in drop has no caller to report to.
         cleanup::untrack(&self.path, || {
-            if self.path.exists() {
-                let _ = std::fs::remove_dir_all(&self.path);
-            }
+            let _ = std::fs::remove_dir_all(&self.path);
         });
     }
 }

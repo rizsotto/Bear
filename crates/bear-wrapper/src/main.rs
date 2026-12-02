@@ -59,7 +59,6 @@ fn main() -> Result<()> {
 fn command_from_execution(execution: Execution) -> Result<std::process::Command> {
     let mut command = match execution.arguments.as_slice() {
         [] => bail!("Execution arguments cannot be empty"),
-        [_] => std::process::Command::new(execution.executable),
         [_, arguments @ ..] => {
             let mut command = std::process::Command::new(execution.executable);
             command.args(arguments);

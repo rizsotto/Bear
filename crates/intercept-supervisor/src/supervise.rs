@@ -17,15 +17,12 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
 use thiserror::Error;
 
-#[cfg(unix)]
-pub use platform::die_by;
-
 /// One received signal. `from_kernel` is true only when signal-hook
 /// reports `Cause::Kernel` (Linux terminal signals). Unknown is false.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Received {
-    pub signal: c_int,
-    pub from_kernel: bool,
+    signal: c_int,
+    from_kernel: bool,
 }
 
 /// How a supervised child ended.
@@ -233,7 +230,7 @@ pub enum SuperviseError {
 
 /// The child [`supervise`] spawned, with its executable for the error
 /// messages. Only `supervise` builds one.
-pub struct Supervised {
+struct Supervised {
     process: Child,
     executable: PathBuf,
 }
@@ -329,7 +326,7 @@ mod platform {
     /// Ends the process as if `signal` had its default action, with core
     /// dumps off. Falls back to `128 + signal` when the signal cannot be
     /// raised.
-    pub fn die_by(signal: c_int) -> ! {
+    fn die_by(signal: c_int) -> ! {
         disable_core_dumps();
         let _ = signal_hook::low_level::emulate_default_handler(signal);
         std::process::exit(128 + signal)
