@@ -137,11 +137,11 @@ impl ResolvedTable {
 
 /// Generate all flag tables, recognition patterns, and env keys.
 ///
-/// - `flags_dir`: path to the directory containing *.yaml files
+/// - `compilers_dir`: path to the directory containing *.yaml files
 /// - `out_dir`: path to write generated .rs files
 ///
 /// Prints `cargo:rerun-if-changed` lines to stdout (for build.rs integration).
-pub fn generate(flags_dir: &Path, out_dir: &Path) -> Result<()> {
+pub fn generate(compilers_dir: &Path, out_dir: &Path) -> Result<()> {
     // A per-file rerun-if-changed (printed by load_and_index/load_wrapper_tables
     // below) only ever covers files that already existed at the previous build.
     // Wrapper files need no other Rust-side registration to be picked up, so
@@ -149,13 +149,13 @@ pub fn generate(flags_dir: &Path, out_dir: &Path) -> Result<()> {
     // cargo has no reason to rerun this build script, and the new launcher goes
     // unrecognized until something else forces a rebuild. Watch the whole
     // directory so a new (or removed) file is never silently missed.
-    println!("cargo:rerun-if-changed={}", flags_dir.display());
+    println!("cargo:rerun-if-changed={}", compilers_dir.display());
 
-    let (raw_tables, compiler_files) = load_tables_from(flags_dir)?;
+    let (raw_tables, compiler_files) = load_tables_from(compilers_dir)?;
 
     // Load compiler-launcher (wrapper) tables first: both the recognition
     // patterns and the wrapper tables output need the same loaded value.
-    let wrapper_tables = load_wrapper_tables(flags_dir, true)?;
+    let wrapper_tables = load_wrapper_tables(compilers_dir, true)?;
 
     // Generate recognition patterns (compiler rows in discovery order --
     // specializations before their base -- then wrapper rows)
@@ -193,12 +193,12 @@ pub fn generate(flags_dir: &Path, out_dir: &Path) -> Result<()> {
 ///
 /// Used by the `intercept` crate, which needs `COMPILER_ENV_KEYS` for its
 /// agent-side environment filtering but none of the flag tables or recognition
-/// patterns. Reads `*.yaml` from `flags_dir` and writes `env_keys.rs` into
+/// patterns. Reads `*.yaml` from `compilers_dir` and writes `env_keys.rs` into
 /// `out_dir`.
 ///
 /// Prints `cargo:rerun-if-changed` lines to stdout (for build.rs integration).
-pub fn generate_env_keys_only(flags_dir: &Path, out_dir: &Path) -> Result<()> {
-    let (raw_tables, _compiler_files) = load_tables_from(flags_dir)?;
+pub fn generate_env_keys_only(compilers_dir: &Path, out_dir: &Path) -> Result<()> {
+    let (raw_tables, _compiler_files) = load_tables_from(compilers_dir)?;
     let env_keys = generate_env_keys(&raw_tables);
     write_output(out_dir, "env_keys.rs", env_keys)?;
     Ok(())
@@ -249,7 +249,7 @@ fn is_ident(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Discover and load every compiler-kind and assembler-kind YAML file in `flags_dir`, keyed by
+/// Discover and load every compiler-kind and assembler-kind YAML file in `compilers_dir`, keyed by
 /// id, validated, and ordered for recognition.
 ///
 /// Files are found by scanning the directory and peeking each file's `type:`
@@ -266,9 +266,9 @@ fn is_ident(s: &str) -> bool {
 ///
 /// `print_rerun` controls whether `cargo:rerun-if-changed` lines are
 /// printed (only meaningful when called from a `build.rs`).
-fn load_and_index(flags_dir: &Path, print_rerun: bool) -> Result<LoadedTables> {
-    let mut yaml_files: Vec<String> = std::fs::read_dir(flags_dir)
-        .with_context(|| format!("reading directory {}", flags_dir.display()))?
+fn load_and_index(compilers_dir: &Path, print_rerun: bool) -> Result<LoadedTables> {
+    let mut yaml_files: Vec<String> = std::fs::read_dir(compilers_dir)
+        .with_context(|| format!("reading directory {}", compilers_dir.display()))?
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.ends_with(".yaml"))
@@ -278,7 +278,7 @@ fn load_and_index(flags_dir: &Path, print_rerun: bool) -> Result<LoadedTables> {
     let mut raw_tables = HashMap::new();
     let mut compiler_files = Vec::new();
     for yaml_file in yaml_files {
-        let yaml_path = flags_dir.join(&yaml_file);
+        let yaml_path = compilers_dir.join(&yaml_file);
         if print_rerun {
             println!("cargo:rerun-if-changed={}", yaml_path.display());
         }
@@ -367,8 +367,8 @@ pub fn validate_extends(
 }
 
 /// Load YAML flag tables from a directory, printing cargo:rerun-if-changed.
-fn load_tables_from(flags_dir: &Path) -> Result<LoadedTables> {
-    load_and_index(flags_dir, true)
+fn load_tables_from(compilers_dir: &Path) -> Result<LoadedTables> {
+    load_and_index(compilers_dir, true)
 }
 
 /// Just enough of a YAML file's shape to decide which full schema to parse
@@ -380,7 +380,7 @@ struct KindPeek {
     type_: Kind,
 }
 
-/// Load every `type: wrapper` YAML file in `flags_dir`, sorted by file name
+/// Load every `type: wrapper` YAML file in `compilers_dir`, sorted by file name
 /// for deterministic generated output.
 ///
 /// Like [`load_and_index`], this scans the directory and peeks each file's
@@ -390,9 +390,9 @@ struct KindPeek {
 ///
 /// `print_rerun` controls whether `cargo:rerun-if-changed` lines are
 /// printed (only meaningful when called from a `build.rs`).
-pub fn load_wrapper_tables(flags_dir: &Path, print_rerun: bool) -> Result<Vec<(String, WrapperTable)>> {
-    let mut yaml_files: Vec<String> = std::fs::read_dir(flags_dir)
-        .with_context(|| format!("reading directory {}", flags_dir.display()))?
+pub fn load_wrapper_tables(compilers_dir: &Path, print_rerun: bool) -> Result<Vec<(String, WrapperTable)>> {
+    let mut yaml_files: Vec<String> = std::fs::read_dir(compilers_dir)
+        .with_context(|| format!("reading directory {}", compilers_dir.display()))?
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.ends_with(".yaml"))
@@ -401,7 +401,7 @@ pub fn load_wrapper_tables(flags_dir: &Path, print_rerun: bool) -> Result<Vec<(S
 
     let mut wrapper_tables = Vec::new();
     for yaml_file in yaml_files {
-        let yaml_path = flags_dir.join(&yaml_file);
+        let yaml_path = compilers_dir.join(&yaml_file);
         if print_rerun {
             println!("cargo:rerun-if-changed={}", yaml_path.display());
         }
@@ -435,7 +435,7 @@ fn write_output(out_dir: &Path, filename: &str, content: String) -> Result<()> {
 /// `CARGO_MANIFEST_DIR` is `<root>/build-support/compilers-codegen`; the YAML
 /// lives at `<root>/crates/semantic/compilers`, so walk up two levels to the
 /// workspace root.
-pub(crate) fn flags_dir() -> std::path::PathBuf {
+pub(crate) fn compilers_dir() -> std::path::PathBuf {
     let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
         .ancestors()
@@ -447,7 +447,7 @@ pub(crate) fn flags_dir() -> std::path::PathBuf {
 /// Load all YAML flag tables from the workspace compilers directory, keyed
 /// by `compiler.id`.
 pub fn load_tables() -> Result<HashMap<String, FlagTable>> {
-    let (raw_tables, _compiler_files) = load_and_index(&flags_dir(), false)?;
+    let (raw_tables, _compiler_files) = load_and_index(&compilers_dir(), false)?;
     Ok(raw_tables)
 }
 
@@ -455,7 +455,7 @@ pub fn load_tables() -> Result<HashMap<String, FlagTable>> {
 /// generated-output order (`(extends depth desc, stem)`). Used by tests and codegen
 /// stages that need the ordered file list without the full flag tables.
 pub fn load_compiler_files() -> Result<Vec<CompilerFile>> {
-    let (_raw_tables, compiler_files) = load_and_index(&flags_dir(), false)?;
+    let (_raw_tables, compiler_files) = load_and_index(&compilers_dir(), false)?;
     Ok(compiler_files)
 }
 
@@ -1028,7 +1028,7 @@ mod tests {
     #[test]
     fn generate_from_real_yaml() {
         let out_dir = tempfile::tempdir().unwrap();
-        generate(&flags_dir(), out_dir.path()).unwrap();
+        generate(&compilers_dir(), out_dir.path()).unwrap();
 
         for compiler_file in load_compiler_files().unwrap() {
             let names = compiler_file.names();
@@ -1063,7 +1063,7 @@ mod tests {
     #[test]
     fn generate_compiler_ids_lists_every_family_and_launcher() {
         let compiler_files = load_compiler_files().unwrap();
-        let wrapper_tables = load_wrapper_tables(&flags_dir(), false).unwrap();
+        let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
 
         let sut = generate_compiler_ids(&compiler_files, &wrapper_tables).unwrap();
 
@@ -1183,7 +1183,7 @@ mod tests {
 
     #[test]
     fn load_wrapper_tables_finds_the_four_real_launcher_files() {
-        let wrapper_tables = load_wrapper_tables(&flags_dir(), false).unwrap();
+        let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
         let mut names: Vec<&str> = wrapper_tables.iter().map(|(f, _)| f.as_str()).collect();
         names.sort();
         assert_eq!(names, vec!["ccache.yaml", "distcc.yaml", "icecc.yaml", "sccache.yaml"]);

@@ -28,17 +28,17 @@ fn snapshot_flags() {
 fn snapshot_recognition() {
     let raw_tables = load_tables().unwrap();
     let compiler_files = load_compiler_files().unwrap();
-    let wrapper_tables = load_wrapper_tables(&flags_dir(), false).unwrap();
+    let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
     insta::assert_snapshot!(
         generate_recognition_patterns(&raw_tables, &compiler_files, &wrapper_tables).unwrap()
     );
 }
 
 /// Path to the real compiler-definitions directory. Mirrors the library's
-/// private `flags_dir()` helper (`pub(crate)`, not visible to this
+/// private `compilers_dir()` helper (`pub(crate)`, not visible to this
 /// integration-test binary); `CARGO_MANIFEST_DIR` here is the same
 /// `build-support/compilers-codegen` directory, so the walk-up is identical.
-fn flags_dir() -> std::path::PathBuf {
+fn compilers_dir() -> std::path::PathBuf {
     let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
         .ancestors()
@@ -56,7 +56,7 @@ fn snapshot_env_keys() {
 #[test]
 fn snapshot_compiler_ids() {
     let compiler_files = load_compiler_files().unwrap();
-    let wrapper_tables = load_wrapper_tables(&flags_dir(), false).unwrap();
+    let wrapper_tables = load_wrapper_tables(&compilers_dir(), false).unwrap();
     insta::assert_snapshot!(generate_compiler_ids(&compiler_files, &wrapper_tables).unwrap());
 }
 

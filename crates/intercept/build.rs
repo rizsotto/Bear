@@ -9,11 +9,11 @@ fn main() {
     let manifest_dir = std::path::PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR for build scripts"),
     );
-    let flags_dir = manifest_dir.join("../semantic/compilers");
+    let compilers_dir = manifest_dir.join("../semantic/compilers");
     let out_dir: std::path::PathBuf =
         std::env::var("OUT_DIR").expect("cargo sets OUT_DIR for build scripts").into();
 
-    if let Err(e) = compilers_codegen::generate_env_keys_only(&flags_dir, &out_dir) {
+    if let Err(e) = compilers_codegen::generate_env_keys_only(&compilers_dir, &out_dir) {
         eprintln!("error: env-key codegen failed");
         for cause in e.chain() {
             eprintln!("  caused by: {}", cause);
