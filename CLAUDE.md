@@ -111,6 +111,21 @@ files. The per-crate `CLAUDE.md` files add only crate-specific constraints.
 - Reference a requirement ID when the commit implements or changes that
   contract, and an issue or PR only when it adds context the body can't.
 
+## Terms
+
+These apply to code, compiler definitions, configuration, and every
+document. Why: `docs/rationale/launchers-and-compiler-wrappers.md`.
+
+- **Launcher**: a tool that takes the compiler command as its own
+  arguments (ccache, distcc, sccache, icecc). Bear drops it from the
+  entry.
+- **Compiler wrapper**: a tool that is itself the compiler command and
+  hides the real compiler (`mpicc`, the HPE Cray `CC`). Bear records it
+  as invoked.
+- **Wrapper mechanism**: Bear's own interception; its program is
+  `bear-wrapper`. Never just "wrapper" where it could be read as one of
+  the above.
+
 ## Output format
 
 - ASCII only in all files (no em dashes, smart quotes, Unicode bullets)

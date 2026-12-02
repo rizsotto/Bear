@@ -4,12 +4,13 @@
 
 MPI wrapper commands (`mpicc`, `mpicxx`, `mpifort`, ... from Open MPI
 and MPICH; `mpiicc`, `mpiifort`, ... from Intel MPI) wrap the real
-compiler, but they are a different kind of wrapper than ccache/distcc/
-sccache: the real compiler is not an argument of the invocation. The
+compiler, but unlike a launcher (ccache, distcc, sccache) the real
+compiler is not an argument of the invocation. The
 underlying compiler and the extra `-I`/`-L` flags are baked into the
 wrapper at MPI-installation time and are discoverable only by running
 the wrapper itself (`mpicc -show` on MPICH, `mpicc -showme` on Open
-MPI). Bear's wrapper-unwrapping mechanism therefore cannot apply.
+MPI). Dropping the launcher, as Bear does for ccache, therefore cannot
+apply.
 
 Two options were on the table:
 

@@ -33,6 +33,8 @@ renamed in their area sweep, not ad hoc.
   even where the man page and the config key say "mode".
   Never "preload mode", "wrapper mode", or "interception mode".
 - Append is a behavior ("when appending"), not a mode.
+- Launcher and compiler wrapper mean what the project-wide Terms in the
+  root `CLAUDE.md` say.
 
 ## Files and IDs
 

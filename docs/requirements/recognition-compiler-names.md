@@ -116,6 +116,7 @@ is owned by `interception-mechanism-selection`.
 ## Rationale
 
 - [MPI wrappers are recorded as compilers, not expanded](../rationale/mpi-wrappers-as-compilers.md)
+- [Launchers and compiler wrappers are named apart](../rationale/launchers-and-compiler-wrappers.md)
 - [Swift whole-module entries: one per source, full arguments](../rationale/swift-whole-module-entries.md)
 - [A compiler family is defined by its YAML file](../rationale/compiler-family-definition.md)
 - [Some compiler-adjacent names are deliberately not recognized](../rationale/names-deliberately-not-recognized.md)
