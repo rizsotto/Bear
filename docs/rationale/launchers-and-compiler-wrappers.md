@@ -36,8 +36,10 @@ Options considered:
 A tool that takes the compiler command as its arguments is a launcher.
 A tool that is the compiler command is a compiler wrapper. Bear's own
 interception is the wrapper mechanism, or `bear-wrapper` for the
-program. Code, compiler definitions, configuration and documentation
-use these words and no others for these things.
+program. Code, compiler definitions and documentation use these words
+and no others for these things. The `as` setting of a configured
+compiler names no launcher
+([compiler-family-definition](compiler-family-definition.md)).
 
 ## Consequences
 

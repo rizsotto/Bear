@@ -54,8 +54,8 @@ the launcher's, and the entry records the real compiler's invocation.
 
 **Fixed set of launcher names**: Bear recognizes a launcher by its
 basename against a fixed set. A locally built or uncommon launcher with
-another name is not recognized. Configuring a launcher at another
-basename does not make it recognized either.
+another name is not recognized. A configuration cannot mark a path as a
+launcher (`recognition-compiler-names`).
 
 ## Rationale
 

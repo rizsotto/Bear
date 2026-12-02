@@ -49,10 +49,21 @@ recognized before it. `source_mode` and `response_file_syntax` are YAML
 data; what each value means stays in code.
 
 Each family accepts one `as:` spelling: its `compiler.id`, verbatim, in
-the YAML, the generated data, `--print-compilers`, and config parsing. A
-launcher has no `compiler.id`, so its basename is the accepted spelling.
-The basenames are generated from the launcher YAML too, and resolve to
-the launcher kind like `wrapper` does. The config
+the YAML, the generated data, `--print-compilers`, and config parsing.
+A launcher accepts none. `as:` tells recognition how to parse a command
+line, and a launcher has no flags of its own: Bear finds a launcher by
+its basename and parses the compiler after it. So `as:` set to a
+launcher's name, or to the generic `wrapper`, is a startup error, and
+the diagnostic says to remove the entry. Earlier releases accepted both
+spellings, and they never helped: a launcher at another basename was
+not recognized either way, because unwrapping checks the basename. They
+could hurt: a hint also matches the bare file name, so a launcher
+spelling on a compiler path turned every call of that name into a
+launcher, and those calls were dropped. Removing only `as:` is no fix
+for a renamed launcher either: it then falls back to `gcc`, and the
+entry records the launcher as the compiler. The packaged launchers
+(Debian, Arch, Homebrew) all install under their plain names, so the
+fixed set of names covers them. The config
 schema keeps the string the user wrote. Bear resolves it once at
 startup, in every mode that reads configuration, against the generated
 ids. So a typo fails before any build runs or input is read, and the
@@ -65,7 +76,10 @@ error lists every accepted value.
 - The `as` column of `--print-compilers` is exactly what a user types
   in `as:`. There is no display transform to keep in sync.
 - Configs that used a dropped alias (`llvm`, `gnu`, `clangcl`,
-  `intel-cc`, and others) now fail at startup.
+  `intel-cc`, and others) now fail at startup, and so do configs that
+  set `as:` to a launcher. Keeping `wrapper`, or renaming it to
+  `launcher`, was considered and dropped: either would keep a spelling
+  that names no compiler and changes no parsing.
 - What stays code, on purpose: the meaning of each `source_mode` and
   response-file syntax value, the `cc`/`c++` version probe, the
   ambiguous-name set, and the source-extension table. These are

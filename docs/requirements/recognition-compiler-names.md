@@ -1,6 +1,6 @@
 ---
 title: Recognize compiler names across toolchains
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -10,7 +10,10 @@ the compilation database without any configuration. Recognized
 compilers include the GNU and LLVM drivers and the vendor toolchains,
 standalone assemblers, MPI wrappers, and Swift and Fortran compilers
 that Bear's compiler definitions describe. The recorded compiler is the
-name the build invoked, exactly as executed.
+name the build invoked, exactly as executed. A configuration can set
+the family of a compiler path. That family is always a compiler family:
+launchers are recognized by their name only
+(`recognition-compiler-launchers`).
 
 ## Acceptance criteria
 
@@ -77,6 +80,12 @@ name the build invoked, exactly as executed.
 - **Given** a configuration that names the same compiler path twice,
   **when** Bear runs, **then** it exits non-zero before any work
   starts, and the diagnostic names the duplicate entry.
+- **Given** a configuration that gives a compiler entry a launcher as
+  its family, by the launcher's own name or by the generic launcher
+  kind, **when** Bear runs, **then** it exits non-zero before any work
+  starts, and the diagnostic names the entry, says the family must be a
+  compiler, and says to remove the entry. The same holds for an entry
+  that excludes a compiler.
 - **Given** an event file with a
   `swiftc -module-name App -emit-object a.swift b.swift` execution,
   **when** Bear runs in semantic mode, **then** the database holds two
