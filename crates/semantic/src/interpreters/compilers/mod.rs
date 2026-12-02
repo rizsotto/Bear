@@ -64,7 +64,10 @@ impl CompilerInterpreter {
     /// here changes.
     fn register_all(&mut self, from_environment: bool) {
         for def in flag_based::FAMILIES {
-            self.register(CompilerType::compiler(def.id), flag_based::interpreter(def, from_environment));
+            self.register(
+                CompilerType::compiler(def.id),
+                flag_based::FlagBasedInterpreter::new(def, from_environment),
+            );
         }
     }
 

@@ -42,11 +42,6 @@ pub(super) struct FamilyDef {
     pub(super) response_file_syntax: Syntax,
 }
 
-/// Build the interpreter for one family.
-pub(super) fn interpreter(def: &FamilyDef, from_environment: bool) -> FlagBasedInterpreter {
-    FlagBasedInterpreter::new(def, from_environment)
-}
-
 /// A run of tokens and where it came from.
 type Item = (Provenance, Parsed);
 
@@ -86,7 +81,7 @@ pub(super) struct Call {
 
 impl FlagBasedInterpreter {
     /// Creates a new flag-based interpreter from one family's generated data.
-    fn new(def: &FamilyDef, from_environment: bool) -> Self {
+    pub(super) fn new(def: &FamilyDef, from_environment: bool) -> Self {
         Self {
             id: def.id,
             analyzer: FlagAnalyzer::new(def.flags),
