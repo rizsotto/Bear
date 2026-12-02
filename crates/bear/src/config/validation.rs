@@ -96,7 +96,7 @@ fn check_socket(intercept: &Intercept, unix: bool) -> Result<(), ValidationError
 
 /// Every configured compiler path must exist on this machine. Skipped when
 /// the input comes from another machine.
-pub(super) fn check_compiler_paths(config: &Main) -> Result<(), ValidationError> {
+fn check_compiler_paths(config: &Main) -> Result<(), ValidationError> {
     let errors = config
         .compilers
         .iter()
@@ -108,7 +108,7 @@ pub(super) fn check_compiler_paths(config: &Main) -> Result<(), ValidationError>
 
 /// Rejects the settings that read this machine's files to shape an entry.
 /// Used when the input comes from another machine.
-pub(super) fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
+fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
     let settings = [
         ("format.paths.directory: canonical", config.format.paths.directory == PathResolver::Canonical),
         ("format.paths.file: canonical", config.format.paths.file == PathResolver::Canonical),

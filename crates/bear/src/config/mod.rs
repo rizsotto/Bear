@@ -72,6 +72,6 @@
 // Re-Export the types and the loader module content.
 pub use loader::{ConfigError, Loader};
 pub use types::*;
-pub mod loader;
+mod loader;
 mod types;
 mod validation;
