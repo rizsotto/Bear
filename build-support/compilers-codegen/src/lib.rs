@@ -383,7 +383,7 @@ struct KindPeek {
 /// Load every `type: launcher` YAML file in `compilers_dir`, sorted by file name
 /// for deterministic generated output.
 ///
-/// Like [`load_and_index`], this scans the directory and peeks each file's
+/// Like `load_and_index`, this scans the directory and peeks each file's
 /// kind; it collects the launcher-kind files and skips the compiler-kind ones
 /// (which `load_and_index` loads). Kind is declared data, so nothing needs a
 /// hand-maintained list to tell the two apart.

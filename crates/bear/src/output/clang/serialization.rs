@@ -6,7 +6,7 @@
 //! enclosed in square brackets. Each object represents a compilation command.
 //!
 //! The format itself is defined in the LLVM project documentation.
-//! https://clang.llvm.org/docs/JSONCompilationDatabase.html
+//! <https://clang.llvm.org/docs/JSONCompilationDatabase.html>
 
 use super::Entry;
 use super::json;

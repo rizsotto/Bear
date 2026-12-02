@@ -2,8 +2,7 @@
 
 //! Generates shell completion scripts for the `bear` command.
 //!
-//! Usage:
-//!   generate-completions <output-directory>
+//! Usage: `generate-completions <output-directory>`
 //!
 //! Writes completion files for bash, zsh, fish, and elvish into the
 //! given directory.
