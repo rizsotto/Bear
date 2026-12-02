@@ -69,11 +69,11 @@ fn arguments_with_cpath(name: &str, config_yaml: &str) -> Result<Vec<String>> {
 // Requirements: output-env-derived-flags
 #[test]
 fn environment_flags_included_by_default() -> Result<()> {
-    let sut = arguments_with_cpath("env_args_default", &config(None))?;
+    let result = arguments_with_cpath("env_args_default", &config(None))?;
 
     assert!(
-        sut.windows(2).any(|w| w == ["-I", "/opt/envinc"]),
-        "CPATH should contribute -I /opt/envinc by default, got {sut:?}"
+        result.windows(2).any(|w| w == ["-I", "/opt/envinc"]),
+        "CPATH should contribute -I /opt/envinc by default, got {result:?}"
     );
     Ok(())
 }
@@ -81,7 +81,7 @@ fn environment_flags_included_by_default() -> Result<()> {
 // Requirements: output-env-derived-flags
 #[test]
 fn environment_flags_excluded_when_disabled() -> Result<()> {
-    let sut = arguments_with_cpath("env_args_disabled", &config(Some(false)))?;
+    let result = arguments_with_cpath("env_args_disabled", &config(Some(false)))?;
 
     let expected = vec![
         COMPILER_C_PATH.to_string(),
@@ -90,6 +90,6 @@ fn environment_flags_excluded_when_disabled() -> Result<()> {
         "-o".to_string(),
         "src.o".to_string(),
     ];
-    assert_eq!(sut, expected, "disabled from_environment must drop CPATH-derived flags");
+    assert_eq!(result, expected, "disabled from_environment must drop CPATH-derived flags");
     Ok(())
 }

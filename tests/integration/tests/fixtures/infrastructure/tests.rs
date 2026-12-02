@@ -211,9 +211,9 @@ mod reset_signals {
         ignore_sigint(&mut command);
         reset_signals(&mut command);
 
-        let sut = command.output().unwrap();
+        let result = command.output().unwrap();
 
-        let stdout = String::from_utf8_lossy(&sut.stdout);
+        let stdout = String::from_utf8_lossy(&result.stdout);
         assert!(stdout.contains("trapped"), "stdout: {stdout}");
     }
 
@@ -222,9 +222,9 @@ mod reset_signals {
         let mut command = shell_that_trusts_its_trap();
         ignore_sigint(&mut command);
 
-        let sut = command.output().unwrap();
+        let result = command.output().unwrap();
 
-        let stdout = String::from_utf8_lossy(&sut.stdout);
+        let stdout = String::from_utf8_lossy(&result.stdout);
         assert!(!stdout.contains("trapped"), "stdout: {stdout}");
     }
 }
@@ -238,7 +238,7 @@ fn pty_opens_when_required() {
         return;
     }
 
-    let sut = open_pty();
+    let result = open_pty();
 
-    assert!(sut.is_ok(), "BEAR_TEST_REQUIRE_PTY is set, but openpty failed: {:?}", sut.err());
+    assert!(result.is_ok(), "BEAR_TEST_REQUIRE_PTY is set, but openpty failed: {:?}", result.err());
 }

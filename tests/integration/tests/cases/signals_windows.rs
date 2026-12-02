@@ -38,9 +38,9 @@ const DEADLINE: Duration = Duration::from_secs(30);
 fn ctrl_c_during_a_build_waits_for_it_and_passes_its_exit_code() -> Result<()> {
     let env = TestEnvironment::new("ctrl_c_during_build")?;
 
-    let sut = run_in_own_console(&env, "build")?;
+    let result = run_in_own_console(&env, "build")?;
 
-    assert_eq!(sut.exit_code, BUILD_EXIT_CODE, "bear stderr:\n{}", sut.bear_stderr);
+    assert_eq!(result.exit_code, BUILD_EXIT_CODE, "bear stderr:\n{}", result.bear_stderr);
     Ok(())
 }
 
@@ -54,10 +54,10 @@ fn ctrl_c_without_a_build_ends_bear_and_removes_the_temp_file() -> Result<()> {
     let known = "[]\n";
     std::fs::write(&output, known)?;
 
-    let sut = run_in_own_console(&env, "idle")?;
+    let result = run_in_own_console(&env, "idle")?;
 
-    assert_eq!(sut.exit_code, STATUS_CONTROL_C_EXIT, "bear stderr:\n{}", sut.bear_stderr);
-    assert!(sut.bear_stderr.contains("interrupted by Ctrl-C"), "bear stderr:\n{}", sut.bear_stderr);
+    assert_eq!(result.exit_code, STATUS_CONTROL_C_EXIT, "bear stderr:\n{}", result.bear_stderr);
+    assert!(result.bear_stderr.contains("interrupted by Ctrl-C"), "bear stderr:\n{}", result.bear_stderr);
     assert_eq!(std::fs::read_to_string(&output)?, known, "the output changed");
     assert!(!has_temp_file(env.test_dir()), "a temp file is left behind");
     Ok(())

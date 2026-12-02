@@ -102,9 +102,9 @@ fn errors_name_the_file_and_the_cause() -> Result<()> {
         let env = TestEnvironment::new("diagnostics_errors")?;
         setup(&env)?;
 
-        let sut = run(&env, args, b"", false)?;
+        let result = run(&env, args, b"", false)?;
 
-        assert_one_diagnostic(case, &sut, expected);
+        assert_one_diagnostic(case, &result, expected);
     }
 
     Ok(())
@@ -121,9 +121,9 @@ fn error_when_the_output_cannot_be_written() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_write_error")?;
     env.create_source_files(&[("a.c", "")])?;
 
-    let sut = run(&env, &["parse-sh", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
+    let result = run(&env, &["parse-sh", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
 
-    assert_one_diagnostic("disk full", &sut, "bear: error: cannot write /dev/full: ");
+    assert_one_diagnostic("disk full", &result, "bear: error: cannot write /dev/full: ");
     Ok(())
 }
 
@@ -134,12 +134,12 @@ fn warning_when_previous_entries_cannot_be_read() -> Result<()> {
     invalid_existing_database(&env)?;
     env.create_source_files(&[("a.c", "")])?;
 
-    let sut =
+    let result =
         run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
 
     assert_one_diagnostic(
         "invalid previous database",
-        &sut,
+        &result,
         "bear: warning: cannot read previous entries from compile_commands.json: ",
     );
     env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
@@ -186,12 +186,12 @@ fn warning_when_previous_entries_are_empty_or_truncated() -> Result<()> {
         };
         let mut stderr = String::new();
         child.stderr.take().context("stderr is piped")?.read_to_string(&mut stderr)?;
-        let sut: Vec<String> = stderr.lines().map(str::to_string).collect();
+        let result: Vec<String> = stderr.lines().map(str::to_string).collect();
 
         assert!(status.success(), "{content:?}: bear failed: {stderr}");
         assert_one_diagnostic(
             &format!("previous database {content:?}"),
-            &sut,
+            &result,
             "bear: warning: cannot read previous entries from compile_commands.json: ",
         );
         env.load_compilation_database("compile_commands.json")?.assert_count(count)?;
@@ -214,11 +214,12 @@ fn error_when_previous_entries_cannot_be_opened() -> Result<()> {
         return Ok(());
     }
 
-    let sut = run(&env, &["--append", "--output", "compile_commands.json", "--", "nosuchcmd"], b"", false)?;
+    let result =
+        run(&env, &["--append", "--output", "compile_commands.json", "--", "nosuchcmd"], b"", false)?;
 
     assert_one_diagnostic(
         "unreadable previous database",
-        &sut,
+        &result,
         "bear: error: cannot read compile_commands.json: ",
     );
     Ok(())

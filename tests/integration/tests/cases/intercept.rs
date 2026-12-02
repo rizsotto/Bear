@@ -477,8 +477,8 @@ fn wrapper_mode_leaves_cargo_variables_alone() -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let sut = env.read_file("rustc_seen.txt")?;
-    assert_eq!(sut, value, "RUSTC must reach the build unchanged");
+    let result = env.read_file("rustc_seen.txt")?;
+    assert_eq!(result, value, "RUSTC must reach the build unchanged");
     Ok(())
 }
 
@@ -605,8 +605,8 @@ compilers:
             String::from_utf8_lossy(&run.stderr)
         );
 
-        let sut = env.load_compilation_database(output)?;
-        let intercepted = sut
+        let result = env.load_compilation_database(output)?;
+        let intercepted = result
             .entries()
             .iter()
             .any(|entry| entry.get("file").and_then(|v| v.as_str()).is_some_and(|f| f.ends_with("test.c")));
@@ -621,7 +621,7 @@ compilers:
                 "A non-empty configured list replaces the PATH scan; wrapping anything else means \
                  interception now reaches beyond what the user configured."
             },
-            sut.entries()
+            result.entries()
         );
     }
 

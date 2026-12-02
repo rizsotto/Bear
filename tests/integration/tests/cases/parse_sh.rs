@@ -506,11 +506,11 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_absent_sources")?;
     env.create_source_files(&[("build.log", "gcc -c a.c\n")])?;
 
-    let sut = env.run_bear(&["parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
+    let result = env.run_bear(&["parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
-    let stderr = sut.stderr();
+    let stderr = result.stderr();
     assert!(
         stderr.contains("dropped because their source file is missing")
             && stderr.contains("sources.only_existing_files"),
@@ -532,13 +532,13 @@ fn parse_sh_log_from_another_machine_with_filter_off() -> Result<()> {
     let config = env.create_config("schema: \"4.2\"\nsources:\n  only_existing_files: false\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
-    let sut = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
-    sut.assert_success()?;
+    let result = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
+    result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
 
-    let sut =
+    let result =
         env.run_bear(&["--config", config, "parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
-    sut.assert_success()?;
+    result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
     assert_eq!(db.entries()[0]["directory"], "/home/you/project");
@@ -709,9 +709,9 @@ fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
 
     let without = env.run_bear(&["parse-sh", "-i", "build.log", "-o", "without.json"])?;
     without.assert_success()?;
-    let sut = env.run_bear(&["parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+    let result = env.run_bear(&["parse-sh", "--no-local-lookups", "-i", "build.log"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     env.load_compilation_database("without.json")?.assert_count(0)?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
@@ -732,11 +732,11 @@ fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
     let config = env.create_config("schema: '4.2'\nsources:\n  only_existing_files: true\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
-    let sut = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+    let result = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(2)?;
-    let stderr = sut.stderr();
+    let stderr = result.stderr();
     assert!(!stderr.contains("ERROR") && !stderr.contains("WARN"), "no diagnostic expected:\n{stderr}");
 
     Ok(())
@@ -758,10 +758,11 @@ fn parse_sh_no_local_lookups_rejects_settings_that_need_local_files() -> Result<
         let config = env.create_config(&format!("schema: '4.2'\n{yaml}"))?;
         let config = config.to_str().context("config path is not valid UTF-8")?;
 
-        let sut = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+        let result =
+            env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
 
-        sut.assert_failure()?;
-        let stderr = sut.stderr();
+        result.assert_failure()?;
+        let stderr = result.stderr();
         assert!(stderr.contains(key), "case {key}: stderr must name the key:\n{stderr}");
         assert!(stderr.contains(config), "case {key}: stderr must name the config file:\n{stderr}");
         assert!(!env.file_exists("compile_commands.json"), "case {key}: no database may be written");
@@ -789,9 +790,9 @@ fn parse_sh_no_local_lookups_ignores_bears_own_environment() -> Result<()> {
         let mut cmd = env.command_bear();
         cmd.current_dir(env.test_dir()).env("RUST_LOG", "info").env("CPATH", "/opt/envinc").args(&args);
 
-        let sut = cmd.output()?;
+        let result = cmd.output()?;
 
-        assert!(sut.status.success(), "{}", String::from_utf8_lossy(&sut.stderr));
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(1)?;
         let arguments = arguments_of(&db.entries()[0])?;
@@ -809,12 +810,12 @@ fn parse_sh_no_local_lookups_ignores_bears_own_environment() -> Result<()> {
 fn parse_sh_no_local_lookups_keeps_leading_assignment() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups_assignment")?;
 
-    let sut = env.run_bear_with_stdin(
+    let result = env.run_bear_with_stdin(
         &["parse-sh", "--no-local-lookups"],
         b"CPATH=/opt/include gcc -c /nowhere/a.c\n",
     )?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
     let arguments = arguments_of(&db.entries()[0])?;
@@ -830,10 +831,10 @@ fn parse_sh_no_local_lookups_append_keeps_entry_with_missing_source() -> Result<
 
     let first = env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c /nowhere/a.c\n")?;
     first.assert_success()?;
-    let sut =
+    let result =
         env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups", "--append"], b"gcc -c /nowhere/b.c\n")?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
     db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;

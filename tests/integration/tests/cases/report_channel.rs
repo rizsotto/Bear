@@ -134,9 +134,9 @@ fn socket_is_private_and_removed_after_the_build() -> Result<()> {
                      ls -l \"$XDG_RUNTIME_DIR\"/bear-*/ >> listing.txt\n\
                      $CC -c test.c\n";
 
-        let sut = run(&env, &config, build, &[("XDG_RUNTIME_DIR", runtime.path())])?;
+        let result = run(&env, &config, build, &[("XDG_RUNTIME_DIR", runtime.path())])?;
 
-        assert_one_entry(&env, &sut, mechanism)?;
+        assert_one_entry(&env, &result, mechanism)?;
         let listing = env.read_file("listing.txt")?;
         let directories: Vec<_> = listing.lines().filter(|line| line.starts_with('d')).collect();
         assert_eq!(directories.len(), 1, "case {mechanism}: {listing}");
@@ -165,9 +165,9 @@ fn long_runtime_directory_is_skipped() -> Result<()> {
         let runtime = short_dir(&"l".repeat(120))?;
         let config = config_for(mechanism, "");
 
-        let sut = run(&env, &config, "$CC -c test.c\n", &[("XDG_RUNTIME_DIR", runtime.path())])?;
+        let result = run(&env, &config, "$CC -c test.c\n", &[("XDG_RUNTIME_DIR", runtime.path())])?;
 
-        assert_one_entry(&env, &sut, mechanism)?;
+        assert_one_entry(&env, &result, mechanism)?;
         assert_eq!(bear_entries(runtime.path())?, 0, "case {mechanism}: long directory used");
     }
     Ok(())
@@ -190,9 +190,9 @@ fn build_in_a_network_namespace_is_captured() -> Result<()> {
         env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
         let config = config_for(mechanism, "");
 
-        let sut = run(&env, &config, "unshare -rn $CC -c test.c\n", &[])?;
+        let result = run(&env, &config, "unshare -rn $CC -c test.c\n", &[])?;
 
-        assert_one_entry(&env, &sut, mechanism)?;
+        assert_one_entry(&env, &result, mechanism)?;
     }
     Ok(())
 }
@@ -227,14 +227,14 @@ fn root_build_that_drops_to_another_user() -> Result<()> {
         // `XDG_RUNTIME_DIR` is 0700, so the other user cannot enter it: Bear must use `/tmp`.
         let runtime = short_dir("br")?;
 
-        let sut = run(
+        let result = run(
             &env,
             &config,
             &format!("export CCACHE_DISABLE=1\nsetpriv {} $CC -c test.c\n", DROP_USER.join(" ")),
             &[("XDG_RUNTIME_DIR", runtime.path())],
         )?;
 
-        assert!(sut.status.success(), "case {name}: {}", String::from_utf8_lossy(&sut.stderr));
+        assert!(result.status.success(), "case {name}: {}", String::from_utf8_lossy(&result.stderr));
         assert_eq!(entry_count(&env)?, expected, "case {name}");
     }
     Ok(())

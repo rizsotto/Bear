@@ -263,8 +263,8 @@ fn missing_source_filter_default_on_and_switchable() -> Result<()> {
 
         env.run_bear_success(&args)?;
 
-        let sut = env.load_compilation_database("compile_commands.json")?;
-        assert_eq!(files_in(&sut), expected, "case: {name}");
+        let result = env.load_compilation_database("compile_commands.json")?;
+        assert_eq!(files_in(&result), expected, "case: {name}");
     }
 
     Ok(())
@@ -289,8 +289,8 @@ fn missing_source_filter_resolves_relative_file_against_directory() -> Result<()
 
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    assert_eq!(files_in(&sut), ["inside.c"]);
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["inside.c"]);
 
     Ok(())
 }
@@ -360,8 +360,8 @@ fn missing_source_filter_applies_to_appended_entries() -> Result<()> {
         "--append",
     ])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    assert_eq!(files_in(&sut), ["kept.c", "new.c"]);
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["kept.c", "new.c"]);
 
     Ok(())
 }
@@ -383,8 +383,8 @@ fn trim_run_drops_stale_entries_and_keeps_valid_ones() -> Result<()> {
 
     env.run_bear_success(&["--append", "--output", "compile_commands.json", "--", TRUE_PATH])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    assert_eq!(files_in(&sut), ["valid.c"]);
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["valid.c"]);
 
     Ok(())
 }
@@ -1246,9 +1246,9 @@ format:
     let expected = env.test_dir().canonicalize()?.join("build");
     let expected = expected.to_string_lossy();
     let expected = expected.strip_prefix(r"\\?\").unwrap_or(&expected);
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
-    let directory = sut.entries()[0].get("directory").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
+    let directory = result.entries()[0].get("directory").and_then(|v| v.as_str()).unwrap_or("").to_string();
     assert_eq!(directory, expected);
 
     Ok(())
@@ -1283,7 +1283,7 @@ fn relative_directory_format_is_rejected() -> Result<()> {
         let config_path = env.test_dir().join("config.yaml");
         std::fs::write(&config_path, config)?;
 
-        let sut = env.run_bear_failure(&[
+        let result = env.run_bear_failure(&[
             "--config",
             config_path.to_str().unwrap(),
             "semantic",
@@ -1293,7 +1293,7 @@ fn relative_directory_format_is_rejected() -> Result<()> {
             "compile_commands.json",
         ])?;
 
-        let stderr = sut.stderr();
+        let stderr = result.stderr();
         assert!(stderr.contains("format.paths.directory"), "{case}: stderr was: {stderr}");
         assert!(stderr.contains("absolute"), "{case}: stderr was: {stderr}");
         assert!(!env.file_exists("compile_commands.json"), "{case}: a database was written");
@@ -2000,10 +2000,10 @@ fn default_config_append_replaces_stale_entry_on_flag_change() -> Result<()> {
     ])?;
 
     // assert: one entry, recording the newest (-O3) flags.
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
-    let args: Vec<String> = sut
+    let args: Vec<String> = result
         .entries()
         .first()
         .and_then(|e| e.get("arguments"))
@@ -2104,11 +2104,12 @@ fn compiler_path_missing_here_is_accepted_with_no_local_lookups() -> Result<()> 
         env.create_source_files(&[("build.log", "my-quirky-cc -c /nowhere/a.c\n")])?;
 
         let without = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
-        let sut = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+        let result =
+            env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
 
         without.assert_failure()?;
         assert!(without.stderr().contains("/opt/other/bin/my-quirky-cc"), "{case}: {}", without.stderr());
-        sut.assert_success()?;
+        result.assert_success()?;
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(entries)?;
         if entries > 0 {
@@ -2128,7 +2129,7 @@ fn compiler_path_missing_here_still_rejects_duplicates_with_no_local_lookups() -
     )?;
     env.create_source_files(&[("build.log", "gcc -c /nowhere/a.c\n")])?;
 
-    let sut = env.run_bear(&[
+    let result = env.run_bear(&[
         "--config",
         config.to_str().unwrap(),
         "parse-sh",
@@ -2137,8 +2138,8 @@ fn compiler_path_missing_here_still_rejects_duplicates_with_no_local_lookups() -
         "build.log",
     ])?;
 
-    sut.assert_failure()?;
-    assert!(sut.stderr().contains("Duplicate compiler entry"), "{}", sut.stderr());
+    result.assert_failure()?;
+    assert!(result.stderr().contains("Duplicate compiler entry"), "{}", result.stderr());
 
     Ok(())
 }
@@ -2171,7 +2172,7 @@ fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result
         ))?;
         let script = env.create_shell_script("build.sh", "touch build-ran")?;
 
-        let sut = env.run_bear(&[
+        let result = env.run_bear(&[
             "--config",
             config.to_str().unwrap(),
             "--",
@@ -2180,8 +2181,8 @@ fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result
         ])?;
 
         let case = format!("as: {spelling}, ignore: {ignore}");
-        sut.assert_failure()?;
-        let stderr = sut.stderr();
+        result.assert_failure()?;
+        let stderr = result.stderr();
         assert!(stderr.contains(&launcher.display().to_string()), "{case}: {stderr}");
         assert!(stderr.contains("family must be a compiler"), "{case}: {stderr}");
         assert!(stderr.contains("remove the entry"), "{case}: {stderr}");
@@ -2249,9 +2250,9 @@ fn harness_isolates_the_user_configuration_directory() -> Result<()> {
     let env = TestEnvironment::new("harness_user_config_isolated")?;
     write_at(&env.user_config_dir().join("bear.yml"), KEEP_MISSING)?;
 
-    let sut = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c missing.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c missing.c\n")?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     assert_eq!(entries_kept(&env)?, 1);
     Ok(())
 }
@@ -2263,9 +2264,9 @@ fn named_config_file_is_read_and_search_is_skipped() -> Result<()> {
     write_at(&env.test_dir().join("bear.yml"), DROP_MISSING)?;
     write_at(&env.test_dir().join("named.yml"), KEEP_MISSING)?;
 
-    let sut = run_parse_sh_isolated(&env, &["--config", "named.yml"], None)?;
+    let result = run_parse_sh_isolated(&env, &["--config", "named.yml"], None)?;
 
-    assert!(sut.status.success(), "{}", String::from_utf8_lossy(&sut.stderr));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(entries_kept(&env)?, 1);
     Ok(())
 }
@@ -2280,9 +2281,9 @@ fn working_directory_config_wins_over_xdg_and_is_not_merged() -> Result<()> {
     // Only the XDG file asks for the array-less `command` form.
     write_at(&xdg.join("bear.yml"), "schema: \"4.2\"\nformat:\n  entries:\n    use_array_format: false\n")?;
 
-    let sut = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
+    let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
-    assert!(sut.status.success(), "{}", String::from_utf8_lossy(&sut.stderr));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let db = env.load_compilation_database("compile_commands.json")?;
     assert_eq!(db.entries().len(), 1);
     assert!(db.entries()[0].get("arguments").is_some(), "the XDG file must not be merged in");
@@ -2301,9 +2302,9 @@ fn xdg_config_locations_are_searched() -> Result<()> {
         let xdg = env.test_dir().join("xdg");
         write_at(&env.test_dir().join(relative), KEEP_MISSING)?;
 
-        let sut = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
+        let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
-        assert!(sut.status.success(), "{case}: {}", String::from_utf8_lossy(&sut.stderr));
+        assert!(result.status.success(), "{case}: {}", String::from_utf8_lossy(&result.stderr));
         assert_eq!(entries_kept(&env)?, expected, "{case}");
     }
     Ok(())
@@ -2321,9 +2322,9 @@ fn direct_xdg_file_wins_over_bear_subdirectory() -> Result<()> {
     )?;
     write_at(&xdg.join("Bear").join("bear.yml"), KEEP_MISSING)?;
 
-    let sut = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
+    let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
-    assert!(sut.status.success(), "{}", String::from_utf8_lossy(&sut.stderr));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let db = env.load_compilation_database("compile_commands.json")?;
     assert_eq!(db.entries().len(), 1);
     assert!(db.entries()[0].get("command").is_some(), "the direct file must be the one read");
@@ -2338,9 +2339,9 @@ fn empty_xdg_config_home_counts_as_unset() -> Result<()> {
     let env = TestEnvironment::new("config_empty_xdg")?;
     write_at(&env.test_dir().join("home/.config/bear.yml"), KEEP_MISSING)?;
 
-    let sut = run_parse_sh_isolated(&env, &[], Some(""))?;
+    let result = run_parse_sh_isolated(&env, &[], Some(""))?;
 
-    assert!(sut.status.success(), "{}", String::from_utf8_lossy(&sut.stderr));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(entries_kept(&env)?, 1);
     Ok(())
 }
@@ -2354,11 +2355,11 @@ fn no_config_file_uses_defaults_without_a_diagnostic() -> Result<()> {
     let xdg = env.test_dir().join("xdg");
     std::fs::create_dir_all(&xdg)?;
 
-    let sut =
+    let result =
         run_parse_sh_on(&env, "gcc -c existing.c\ngcc -c missing.c\n", &[], Some(xdg.to_str().unwrap()))?;
 
-    assert!(sut.status.success());
-    let stderr = String::from_utf8_lossy(&sut.stderr);
+    assert!(result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
     let loud: Vec<&str> = stderr.lines().filter(|l| l.contains("WARN") || l.contains("ERROR")).collect();
     assert!(loud.is_empty(), "no warning or error expected: {loud:?}");
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -2371,13 +2372,13 @@ fn no_config_file_uses_defaults_without_a_diagnostic() -> Result<()> {
 fn named_config_file_that_does_not_exist_stops_the_run() -> Result<()> {
     let env = TestEnvironment::new("config_named_missing")?;
 
-    let sut = run_parse_sh_isolated(&env, &["--config", "nowhere.yml"], None)?;
+    let result = run_parse_sh_isolated(&env, &["--config", "nowhere.yml"], None)?;
 
-    assert!(!sut.status.success());
+    assert!(!result.status.success());
     assert!(
-        String::from_utf8_lossy(&sut.stderr).contains("nowhere.yml"),
+        String::from_utf8_lossy(&result.stderr).contains("nowhere.yml"),
         "{}",
-        String::from_utf8_lossy(&sut.stderr)
+        String::from_utf8_lossy(&result.stderr)
     );
     assert!(!env.file_exists("compile_commands.json"));
     Ok(())
@@ -2392,10 +2393,10 @@ fn broken_searched_config_is_not_skipped_for_the_next_location() -> Result<()> {
     write_at(&env.test_dir().join("bear.yml"), "format:\n  paths: [unclosed\n")?;
     write_at(&xdg.join("bear.yml"), KEEP_MISSING)?;
 
-    let sut = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
+    let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
-    assert!(!sut.status.success());
-    let stderr = String::from_utf8_lossy(&sut.stderr);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.contains("bear.yml") && !stderr.contains("xdg"), "{stderr}");
     assert!(!env.file_exists("compile_commands.json"));
     Ok(())
@@ -2407,8 +2408,8 @@ fn listing_compilers_reads_no_configuration_file() -> Result<()> {
     let env = TestEnvironment::new("config_not_read_by_print_compilers")?;
     write_at(&env.test_dir().join("bear.yml"), "format:\n  paths: [unclosed\n")?;
 
-    let sut = env.run_bear(&["semantic", "--print-compilers"])?;
+    let result = env.run_bear(&["semantic", "--print-compilers"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     Ok(())
 }

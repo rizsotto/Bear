@@ -17,10 +17,11 @@ fn preload_library_is_installed_executable() -> Result<()> {
 
     let install = InstallEnvironment::new()?;
 
-    let sut = install.install_dir().join("libexec/bear").join(INTERCEPT_LIBDIR).join(PRELOAD_LIBRARY);
+    let preload_library =
+        install.install_dir().join("libexec/bear").join(INTERCEPT_LIBDIR).join(PRELOAD_LIBRARY);
 
-    let mode = std::fs::metadata(&sut)?.permissions().mode();
-    assert_eq!(mode & 0o777, 0o755, "{} has mode {:o}", sut.display(), mode & 0o777);
+    let mode = std::fs::metadata(&preload_library)?.permissions().mode();
+    assert_eq!(mode & 0o777, 0o755, "{} has mode {:o}", preload_library.display(), mode & 0o777);
     Ok(())
 }
 
@@ -36,9 +37,9 @@ fn libexecdir_relocates_the_helpers() -> Result<()> {
     let env = TestEnvironment::with_install("libexecdir_relocates_the_helpers", install)?;
 
     env.run_bear_success(&["intercept", "--output", "events.json", "--", SHELL_PATH, "-c", TRUE_PATH])?;
-    let sut = env.load_events_file("events.json")?;
+    let result = env.load_events_file("events.json")?;
 
-    sut.assert_contains(&EventMatcher::new().executable_path(TRUE_PATH))?;
+    result.assert_contains(&EventMatcher::new().executable_path(TRUE_PATH))?;
     assert!(prefix.join("lib/bear/bin/bear-driver").is_file(), "driver not under LIBEXECDIR");
     assert!(!prefix.join("libexec").exists(), "default libexec directory was still created");
     Ok(())
@@ -51,8 +52,8 @@ fn libexecdir_trailing_slash_is_dropped() -> Result<()> {
     let install = InstallEnvironment::with_libexecdir("lib/")?;
     let expected = format!("exec {}/bear/bin/bear-driver ", install.install_dir().join("lib").display());
 
-    let sut = std::fs::read_to_string(install.path())?;
+    let entry_script = std::fs::read_to_string(install.path())?;
 
-    assert!(sut.contains(&expected), "expected {expected:?} in the entry script:\n{sut}");
+    assert!(entry_script.contains(&expected), "expected {expected:?} in the entry script:\n{entry_script}");
     Ok(())
 }

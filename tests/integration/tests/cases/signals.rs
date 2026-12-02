@@ -449,9 +449,9 @@ fn ctrl_c_at_the_terminal_ends_bear_and_the_build() -> Result<()> {
     terminal.wait_for("build-started", Duration::from_secs(30))?;
 
     terminal.type_bytes(&[0x03])?;
-    let sut = terminal.wait()?;
+    let result = terminal.wait()?;
 
-    assert!(!sut.success(), "Bear must not report success after Ctrl-C: {sut:?}");
+    assert!(!result.success(), "Bear must not report success after Ctrl-C: {result:?}");
     Ok(())
 }
 
@@ -485,9 +485,9 @@ fn the_build_reads_a_line_typed_at_the_terminal() -> Result<()> {
     terminal.wait_for("ready", Duration::from_secs(30))?;
 
     terminal.type_bytes(b"hello\n")?;
-    let sut = terminal.wait()?;
+    let result = terminal.wait()?;
 
-    assert!(sut.success(), "{sut:?}; output:\n{}", terminal.output());
+    assert!(result.success(), "{result:?}; output:\n{}", terminal.output());
     assert_eq!(std::fs::read_to_string(&got)?.trim(), "hello");
     Ok(())
 }
@@ -662,7 +662,7 @@ fn signal_without_a_build_removes_the_temp_file() -> Result<()> {
         }
 
         signal_process(&child, "TERM");
-        let sut = loop {
+        let result = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
@@ -676,7 +676,7 @@ fn signal_without_a_build_removes_the_temp_file() -> Result<()> {
         let mut warnings = String::new();
         stderr.read_to_string(&mut warnings)?;
 
-        assert_eq!(sut.signal(), Some(libc::SIGTERM), "{name}: wait status {sut:?}");
+        assert_eq!(result.signal(), Some(libc::SIGTERM), "{name}: wait status {result:?}");
         assert_eq!(
             warnings, "bear: warning: interrupted by SIGTERM; stopped before finishing\n",
             "{name}: stderr"
@@ -819,16 +819,18 @@ fn run_interrupted(
 fn interrupted_build_with_append_keeps_the_output() -> Result<()> {
     let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
-    let (sut, known) =
+    let (result, known) =
         run_interrupted("interrupted_append", "--append", &build, Some(("TERM", Target::Group)))?;
 
-    assert_eq!(sut.output, known, "the output changed; stderr:\n{}", sut.stderr);
-    assert!(!sut.output.contains(NEW_ENTRY), "the new entry was published: {}", sut.output);
-    assert!(!sut.has_temp_file, "a temp file is left behind");
+    assert_eq!(result.output, known, "the output changed; stderr:\n{}", result.stderr);
+    assert!(!result.output.contains(NEW_ENTRY), "the new entry was published: {}", result.output);
+    assert!(!result.has_temp_file, "a temp file is left behind");
     assert!(
-        sut.stderr.contains("bear: warning: the build was interrupted; compile_commands.json is unchanged"),
+        result
+            .stderr
+            .contains("bear: warning: the build was interrupted; compile_commands.json is unchanged"),
         "no warning; stderr:\n{}",
-        sut.stderr
+        result.stderr
     );
     Ok(())
 }
@@ -873,19 +875,19 @@ fn interrupted_build_with_append_and_no_output_writes_nothing() -> Result<()> {
 fn interrupted_build_with_overwrite_replaces_the_output() -> Result<()> {
     let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
-    let (sut, known) =
+    let (result, known) =
         run_interrupted("interrupted_overwrite", "--overwrite", &build, Some(("TERM", Target::Group)))?;
 
-    assert_ne!(sut.output, known, "the output was not replaced; stderr:\n{}", sut.stderr);
-    assert!(!sut.output.contains(KNOWN_ENTRY), "the old entry is still there: {}", sut.output);
-    assert!(sut.output.contains(NEW_ENTRY), "the new entry is missing: {}", sut.output);
-    assert!(!sut.has_temp_file, "a temp file is left behind");
+    assert_ne!(result.output, known, "the output was not replaced; stderr:\n{}", result.stderr);
+    assert!(!result.output.contains(KNOWN_ENTRY), "the old entry is still there: {}", result.output);
+    assert!(result.output.contains(NEW_ENTRY), "the new entry is missing: {}", result.output);
+    assert!(!result.has_temp_file, "a temp file is left behind");
     assert!(
-        sut.stderr.contains(
+        result.stderr.contains(
             "bear: warning: the build was interrupted; compile_commands.json was replaced with a partial result"
         ),
         "no warning; stderr:\n{}",
-        sut.stderr
+        result.stderr
     );
     Ok(())
 }
@@ -909,9 +911,9 @@ fn interrupted_build_in_intercept_mode_writes_the_captured_events() -> Result<()
     let (status, stderr) =
         run_until_signalled(&env, "interrupted_intercept", &args, Some((&ready, "TERM", Target::Group)))?;
 
-    let sut = std::fs::read_to_string(env.test_dir().join("events.json"))?;
+    let result = std::fs::read_to_string(env.test_dir().join("events.json"))?;
     assert!(!status.success(), "Bear ended with {status:?}; stderr:\n{stderr}");
-    assert!(sut.contains(NEW_ENTRY), "the compile event is missing: {sut}; stderr:\n{stderr}");
+    assert!(result.contains(NEW_ENTRY), "the compile event is missing: {result}; stderr:\n{stderr}");
     assert!(
         stderr.contains(
             "bear: warning: the build was interrupted; events.json holds the events captured so far"
@@ -931,22 +933,22 @@ fn interrupted_build_that_exits_zero_publishes() -> Result<()> {
     let build = format!("trap 'kill $!; exit 0' TERM; COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
     for mode in ["--append", "--overwrite"] {
-        let (sut, known) = run_interrupted(
+        let (result, known) = run_interrupted(
             &format!("interrupted_exit_zero{mode}"),
             mode,
             &build,
             Some(("TERM", Target::Bear)),
         )?;
 
-        assert_eq!(sut.status.code(), Some(0), "{mode}: {:?}", sut.status);
-        assert!(!sut.has_temp_file, "{mode}: a temp file is left behind");
+        assert_eq!(result.status.code(), Some(0), "{mode}: {:?}", result.status);
+        assert!(!result.has_temp_file, "{mode}: a temp file is left behind");
         if mode == "--append" {
-            assert!(sut.output.contains(KNOWN_ENTRY), "{mode}: the old entry is gone: {}", sut.output);
+            assert!(result.output.contains(KNOWN_ENTRY), "{mode}: the old entry is gone: {}", result.output);
         } else {
-            assert_ne!(sut.output, known, "{mode}: the output was not published");
+            assert_ne!(result.output, known, "{mode}: the output was not published");
         }
-        assert!(sut.output.contains(NEW_ENTRY), "{mode}: the new entry is missing: {}", sut.output);
-        assert!(!sut.stderr.contains("was interrupted"), "{mode}: unexpected warning:\n{}", sut.stderr);
+        assert!(result.output.contains(NEW_ENTRY), "{mode}: the new entry is missing: {}", result.output);
+        assert!(!result.stderr.contains("was interrupted"), "{mode}: unexpected warning:\n{}", result.stderr);
     }
     Ok(())
 }
@@ -960,13 +962,13 @@ fn interrupted_build_that_exits_zero_publishes() -> Result<()> {
 fn interrupted_build_that_fails_keeps_the_appended_output() -> Result<()> {
     let build = format!("trap 'kill $!; exit 3' TERM; COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
-    let (sut, known) =
+    let (result, known) =
         run_interrupted("interrupted_exit_three", "--append", &build, Some(("TERM", Target::Bear)))?;
 
-    assert_eq!(sut.status.code(), Some(3), "{:?}; stderr:\n{}", sut.status, sut.stderr);
-    assert_eq!(sut.output, known, "the output changed");
-    assert!(!sut.output.contains(NEW_ENTRY), "the new entry was published");
-    assert!(!sut.has_temp_file, "a temp file is left behind");
+    assert_eq!(result.status.code(), Some(3), "{:?}; stderr:\n{}", result.status, result.stderr);
+    assert_eq!(result.output, known, "the output changed");
+    assert!(!result.output.contains(NEW_ENTRY), "the new entry was published");
+    assert!(!result.has_temp_file, "a temp file is left behind");
     Ok(())
 }
 
@@ -980,22 +982,22 @@ fn failed_build_without_a_signal_publishes() -> Result<()> {
     let cases = [("killed", "COMPILE; kill -KILL $$", None), ("exit_two", "COMPILE; exit 2", Some(2))];
     for (name, build, code) in cases {
         for mode in ["--append", "--overwrite"] {
-            let (sut, known) = run_interrupted(&format!("failed_build_{name}{mode}"), mode, build, None)?;
+            let (result, known) = run_interrupted(&format!("failed_build_{name}{mode}"), mode, build, None)?;
 
             if let Some(code) = code {
-                assert_eq!(sut.status.code(), Some(code), "{name} {mode}: {:?}", sut.status);
+                assert_eq!(result.status.code(), Some(code), "{name} {mode}: {:?}", result.status);
             }
-            assert!(!sut.has_temp_file, "{name} {mode}: a temp file is left behind");
-            assert!(!sut.stderr.contains("was interrupted"), "{name} {mode}: unexpected warning");
+            assert!(!result.has_temp_file, "{name} {mode}: a temp file is left behind");
+            assert!(!result.stderr.contains("was interrupted"), "{name} {mode}: unexpected warning");
             if mode == "--append" {
-                assert!(sut.output.contains(KNOWN_ENTRY), "{name} {mode}: the old entry is gone");
+                assert!(result.output.contains(KNOWN_ENTRY), "{name} {mode}: the old entry is gone");
             } else {
-                assert_ne!(sut.output, known, "{name} {mode}: the output was not published");
+                assert_ne!(result.output, known, "{name} {mode}: the output was not published");
             }
             assert!(
-                sut.output.contains(NEW_ENTRY),
+                result.output.contains(NEW_ENTRY),
                 "{name} {mode}: the new entry is missing: {}",
-                sut.output
+                result.output
             );
         }
     }
@@ -1028,7 +1030,7 @@ fn ignored_signal_stays_ignored_in_the_build() -> Result<()> {
         });
     }
 
-    let sut = command
+    let result = command
         .current_dir(env.test_dir())
         .args(["--output", "compile_commands.json", "--", SHELL_PATH, "-c", &script])
         .stdin(std::process::Stdio::null())
@@ -1038,7 +1040,7 @@ fn ignored_signal_stays_ignored_in_the_build() -> Result<()> {
         std::fs::read_to_string(&marker)?.trim(),
         "survived",
         "stderr:\n{}",
-        String::from_utf8_lossy(&sut.stderr)
+        String::from_utf8_lossy(&result.stderr)
     );
     Ok(())
 }
@@ -1082,7 +1084,7 @@ fn hangup_runs_the_build_trap_and_cleans_up() -> Result<()> {
     // To Bear alone, so the build gets SIGHUP once, through the relay.
     signal_process(&child, "HUP");
     let deadline = Instant::now() + std::time::Duration::from_secs(30);
-    let sut = loop {
+    let result = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
@@ -1094,7 +1096,7 @@ fn hangup_runs_the_build_trap_and_cleans_up() -> Result<()> {
     };
 
     assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default().trim(), "trapped");
-    assert_eq!(sut.code(), Some(7), "{sut:?}");
+    assert_eq!(result.code(), Some(7), "{result:?}");
     assert!(!env.test_dir().join(".bear").exists(), ".bear is left behind");
     Ok(())
 }
@@ -1239,10 +1241,10 @@ fn hang_up_at_the_terminal_runs_the_build_trap_and_cleans_up() -> Result<()> {
     assert!(env.test_dir().join(".bear").is_dir(), "the wrapper mechanism is not active");
 
     terminal.hang_up();
-    let sut = terminal.wait()?;
+    let result = terminal.wait()?;
 
     assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default().trim(), "trapped");
-    assert_eq!(sut.code(), Some(7), "{sut:?}");
+    assert_eq!(result.code(), Some(7), "{result:?}");
     assert!(!env.test_dir().join(".bear").exists(), ".bear is left behind");
     assert!(!has_temp_file(env.test_dir()), "a temp file is left behind");
     Ok(())
@@ -1274,7 +1276,7 @@ fn background_from_a_script_keeps_sigint_ignored() -> Result<()> {
 
     let mut command = std::process::Command::new(SHELL_PATH);
     crate::fixtures::infrastructure::reset_signals(&mut command);
-    let sut = command
+    let result = command
         .current_dir(env.test_dir())
         .env("XDG_CONFIG_HOME", env.user_config_dir())
         .env_remove("RUST_LOG")
@@ -1286,9 +1288,14 @@ fn background_from_a_script_keeps_sigint_ignored() -> Result<()> {
         std::fs::read_to_string(&marker).unwrap_or_default().trim(),
         "survived",
         "stderr:\n{}",
-        String::from_utf8_lossy(&sut.stderr)
+        String::from_utf8_lossy(&result.stderr)
     );
-    assert!(sut.status.success(), "{:?}\nstderr:\n{}", sut.status, String::from_utf8_lossy(&sut.stderr));
+    assert!(
+        result.status.success(),
+        "{:?}\nstderr:\n{}",
+        result.status,
+        String::from_utf8_lossy(&result.stderr)
+    );
     assert!(env.test_dir().join("compile_commands.json").is_file(), "the output was not published");
     Ok(())
 }

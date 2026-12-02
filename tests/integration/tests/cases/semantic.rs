@@ -448,9 +448,9 @@ fn semantic_msvc_environment_words_keep_compiler_first() -> Result<()> {
 
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
-    sut.assert_contains(&compilation_entry!(
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
+    result.assert_contains(&compilation_entry!(
         file: "foo.c".to_string(),
         directory: temp_dir.to_string(),
         arguments: ["cl", "/O2", "/W4", "/c", "foo.c", "/DX"].map(String::from).to_vec()
@@ -477,9 +477,9 @@ fn semantic_language_flag_makes_an_unknown_extension_a_source() -> Result<()> {
 
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
-    sut.assert_contains(&compilation_entry!(
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
+    result.assert_contains(&compilation_entry!(
         file: "gen.inc".to_string(),
         directory: temp_dir.to_string(),
         arguments: ["gcc", "-x", "c", "-c", "gen.inc"].map(String::from).to_vec()
@@ -507,9 +507,9 @@ fn semantic_msvc_environment_words_keep_backslashes() -> Result<()> {
 
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
-    sut.assert_contains(&compilation_entry!(
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
+    result.assert_contains(&compilation_entry!(
         file: "foo.c".to_string(),
         directory: temp_dir.to_string(),
         arguments: ["cl", r"/IC:\foo", "/W4", "/c", "foo.c"].map(String::from).to_vec()
@@ -1040,12 +1040,12 @@ fn msvc_glued_output_flags_survive_and_set_output_field() -> Result<()> {
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
     // `/Fo` is an output flag and keeps the glued spelling the build used;
     // `/Fd` is an ordinary compile-stage flag and keeps its glued spelling too.
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: source.to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1061,7 +1061,7 @@ fn msvc_glued_output_flags_survive_and_set_output_field() -> Result<()> {
         ]
     ))?;
 
-    let entry = &sut.entries()[0];
+    let entry = &result.entries()[0];
     assert_eq!(
         entry.get("output").and_then(Value::as_str),
         Some(object),
@@ -1120,15 +1120,15 @@ fn msvc_bare_precompiled_header_flag_does_not_consume_the_source() -> Result<()>
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(3)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(3)?;
 
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "create.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![cl.to_string(), "/c".to_string(), "/Yc".to_string(), "create.cpp".to_string()]
     ))?;
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "use.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1137,7 +1137,7 @@ fn msvc_bare_precompiled_header_flag_does_not_consume_the_source() -> Result<()>
             "use.cpp".to_string(),
         ]
     ))?;
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "glued.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1177,10 +1177,10 @@ fn msvc_assembly_listing_flags_survive() -> Result<()> {
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "a.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1252,16 +1252,17 @@ fn msvc_output_flag_spellings_are_recorded_as_written() -> Result<()> {
         ])?;
 
         // assert
-        let sut = env.load_compilation_database("compile_commands.json")?;
-        sut.assert_count(1).with_context(|| format!("case {arguments:?}"))?;
-        sut.assert_contains(&compilation_entry!(
-            file: "main.cpp".to_string(),
-            directory: temp_dir.to_string(),
-            arguments: argv.iter().map(|a| a.to_string()).collect::<Vec<_>>()
-        ))
-        .with_context(|| format!("case {arguments:?} must round-trip its arguments"))?;
+        let result = env.load_compilation_database("compile_commands.json")?;
+        result.assert_count(1).with_context(|| format!("case {arguments:?}"))?;
+        result
+            .assert_contains(&compilation_entry!(
+                file: "main.cpp".to_string(),
+                directory: temp_dir.to_string(),
+                arguments: argv.iter().map(|a| a.to_string()).collect::<Vec<_>>()
+            ))
+            .with_context(|| format!("case {arguments:?} must round-trip its arguments"))?;
 
-        let entry = &sut.entries()[0];
+        let entry = &result.entries()[0];
         assert_eq!(
             entry.get("output").and_then(Value::as_str),
             expected_output,
@@ -1300,12 +1301,12 @@ fn msvc_stack_size_option_takes_a_separate_value() -> Result<()> {
     env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
     // `/F 1024` is consumed as one link-stage option (both tokens gone), while
     // `/Fofoo.obj` is recognized as the object file name and kept.
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "a.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1361,10 +1362,10 @@ fn clang_cl_inherits_msvc_glued_output_flags() -> Result<()> {
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "a.cpp".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1375,7 +1376,7 @@ fn clang_cl_inherits_msvc_glued_output_flags() -> Result<()> {
         ]
     ))?;
 
-    let entry = &sut.entries()[0];
+    let entry = &result.entries()[0];
     assert_eq!(
         entry.get("output").and_then(Value::as_str),
         Some(object),
@@ -1443,19 +1444,20 @@ fn output_flag_keeps_the_spelling_the_build_used() -> Result<()> {
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(cases.len())?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(cases.len())?;
 
     for (_, arguments, source, output) in &cases {
-        sut.assert_contains(&compilation_entry!(
-            file: source.to_string(),
-            directory: temp_dir.to_string(),
-            arguments: arguments.iter().map(|token| token.to_string()).collect::<Vec<_>>()
-        ))
-        .with_context(|| format!("invocation `{}`", arguments.join(" ")))?;
+        result
+            .assert_contains(&compilation_entry!(
+                file: source.to_string(),
+                directory: temp_dir.to_string(),
+                arguments: arguments.iter().map(|token| token.to_string()).collect::<Vec<_>>()
+            ))
+            .with_context(|| format!("invocation `{}`", arguments.join(" ")))?;
 
         // The `output` field is the bare path, never the joined token.
-        let entry = sut
+        let entry = result
             .entries()
             .iter()
             .find(|entry| entry.get("file").and_then(Value::as_str) == Some(*source))
@@ -1518,13 +1520,13 @@ format:
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
     let source = env.test_dir().join("glued.c");
     let object = env.test_dir().join("glued.o");
 
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: source.to_str().unwrap().to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1588,15 +1590,15 @@ format:
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(1)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(1)?;
 
     // Spell the expectations the way the code does, with `Path::join` and never
     // a literal separator, so the assertion holds on Windows too.
     let source = env.test_dir().join("src").join("main.c");
     let object = env.test_dir().join("obj").join("main.o");
 
-    sut.assert_contains(
+    result.assert_contains(
         &CompilationEntryMatcher::new()
             .file(source.to_str().unwrap())
             .directory(temp_dir)
@@ -1665,9 +1667,9 @@ format:
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(2)?;
-    sut.assert_contains(&compilation_entry!(
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(2)?;
+    result.assert_contains(&compilation_entry!(
         file: "src/link.h".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec!["gcc".to_string(), "-c".to_string(), "src/link.h".to_string()]
@@ -1727,11 +1729,11 @@ format:
     ])?;
 
     // assert
-    let sut = env.load_compilation_database("compile_commands.json")?;
-    sut.assert_count(2)?;
+    let result = env.load_compilation_database("compile_commands.json")?;
+    result.assert_count(2)?;
 
     // The donor keeps its glued spelling ...
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "main.c".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec![
@@ -1740,7 +1742,7 @@ format:
     ))?;
 
     // ... and the synthesized entry drops it whole, not just its flag half.
-    sut.assert_contains(&compilation_entry!(
+    result.assert_contains(&compilation_entry!(
         file: "util.h".to_string(),
         directory: temp_dir.to_string(),
         arguments: vec!["gcc".to_string(), "-c".to_string(), "util.h".to_string()]
@@ -1987,8 +1989,8 @@ fn vala_single_unit_entry_is_checked_by_its_first_source() -> Result<()> {
 
         env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
-        let sut = env.load_compilation_database("compile_commands.json")?;
-        let files: Vec<&str> = sut.entries().iter().filter_map(|e| e["file"].as_str()).collect();
+        let result = env.load_compilation_database("compile_commands.json")?;
+        let files: Vec<&str> = result.entries().iter().filter_map(|e| e["file"].as_str()).collect();
         assert_eq!(files, expected, "case: {name}");
     }
 
@@ -3306,9 +3308,9 @@ fn semantic_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
     env.run_bear_success(&["semantic", "-i", "events.json", "-o", "without.json"])?;
-    let sut = env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json"])?;
+    let result = env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     env.load_compilation_database("without.json")?.assert_count(0)?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -3322,10 +3324,10 @@ fn semantic_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
 fn semantic_no_local_lookups_conflicts_with_print_compilers() -> Result<()> {
     let env = TestEnvironment::new("semantic_no_local_lookups_print")?;
 
-    let sut = env.run_bear(&["semantic", "--no-local-lookups", "--print-compilers"])?;
+    let result = env.run_bear(&["semantic", "--no-local-lookups", "--print-compilers"])?;
 
-    sut.assert_failure()?;
-    assert!(sut.stderr().contains("cannot be used with"), "{}", sut.stderr());
+    result.assert_failure()?;
+    assert!(result.stderr().contains("cannot be used with"), "{}", result.stderr());
 
     Ok(())
 }
@@ -3359,9 +3361,10 @@ fn semantic_no_local_lookups_does_not_probe_cc() -> Result<()> {
     });
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
-    let sut = env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json", "-o", "without.json"])?;
+    let result =
+        env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json", "-o", "without.json"])?;
 
-    sut.assert_success()?;
+    result.assert_success()?;
     assert!(!marker.exists(), "no program may run to identify cc");
     let db = env.load_compilation_database("without.json")?;
     db.assert_count(1)?;
@@ -3427,9 +3430,9 @@ format:
         ])?;
 
         // assert
-        let sut = env.load_compilation_database("compile_commands.json")?;
-        sut.assert_count(1)?;
-        let output = sut.entries()[0].get("output").and_then(Value::as_str);
+        let result = env.load_compilation_database("compile_commands.json")?;
+        result.assert_count(1)?;
+        let output = result.entries()[0].get("output").and_then(Value::as_str);
         assert_eq!(output, Some(*expected), "case {argv:?}");
     }
 

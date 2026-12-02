@@ -913,7 +913,7 @@ fn preload_library_exports_the_interposer_symbols() -> Result<()> {
         .args(["--dynamic", "--defined-only", library])
         .output()?;
     assert!(output.status.success(), "nm failed on {}: {}", library, String::from_utf8_lossy(&output.stderr));
-    let sut: Vec<&str> = std::str::from_utf8(&output.stdout)?
+    let result: Vec<&str> = std::str::from_utf8(&output.stdout)?
         .lines()
         .filter_map(|line| line.split_whitespace().last())
         .collect();
@@ -921,7 +921,7 @@ fn preload_library_exports_the_interposer_symbols() -> Result<()> {
     // assert
     for symbol in expected_symbols {
         assert!(
-            sut.contains(&symbol),
+            result.contains(&symbol),
             "symbol {} is missing from the dynamic symbol table of {}",
             symbol,
             library

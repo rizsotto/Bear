@@ -337,10 +337,10 @@ fn no_local_lookups_is_an_unknown_argument_where_the_build_runs() -> Result<()> 
     for args in cases {
         let env = TestEnvironment::new("no_local_lookups_unknown")?;
 
-        let sut = env.run_bear(args)?;
+        let result = env.run_bear(args)?;
 
-        sut.assert_failure()?;
-        assert!(sut.stderr().contains("unexpected argument"), "case {args:?}: {}", sut.stderr());
+        result.assert_failure()?;
+        assert!(result.stderr().contains("unexpected argument"), "case {args:?}: {}", result.stderr());
     }
 
     Ok(())
@@ -362,14 +362,14 @@ fn bear_ends_by_the_signal_that_killed_the_build() -> Result<()> {
         let runtime = env.test_dir().join("runtime");
         std::fs::create_dir(&runtime)?;
 
-        let sut = env
+        let result = env
             .command_bear()
             .current_dir(env.test_dir())
             .env("XDG_RUNTIME_DIR", &runtime)
             .args(["--output", "compile_commands.json", "--", SHELL_PATH, "-c", &script])
             .status()?;
 
-        assert_eq!(sut.signal(), Some(signal), "{name}: wait status {sut:?}");
+        assert_eq!(result.signal(), Some(signal), "{name}: wait status {result:?}");
     }
     Ok(())
 }
@@ -385,14 +385,14 @@ fn bear_ends_by_segv_without_a_core_dump() -> Result<()> {
 
     let env = TestEnvironment::new("exit_by_segv")?;
 
-    let sut = env
+    let result = env
         .command_bear()
         .current_dir(env.test_dir())
         .args(["--output", "compile_commands.json", "--", SHELL_PATH, "-c", "kill -SEGV $$"])
         .status()?;
 
-    assert_eq!(sut.signal(), Some(libc::SIGSEGV), "wait status {sut:?}");
-    assert!(!sut.core_dumped(), "Bear must not dump core: {sut:?}");
+    assert_eq!(result.signal(), Some(libc::SIGSEGV), "wait status {result:?}");
+    assert!(!result.core_dumped(), "Bear must not dump core: {result:?}");
     Ok(())
 }
 
@@ -408,7 +408,7 @@ fn wrapper_ends_by_the_signal_that_killed_the_compiler() -> Result<()> {
     let script = env.create_shell_script("build.sh", "\"$CC\" -c test.c\necho $? > code.txt\n")?;
     let config = env.create_config("schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n")?;
 
-    let sut = env
+    let result = env
         .command_bear()
         .current_dir(env.test_dir())
         .env("CC", &compiler)
@@ -423,7 +423,7 @@ fn wrapper_ends_by_the_signal_that_killed_the_compiler() -> Result<()> {
         ])
         .status()?;
 
-    assert!(sut.success(), "the build script ends with echo: {sut:?}");
+    assert!(result.success(), "the build script ends with echo: {result:?}");
     assert_eq!(env.read_file("code.txt")?.trim(), "143");
     Ok(())
 }

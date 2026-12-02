@@ -1212,9 +1212,9 @@ fn recognized_ids_come_from_the_verdict_not_the_execution_dump() {
         "tool: Tool { id: \"clang\", kind: Compiler, source_mode: PerSourceStripped } })\n",
     );
 
-    let sut = interpreters_that_recognized(log);
+    let result = interpreters_that_recognized(log);
 
-    assert_eq!(sut, vec!["clang"], "only the Recognized verdict's own id counts, got {sut:?}");
+    assert_eq!(result, vec!["clang"], "only the Recognized verdict's own id counts, got {result:?}");
 }
 
 /// Regression guard for #532: --append was unusable on large projects in the
