@@ -378,7 +378,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
         if let Some(match_result) = matched {
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
-            let class = class_of(&match_result.rule, &tokens);
+            let class = class_of(match_result.rule, &tokens);
             result.push(Parsed { tokens, class });
             i += consumed_count;
         } else if token.starts_with('-') || (slash_prefix && token.starts_with('/')) {

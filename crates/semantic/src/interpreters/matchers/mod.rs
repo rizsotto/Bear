@@ -82,7 +82,7 @@ pub(super) enum RuleKind {
 
 /// A flag definition combining the flag pattern and what the flag means.
 /// This combines syntactic pattern matching with semantic meaning for compiler flags.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct FlagRule {
     /// The flag pattern including name and matching instruction
     pub pattern: FlagPattern,
@@ -97,7 +97,7 @@ pub(super) struct FlagRule {
 #[derive(Debug)]
 pub(super) struct FlagMatch {
     /// The flag definition that matched
-    pub rule: FlagRule,
+    pub rule: &'static FlagRule,
 
     /// Number of arguments consumed from the command line (including the flag itself)
     pub consumed_count: usize,
@@ -157,115 +157,83 @@ impl FlagAnalyzer {
 
     /// Match the rules against `args`, reading its first token as `first`.
     fn match_first_as(&self, first: &str, args: &[String]) -> Option<FlagMatch> {
-        for definition in self.rules {
-            if let Some(result) = self.try_match_definition(definition, first, args) {
-                return Some(result);
+        self.rules
+            .iter()
+            .find_map(|rule| Some((rule, consumed_by(&rule.pattern, first, args)?)))
+            .map(|(rule, consumed_count)| FlagMatch { rule, consumed_count })
+    }
+}
+
+/// How many tokens `pattern` consumes at the head of `args`, or `None` if it
+/// does not match. `current_arg` is the first token as the pattern should read it.
+fn consumed_by(pattern: &FlagPattern, current_arg: &str, args: &[String]) -> Option<usize> {
+    let flag = pattern.flag();
+
+    match pattern {
+        FlagPattern::Exactly(_, required_count) => {
+            let required_args = *required_count as usize;
+            if current_arg != flag {
+                None
+            } else if required_args == 0 {
+                Some(1)
+            } else if args.len() > required_args {
+                Some(1 + required_args)
+            } else {
+                None
             }
         }
 
-        None
-    }
+        FlagPattern::ExactlyWithEq(_) => starts_with_eq(current_arg, flag).then_some(1),
 
-    /// Try to match a specific flag definition against the arguments
-    fn try_match_definition(
-        &self,
-        definition: &FlagRule,
-        current_arg: &str,
-        args: &[String],
-    ) -> Option<FlagMatch> {
-        let flag = definition.pattern.flag();
-
-        match &definition.pattern {
-            FlagPattern::Exactly(_, required_count) => {
-                let required_args = *required_count as usize;
-                if current_arg == flag {
-                    if required_args == 0 {
-                        Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                    } else if args.len() > required_args {
-                        Some(FlagMatch { rule: definition.clone(), consumed_count: 1 + required_args })
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
+        FlagPattern::ExactlyWithEqOrSep(_) => {
+            if current_arg == flag && args.len() > 1 {
+                Some(2)
+            } else if starts_with_eq(current_arg, flag) {
+                Some(1)
+            } else {
+                None
             }
+        }
 
-            FlagPattern::ExactlyWithEq(_) => {
-                if starts_with_eq(current_arg, flag) {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                } else {
-                    None
-                }
+        FlagPattern::ExactlyWithColon(_) => starts_with_colon(current_arg, flag).then_some(1),
+
+        FlagPattern::ExactlyWithColonOrSep(_) => {
+            if current_arg == flag && args.len() > 1 {
+                Some(2)
+            } else if starts_with_colon(current_arg, flag) {
+                Some(1)
+            } else {
+                None
             }
+        }
 
-            FlagPattern::ExactlyWithEqOrSep(_) => {
-                if current_arg == flag && args.len() > 1 {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 2 })
-                } else if starts_with_eq(current_arg, flag) {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                } else {
-                    None
-                }
+        FlagPattern::ExactlyWithGluedOrSep(_) => {
+            if current_arg == flag && args.len() > 1 {
+                Some(2)
+            } else if current_arg.starts_with(flag) && current_arg.len() > flag.len() {
+                Some(1)
+            } else {
+                None
             }
+        }
 
-            FlagPattern::ExactlyWithColon(_) => {
-                if starts_with_colon(current_arg, flag) {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                } else {
-                    None
-                }
+        FlagPattern::Rest(_) => (current_arg == flag).then_some(args.len()),
+
+        FlagPattern::Prefix(_, required_count) => {
+            if !current_arg.starts_with(flag) {
+                return None;
             }
+            let required_args = *required_count as usize;
 
-            FlagPattern::ExactlyWithColonOrSep(_) => {
-                if current_arg == flag && args.len() > 1 {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 2 })
-                } else if starts_with_colon(current_arg, flag) {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                } else {
-                    None
-                }
-            }
+            if required_args == 0 {
+                Some(1)
+            } else if args.len() > required_args {
+                let all_args_valid =
+                    args.iter().take(required_args + 1).skip(1).all(|arg| !arg.starts_with('-'));
 
-            FlagPattern::ExactlyWithGluedOrSep(_) => {
-                if current_arg == flag && args.len() > 1 {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 2 })
-                } else if current_arg.starts_with(flag) && current_arg.len() > flag.len() {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                } else {
-                    None
-                }
-            }
-
-            FlagPattern::Rest(_) => {
-                if current_arg == flag {
-                    Some(FlagMatch { rule: definition.clone(), consumed_count: args.len() })
-                } else {
-                    None
-                }
-            }
-
-            FlagPattern::Prefix(_, required_count) => {
-                if current_arg.starts_with(flag) {
-                    let required_args = *required_count as usize;
-
-                    if required_args == 0 {
-                        Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                    } else if args.len() > required_args {
-                        let all_args_valid =
-                            args.iter().take(required_args + 1).skip(1).all(|arg| !arg.starts_with('-'));
-
-                        if all_args_valid {
-                            Some(FlagMatch { rule: definition.clone(), consumed_count: 1 + required_args })
-                        } else {
-                            Some(FlagMatch { rule: definition.clone(), consumed_count: 1 })
-                        }
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
+                Some(if all_args_valid { 1 + required_args } else { 1 })
+            } else {
+                None
             }
         }
     }
