@@ -421,10 +421,11 @@ except with `--no-local-lookups`, and each path may appear only once.
 - **as**: Compiler type hint for semantic analysis. Optional; when
 omitted, Bear guesses the family from the executable's filename and
 falls back to `gcc` when nothing matches. The accepted values are the
-`as` names shown by `bear semantic --print-compilers`, plus `wrapper`
-for a compiler launcher. A launcher is recognized only by its own
-basename, such as `ccache` or `distcc`, so `wrapper` on a path with
-another basename does not make it recognized.
+`as` names shown by `bear semantic --print-compilers`. A launcher is
+not a valid value, and Bear refuses the entry. Launchers (`ccache`,
+`distcc`, `sccache`, `icecc`) are recognized by their own name only. A
+renamed launcher is not supported, and listing it without `as` records
+it as the compiler, so do not list it.
 - **ignore**: Exclude this executable's invocations from the database.
 Optional, default `false`.
 

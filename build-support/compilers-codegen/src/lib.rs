@@ -1055,28 +1055,28 @@ mod tests {
         assert!(launchers_rs.contains("\"distcc\""));
         let compiler_ids_rs = std::fs::read_to_string(out_dir.path().join("compiler_ids.rs")).unwrap();
         assert!(compiler_ids_rs.contains("KNOWN_IDS"));
-        assert!(compiler_ids_rs.contains("LAUNCHER_AS_NAMES"));
+        assert!(!compiler_ids_rs.contains("LAUNCHER_AS_NAMES"));
         assert!(compiler_ids_rs.contains("\"gcc\""));
-        assert!(compiler_ids_rs.contains("\"ccache\""));
+        assert!(!compiler_ids_rs.contains("\"ccache\""));
     }
 
     #[test]
-    fn generate_compiler_ids_lists_every_family_and_launcher() {
+    fn generate_compiler_ids_lists_every_family_and_no_launcher() {
         let compiler_files = load_compiler_files().unwrap();
         let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
 
         let sut = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap();
 
-        // Every discovered compiler id appears; the four launcher basenames
-        // appear as launcher as-names; "wrapper" is their `as:` spelling, never an id.
+        // Every discovered compiler id appears; no launcher name does, since
+        // a launcher is never a family.
         for compiler_file in &compiler_files {
             assert!(sut.contains(&format!("\"{}\"", compiler_file.id)), "missing id {}", compiler_file.id);
         }
         for launcher in ["ccache", "distcc", "icecc", "sccache"] {
-            assert!(sut.contains(&format!("\"{}\"", launcher)), "missing launcher {launcher}");
+            assert!(!sut.contains(&format!("\"{}\"", launcher)), "unexpected launcher {launcher}");
         }
         assert!(sut.contains("KNOWN_IDS"));
-        assert!(sut.contains("LAUNCHER_AS_NAMES"));
+        assert!(!sut.contains("LAUNCHER_AS_NAMES"));
     }
 
     #[test]

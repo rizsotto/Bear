@@ -24,7 +24,7 @@ use crate::yaml_types::{FlagTable, LauncherTable};
 ///
 /// `launcher_tables` supplies the compiler-launcher (`type: launcher`) files;
 /// their `recognize` rows are appended after every compiler row, sorted by
-/// `(description, yaml_file)`, with the literal type column `"wrapper"` and
+/// `(description, yaml_file)`, with the literal type column `"launcher"` and
 /// `cross_compilation`/`versioned` forced to `false`.
 pub fn generate_recognition_patterns(
     raw_tables: &HashMap<String, FlagTable>,
@@ -94,7 +94,7 @@ pub fn generate_recognition_patterns(
     for (_, _, entry) in launcher_rows {
         let names_str: Vec<String> = entry.executables.iter().map(|n| format!("\"{}\"", n)).collect();
         out.push_str(&format!(
-            "    (\"wrapper\", &[{}], false, false, Some(\"{}\")),\n",
+            "    (\"launcher\", &[{}], false, false, Some(\"{}\")),\n",
             names_str.join(", "),
             escape(&entry.description),
         ));
@@ -110,12 +110,12 @@ fn escape(s: &str) -> String {
 }
 
 /// Generate the compiler-id data needed to resolve the config `as:` field:
-/// `KNOWN_IDS` (every real compiler family's `compiler.id`, in discovery
-/// order) and `LAUNCHER_AS_NAMES` (the launcher basenames that also resolve to
-/// the one launcher kind). Both are the sole accepted `as:` spellings; there
-/// are no aliases (see `compiler-family-definition`).
+/// `KNOWN_IDS`, every real compiler family's `compiler.id` in discovery
+/// order. It is the sole set of accepted `as:` spellings; there are no
+/// aliases, and a launcher is never a family (see
+/// `compiler-family-definition`).
 ///
-/// Emitted as `pub(crate)` statics for the semantic analysis module to
+/// Emitted as a `pub(crate)` static for the semantic analysis module to
 /// `include!`, so `CompilerType`'s spelling resolution validates against
 /// generated data instead of a hand-maintained mirror of the ids.
 pub fn generate_compiler_ids(
@@ -124,27 +124,23 @@ pub fn generate_compiler_ids(
 ) -> Result<String> {
     let ids: Vec<&str> = compiler_files.iter().map(|cf| cf.id.as_str()).collect();
 
-    let mut launcher_names: Vec<&str> = launcher_tables
+    let launcher_names: Vec<&str> = launcher_tables
         .iter()
         .flat_map(|(_, table)| table.recognize.iter())
         .flat_map(|entry| entry.executables.iter().map(String::as_str))
         .collect();
-    launcher_names.sort_unstable();
-    launcher_names.dedup();
 
-    // A compiler id must not collide with a launcher `as:` spelling. Spelling
-    // resolution maps "wrapper" and every launcher basename to the
-    // launcher kind BEFORE consulting KNOWN_IDS, so a colliding compiler id
-    // would be silently shadowed -- `as: <id>` would resolve to the launcher.
-    // Reject it at codegen with a clear message.
+    // A compiler id equal to a launcher name would make `as: <id>` ambiguous
+    // with the launcher spelling the resolution rejects, so the compiler
+    // would be unreachable. Reject it at codegen with a clear message.
     for &id in &ids {
-        if id == "wrapper" {
-            bail!("compiler id 'wrapper' is reserved for the launcher kind; rename the family");
+        if id == "wrapper" || id == "launcher" {
+            bail!("compiler id '{}' is reserved for the launcher kind; rename the family", id);
         }
         if launcher_names.contains(&id) {
             bail!(
-                "compiler id '{}' collides with a launcher basename; `as: {}` would resolve \
-                 to the launcher, shadowing the compiler -- rename one of them",
+                "compiler id '{}' collides with a launcher basename; `as: {}` would be rejected \
+                 as a launcher, shadowing the compiler -- rename one of them",
                 id,
                 id
             );
@@ -155,9 +151,6 @@ pub fn generate_compiler_ids(
     out.push_str("// Generated from compilers/*.yaml -- DO NOT EDIT\n");
     out.push_str("pub(crate) static KNOWN_IDS: &[&str] = &[");
     out.push_str(&ids.iter().map(|id| format!("\"{}\"", id)).collect::<Vec<_>>().join(", "));
-    out.push_str("];\n");
-    out.push_str("pub(crate) static LAUNCHER_AS_NAMES: &[&str] = &[");
-    out.push_str(&launcher_names.iter().map(|name| format!("\"{}\"", name)).collect::<Vec<_>>().join(", "));
     out.push_str("];\n");
     Ok(out)
 }

@@ -2143,6 +2143,54 @@ fn compiler_path_missing_here_still_rejects_duplicates_with_no_local_lookups() -
     Ok(())
 }
 
+// Requirements: recognition-compiler-names
+//
+// A launcher is never a family. The entry fails before the build runs, even
+// when it only excludes the path.
+#[test]
+#[cfg(all(has_executable_shell, target_family = "unix"))]
+fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result<()> {
+    let cases = [
+        ("wrapper", false),
+        ("ccache", false),
+        ("distcc", false),
+        ("sccache", false),
+        ("icecc", false),
+        ("ccache", true),
+    ];
+
+    for (spelling, ignore) in cases {
+        let env = TestEnvironment::new("config_launcher_family")?;
+        env.create_source_files(&[("toolchain/my-launcher", "")])?;
+        let launcher = env.test_dir().join("toolchain/my-launcher");
+        let config = env.create_config(&format!(
+            "schema: \"4.2\"\ncompilers:\n  - path: '{}'\n    as: {}\n    ignore: {}\n",
+            launcher.display(),
+            spelling,
+            ignore
+        ))?;
+        let script = env.create_shell_script("build.sh", "touch build-ran")?;
+
+        let sut = env.run_bear(&[
+            "--config",
+            config.to_str().unwrap(),
+            "--",
+            SHELL_PATH,
+            script.to_str().unwrap(),
+        ])?;
+
+        let case = format!("as: {spelling}, ignore: {ignore}");
+        sut.assert_failure()?;
+        let stderr = sut.stderr();
+        assert!(stderr.contains(&launcher.display().to_string()), "{case}: {stderr}");
+        assert!(stderr.contains("family must be a compiler"), "{case}: {stderr}");
+        assert!(stderr.contains("remove the entry"), "{case}: {stderr}");
+        assert!(!env.test_dir().join("build-ran").exists(), "{case}: the build ran");
+    }
+
+    Ok(())
+}
+
 const KEEP_MISSING: &str = "schema: \"4.2\"\nsources:\n  only_existing_files: false\n";
 const DROP_MISSING: &str = "schema: \"4.2\"\nsources:\n  only_existing_files: true\n";
 

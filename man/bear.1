@@ -463,11 +463,12 @@ path may appear only once.
 Optional; when omitted, Bear guesses the family from the executable\(cqs
 filename and falls back to \f[CR]gcc\f[R] when nothing matches.
 The accepted values are the \f[CR]as\f[R] names shown by
-\f[CR]bear semantic \-\-print\-compilers\f[R], plus \f[CR]wrapper\f[R]
-for a compiler launcher.
-A launcher is recognized only by its own basename, such as
-\f[CR]ccache\f[R] or \f[CR]distcc\f[R], so \f[CR]wrapper\f[R] on a path
-with another basename does not make it recognized.
+\f[CR]bear semantic \-\-print\-compilers\f[R].
+A launcher is not a valid value, and Bear refuses the entry.
+Launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R], \f[CR]sccache\f[R],
+\f[CR]icecc\f[R]) are recognized by their own name only.
+A renamed launcher is not supported, and listing it without
+\f[CR]as\f[R] records it as the compiler, so do not list it.
 .IP \(bu 2
 \f[B]ignore\f[R]: Exclude this executable\(cqs invocations from the
 database.

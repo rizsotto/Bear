@@ -46,8 +46,8 @@ pub static RECOGNITION_PATTERNS: &[(&str, &[&str], bool, bool, Option<&str>)] = 
     ("ti_cgt", &["cl430"], false, false, Some("TI Code Generation Tools (MSP430)")),
     ("ti_cgt", &["clpru"], false, false, Some("TI Code Generation Tools (PRU)")),
     ("vala", &["valac"], true, true, Some("Vala")),
-    ("wrapper", &["ccache"], false, false, Some("Compiler cache")),
-    ("wrapper", &["sccache"], false, false, Some("Compiler cache")),
-    ("wrapper", &["distcc"], false, false, Some("Distributed compiler")),
-    ("wrapper", &["icecc"], false, false, Some("Distributed compiler")),
+    ("launcher", &["ccache"], false, false, Some("Compiler cache")),
+    ("launcher", &["sccache"], false, false, Some("Compiler cache")),
+    ("launcher", &["distcc"], false, false, Some("Distributed compiler")),
+    ("launcher", &["icecc"], false, false, Some("Distributed compiler")),
 ];

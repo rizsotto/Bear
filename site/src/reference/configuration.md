@@ -76,10 +76,13 @@ Default: `[]` (no overrides; every compiler is recognized automatically).
 - **`compilers.as`**: Compiler type hint. Optional. The accepted values
   are the family ids listed on [Supported
   compilers](supported-compilers.md), which is generated from Bear's own
-  compiler definitions, plus `wrapper` for a compiler launcher (see [Use
-  Bear with ccache, distcc, or icecc](../guides/recipes/ccache-distcc-icecc.md)).
-  `bear semantic --print-compilers` prints the same set for the version
-  you have installed. When `as` is omitted, Bear guesses the family from the executable's filename
+  compiler definitions. `bear semantic --print-compilers` prints the same
+  set for the version you have installed. A launcher (`ccache`, `distcc`,
+  `sccache`, `icecc`) is not a valid value, and Bear refuses the entry.
+  Launchers are recognized by their own name only, so do not list a
+  renamed one (see [Use Bear with ccache, distcc, or
+  icecc](../guides/recipes/ccache-distcc-icecc.md)). When `as` is
+  omitted, Bear guesses the family from the executable's filename
   using its normal recognition patterns, falling back to `gcc` when no
   pattern matches; an MSVC-style or otherwise unusual compiler whose
   name matches nothing is then parsed with GCC's flag rules unless `as`

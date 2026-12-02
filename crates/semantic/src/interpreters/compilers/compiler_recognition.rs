@@ -321,7 +321,7 @@ static DEFAULT_PATTERNS: LazyLock<Vec<(CompilerType, Regex)>> = LazyLock::new(||
 
     // Build patterns from generated YAML data. The id column is trusted
     // generated data, so it maps to a `CompilerType` without validation:
-    // `"wrapper"` is the launcher kind, every other value is a compiler id.
+    // `"launcher"` is the launcher kind, every other value is a compiler id.
     for &(type_str, executables, cross_compilation, versioned, _description) in RECOGNITION_PATTERNS {
         let compiler_type = CompilerType::from_recognized_id(type_str);
         let regex = create_compiler_regex(executables, cross_compilation, versioned);

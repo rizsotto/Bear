@@ -9,7 +9,7 @@
 //! recognizer can route them to the right interpreter for ignoring; they
 //! are not user-facing compilers and are skipped here. Compiler launcher
 //! rows arrive in the same table as every compiler row, with the
-//! literal type column `"wrapper"` and a blank displayed alias (see
+//! literal type column `"launcher"` and a blank displayed alias (see
 //! `build_rows`).
 
 use super::compiler_recognition::RECOGNITION_PATTERNS;
@@ -55,14 +55,14 @@ pub fn print_compilers() -> String {
 /// order (compiler rows first, then launcher rows -- generation appends
 /// them in that order) and skipping internal-only (`description: None`)
 /// rows. The alias column shows the id verbatim, no cosmetic rewriting.
-/// Launcher rows (`type_str == "wrapper"`) render with a blank alias:
+/// Launcher rows (`type_str == "launcher"`) render with a blank alias:
 /// they carry no identity and no config `as:` spelling of their own.
 fn build_rows() -> Vec<Row> {
     RECOGNITION_PATTERNS
         .iter()
         .filter_map(|&(type_str, executables, _cross_compilation, _versioned, description)| {
             description.map(|desc| {
-                let alias = if type_str == "wrapper" { String::new() } else { type_str.to_string() };
+                let alias = if type_str == "launcher" { String::new() } else { type_str.to_string() };
                 Row { description: desc, alias, executables }
             })
         })
@@ -192,7 +192,7 @@ mod tests {
         let aliases: Vec<String> = RECOGNITION_PATTERNS
             .iter()
             .filter_map(|&(type_str, _, _, _, description)| {
-                description.map(|_| if type_str == "wrapper" { String::new() } else { type_str.to_string() })
+                description.map(|_| if type_str == "launcher" { String::new() } else { type_str.to_string() })
             })
             .filter(|alias| !alias.is_empty())
             .collect();
@@ -203,31 +203,20 @@ mod tests {
         }
     }
 
-    /// Round-trip guard for the launcher side: `--print-compilers` shows no
-    /// alias text for launcher rows (see `alias_column`), so the previous
-    /// test's filter skips them -- but the actual launcher basenames
-    /// (`ccache`, `distcc`, ...) must still resolve to
-    /// `CompilerType::Launcher` through the generated `LAUNCHER_AS_NAMES` the
-    /// spelling resolution consults (config `as:` aliases were dropped;
-    /// these are the launcher tool names, not aliases of a shared id). This
-    /// proves that generated list still covers every launcher name
-    /// `RECOGNITION_PATTERNS` actually recognizes.
+    /// Launcher rows show no alias because a launcher is not a valid `as:`
+    /// value: every launcher executable listed must be rejected as a family.
     #[test]
-    fn every_launcher_executable_deserializes_as_compiler_type_launcher() {
+    fn no_launcher_executable_is_a_valid_compiler_type() {
         let executables: Vec<&str> = RECOGNITION_PATTERNS
             .iter()
-            .filter(|&&(type_str, _, _, _, _)| type_str == "wrapper")
+            .filter(|&&(type_str, _, _, _, _)| type_str == "launcher")
             .flat_map(|&(_, executables, _, _, _)| executables.iter().copied())
             .collect();
         assert!(!executables.is_empty(), "expected at least one launcher row in RECOGNITION_PATTERNS");
 
         for name in executables {
             let sut = name.parse::<CompilerType>();
-            assert_eq!(
-                sut.ok(),
-                Some(CompilerType::Launcher),
-                "launcher executable '{name}' does not resolve to CompilerType::Launcher"
-            );
+            assert!(sut.is_err(), "launcher executable '{name}' must not resolve to a CompilerType");
         }
     }
 }

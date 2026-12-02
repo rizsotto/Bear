@@ -132,30 +132,22 @@ lookup; the reasoning is recorded with the source, under
 - **A launcher under a name Bear does not recognize** is not treated as
   a launcher at all: its own invocation produces no entry (it is not a
   compiler), though a real compiler it execs directly may still be
-  recorded on its own. Add an override (below) to fix the launcher's own
-  entry instead of relying on that side effect.
+  recorded on its own. The configuration cannot change that (see
+  below).
 
-## A launcher at a nonstandard name or path
+## A launcher under another name
 
-If the build wraps the compiler with a launcher under a custom path or a
-renamed binary, teach Bear the mapping in the configuration file, the
-same way you would hint an unrecognized compiler:
+Bear recognizes a launcher by its own name only: `ccache`, `distcc`,
+`sccache`, or `icecc`. A renamed launcher is not supported,
+and the configuration cannot teach Bear its name. Bear refuses a
+`compilers` entry that sets `as` to a launcher, and an entry without
+`as` records the renamed launcher as if it were the compiler.
 
-```yaml
-schema: "4.2"
-compilers:
-  - path: /opt/build-tools/my-ccache
-    as: ccache
-```
-
-With this override, `my-ccache gcc -c main.c -o main.o` records the same
-single entry, compiler `gcc`, as a plain `ccache` invocation would. `as`
-accepts each launcher's own name for the equivalent case with those
-tools, and `wrapper` as the generic spelling for any of them; see
-[Configure Bear](../../reference/configuration.md#compilers) for the
-`compilers:` key in full, and [Supported
-compilers](../../reference/supported-compilers.md) for the accepted
-names, generated from Bear's own definitions.
+With the preload mechanism, the compiler that the renamed launcher runs
+is still recorded, as an entry of its own. Do not list the renamed
+launcher in `compilers`. See [Configure
+Bear](../../reference/configuration.md#compilers) for the `compilers:`
+key in full.
 
 Related: [Supported compilers](../../reference/supported-compilers.md) for the
 recognized launcher and compiler names, [Troubleshooting](../troubleshooting.md)

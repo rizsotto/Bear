@@ -409,7 +409,7 @@ mod tests {
                 // valid launcher invocation instead (`<name> gcc -c hello.c`),
                 // which also proves every launcher basename unwraps to a
                 // registered inner compiler.
-                let args = if type_str == "wrapper" {
+                let args = if type_str == "launcher" {
                     vec![name, "gcc", "-c", "hello.c"]
                 } else {
                     vec![name, "-c", "hello.c"]

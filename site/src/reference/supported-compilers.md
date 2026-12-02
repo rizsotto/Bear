@@ -79,8 +79,8 @@ short, lower-case id given as each family's "Configuration `as:` value"
 below, spelled verbatim. There are no aliases, so `as: gcc` is accepted while
 `as: GCC` is not, and several families share one id (`icx` and `icc`
 are both `intel_cc`). The accepted ids are the ones in the family tables
-below, which are generated from the compiler definitions, plus `wrapper`
-for a compiler launcher. This page does not repeat them here as a list:
+below, which are generated from the compiler definitions. A launcher is
+not a valid value. This page does not repeat them here as a list:
 the tables are the copy that cannot drift. An unaccepted value is
 rejected when the configuration loads, with an error listing every value
 that would have worked, and `bear semantic --print-compilers` prints the
@@ -93,9 +93,9 @@ Bear can filter them back out: they are never user-facing invocations
 and never produce a database entry. The tables below label each one as
 internal, separately from the family's real, user-facing names.
 
-The compiler launchers share one kind rather than a compiler family, so
-`wrapper`, or any launcher's own name from the launcher table below,
-selects it.
+The compiler launchers are not compiler families. Bear recognizes each by
+its own name from the launcher table below, and refuses a configuration
+entry that gives one as `as`.
 
 <!-- BEGIN GENERATED: scripts/generate-supported-compilers.py -- DO NOT EDIT. Edits inside this block are lost the next time the script runs. -->
 

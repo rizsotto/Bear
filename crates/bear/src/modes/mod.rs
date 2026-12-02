@@ -917,7 +917,7 @@ mod tests {
             assert!(message.contains(&fixture.compiler_path()), "case: {case}, message: {message}");
             assert!(message.contains("unknown compiler id"), "case: {case}, message: {message}");
             assert!(message.contains("invalid_compiler_type"), "case: {case}, message: {message}");
-            assert!(message.contains("wrapper"), "case: {case}, message: {message}");
+            assert!(!message.contains("wrapper"), "case: {case}, message: {message}");
             assert!(message.contains("gcc"), "case: {case}, message: {message}");
         }
     }

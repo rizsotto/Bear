@@ -386,9 +386,9 @@ accepted), and the family's interpreter registration automatically.
 2. Run `cargo build && cargo test`, and accept the snapshots. That is the
    whole change: codegen discovers `type: launcher` files by kind
    (`load_launcher_tables`), the unwrap logic (`extract_real_compiler`) is
-   generic over the generated `LAUNCHER_NAMES`/`LAUNCHER_OPTIONS`, and the
-   launcher basename is emitted into `LAUNCHER_AS_NAMES` so `as: mylauncher`
-   is accepted -- no launcher-specific Rust code.
+   generic over the generated `LAUNCHER_NAMES`/`LAUNCHER_OPTIONS` -- no
+   launcher-specific Rust code. A launcher is recognized by its own name
+   only and is never a valid `as:` value.
 
 ## Adding a new flag
 
