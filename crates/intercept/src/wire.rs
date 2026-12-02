@@ -3,7 +3,6 @@
 //! The wire format of an execution report, the address it goes to and the reporter that sends it.
 
 use crate::Execution;
-use crate::reporter::{Reporter, ReporterError};
 use std::fmt;
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -144,9 +143,7 @@ impl SocketReporter {
     pub fn new(destination: Address) -> Self {
         Self { destination }
     }
-}
 
-impl Reporter for SocketReporter {
     /// Sends an execution to the remote collector.
     ///
     /// The execution's environment is trimmed to the variables relevant for
@@ -156,13 +153,22 @@ impl Reporter for SocketReporter {
     /// sent in one `write_all`, so the collector, which waits a short time
     /// for a silent peer, gets it at once. Never a vectored write:
     /// `write_vectored` on a UNIX socket does not suppress `SIGPIPE`.
-    fn report(&self, execution: Execution) -> Result<(), ReporterError> {
+    pub fn report(&self, execution: Execution) -> Result<(), ReporterError> {
         let execution = execution.trim();
         log::debug!("Execution report: {execution:?}");
         let record = ExecutionWireSerializer::encode(&execution)?;
         send(&self.destination, &record)?;
         Ok(())
     }
+}
+
+/// Errors that can occur while reporting events.
+#[derive(Error, Debug)]
+pub enum ReporterError {
+    #[error("Serialization error: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("Network error: {0}")]
+    Network(#[from] std::io::Error),
 }
 
 /// Connects to the address and writes the bytes in one `write_all`.

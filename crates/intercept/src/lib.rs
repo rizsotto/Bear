@@ -48,7 +48,6 @@
 
 pub mod environment;
 pub mod logging;
-pub mod reporter;
 pub mod state;
 pub mod wire;
 

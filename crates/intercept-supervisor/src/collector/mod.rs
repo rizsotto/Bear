@@ -16,7 +16,7 @@
 mod unix;
 
 use intercept::Execution;
-use intercept::reporter::ReporterError;
+use intercept::wire::ReporterError;
 use intercept::wire::{Address, ExecutionWireSerializer, RecordHeader};
 use std::io::{self, Read};
 use std::net::TcpListener;
@@ -213,7 +213,6 @@ fn bind_loopback() -> io::Result<TcpListener> {
 mod tests {
     use self::fixture::*;
     use intercept::Execution;
-    use intercept::reporter::Reporter;
     use intercept::wire::SocketReporter;
     use std::collections::HashMap;
     use std::io::Write;
@@ -221,7 +220,6 @@ mod tests {
 
     pub(crate) mod fixture {
         use super::super::*;
-        use intercept::reporter::Reporter;
         use intercept::wire::SocketReporter;
         use std::collections::HashMap;
         use std::sync::Arc;
@@ -397,7 +395,7 @@ mod tests {
     }
 
     impl Failures {
-        fn add(&mut self, err: intercept::reporter::ReporterError) {
+        fn add(&mut self, err: intercept::wire::ReporterError) {
             self.count += 1;
             self.first.get_or_insert_with(|| err.to_string());
         }

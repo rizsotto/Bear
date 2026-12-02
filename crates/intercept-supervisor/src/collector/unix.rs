@@ -126,7 +126,6 @@ fn random() -> u64 {
 mod tests {
     use crate::collector::tests::fixture::*;
     use crate::collector::{Collector, SocketAccess};
-    use intercept::reporter::Reporter;
     use intercept::wire::{Address, SocketReporter};
     use std::os::unix::fs::FileTypeExt;
     use std::path::PathBuf;

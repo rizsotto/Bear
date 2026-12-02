@@ -32,7 +32,6 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ctor::ctor;
 use intercept::Execution;
-use intercept::reporter::Reporter;
 use intercept::wire::SocketReporter;
 use libc::{RTLD_NEXT, c_char, c_int};
 #[cfg(any(

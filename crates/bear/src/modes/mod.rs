@@ -398,7 +398,7 @@ mod impls {
     /// dropped. The collector's queue must keep draining until shutdown, or a reporter that
     /// connects to a full queue blocks, and so does the build.
     pub(super) fn forward(
-        executions: impl Iterator<Item = Result<intercept::Execution, intercept::reporter::ReporterError>>,
+        executions: impl Iterator<Item = Result<intercept::Execution, intercept::wire::ReporterError>>,
         destination: &SyncSender<intercept::Execution>,
     ) {
         let mut closed = false;

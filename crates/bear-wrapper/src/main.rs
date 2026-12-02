@@ -17,7 +17,6 @@
 
 use anyhow::{Context, Result, bail};
 use intercept::Execution;
-use intercept::reporter::Reporter;
 use intercept::wire::SocketReporter;
 use intercept_supervisor::supervise::{exit_like, signals, supervise};
 use intercept_supervisor::wrapper::{CONFIG_FILENAME, WrapperConfig, WrapperConfigReader};
