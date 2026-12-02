@@ -71,7 +71,7 @@ pub fn supervise(
                     return Ok(Outcome { status, interrupted });
                 }
             }
-            // The source ended: nothing is left to forward, so block until
+            // The source ended: nothing is left to relay, so block until
             // the child is reaped.
             None => return child.wait().map(|status| Outcome { status, interrupted }),
         }
@@ -101,7 +101,7 @@ impl Iterator for SignalSource {
 
     fn next(&mut self) -> Option<Received> {
         let inner = &mut self.inner;
-        let buffer = self.queued.get_or_insert_with(|| queued(platform::pending(inner)).into());
+        let buffer = self.queued.get_or_insert_with(|| not_from_kernel(platform::pending(inner)).into());
         if let Some(received) = buffer.pop_front() {
             return Some(received);
         }
@@ -214,7 +214,7 @@ impl Supervised {
 /// Signals found queued as `supervise` starts reading, as [`Received`].
 /// None is from the kernel: the child did not exist when it arrived, so
 /// the terminal did not give it a copy.
-fn queued(signals: Vec<Received>) -> Vec<Received> {
+fn not_from_kernel(signals: Vec<Received>) -> Vec<Received> {
     signals.into_iter().map(|received| Received { from_kernel: false, ..received }).collect()
 }
 
@@ -396,9 +396,9 @@ mod platform {
         if rc == -1 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::ESRCH) {
-                log::debug!("Signal target already gone (ESRCH), nothing to forward");
+                log::debug!("Signal target already gone (ESRCH), nothing to relay");
             } else {
-                log::error!("Failed to forward signal {signal}: {err}");
+                log::error!("Failed to relay signal {signal}: {err}");
             }
         }
     }
@@ -618,7 +618,7 @@ mod tests {
             let from_kernel =
                 signals.iter().map(|signal| Received { signal: *signal, from_kernel: true }).collect();
 
-            let sut = queued(from_kernel);
+            let sut = not_from_kernel(from_kernel);
 
             let expected: Vec<Received> =
                 signals.iter().map(|signal| Received { signal: *signal, from_kernel: false }).collect();

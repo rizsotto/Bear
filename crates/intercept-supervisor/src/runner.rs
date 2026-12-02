@@ -172,7 +172,7 @@ impl BuildEnvironment {
     ///
     /// This function scans all directories in the PATH environment variable and applies
     /// the provided predicate to each executable file found. Executables that match
-    /// the predicate are returned. Masquerade launchers (ccache, distcc, ...) are
+    /// the predicate are returned. Masquerade links (to ccache, distcc, ...) are
     /// filtered out so that the registered compiler is always the real one; the
     /// iteration continues past them to find the next candidate on PATH.
     fn compiler_candidates<P>(context: &context::Context, predicate: P) -> impl Iterator<Item = PathBuf>
@@ -196,21 +196,21 @@ impl BuildEnvironment {
                     Vec::new().into_iter()
                 }
             })
-            .filter(move |path| is_executable_file(path) && !is_masquerade_wrapper(path) && predicate(path))
+            .filter(move |path| is_executable_file(path) && !is_masquerade_link(path) && predicate(path))
     }
 
     /// Resolves a program env var value to an absolute executable path.
     ///
     /// Handles three cases:
     /// - Absolute path: returned as-is (not canonicalized); if the path is a
-    ///   masquerade launcher, falls back to resolving the basename via PATH.
+    ///   masquerade link, falls back to resolving the basename via PATH.
     /// - Relative path (contains directory component): joined with cwd; same
     ///   masquerade fallback applies.
-    /// - Bare name: resolved via PATH, skipping masquerade launcher
+    /// - Bare name: resolved via PATH, skipping masquerade
     ///   directories (ccache, distcc, icecc, colorgcc, buildcache).
     ///
     /// Returns `None` if the program cannot be found or every resolution
-    /// lands on a masquerade launcher with no real compiler past it.
+    /// lands on a masquerade link with no real compiler past it.
     fn resolve_program_path(context: &context::Context, value: &str) -> Option<PathBuf> {
         let name = value.trim();
         if name.is_empty() {
@@ -235,20 +235,20 @@ impl BuildEnvironment {
         };
 
         if let Some(candidate) = supplied {
-            if !is_masquerade_wrapper(&candidate) {
+            if !is_masquerade_link(&candidate) {
                 return Some(candidate);
             }
             let basename = candidate.file_name().and_then(|n| n.to_str())?;
             log::info!(
-                "resolve: {} is a masquerade wrapper; retrying basename '{}' via PATH",
+                "resolve: {} is a masquerade link; retrying basename '{}' via PATH",
                 candidate.display(),
                 basename,
             );
-            return resolve_past_masquerade_wrappers(basename, &search_path, &context.current_directory);
+            return resolve_past_masquerade(basename, &search_path, &context.current_directory);
         }
 
-        // Bare name: resolve via PATH, skipping masquerade launchers.
-        resolve_past_masquerade_wrappers(name, &search_path, &context.current_directory)
+        // Bare name: resolve via PATH, skipping masquerade links.
+        resolve_past_masquerade(name, &search_path, &context.current_directory)
     }
 
     /// Creates a `BuildEnvironment` configured for preload mode interception.
@@ -395,10 +395,10 @@ fn parse_program_env_value(value: &str) -> Option<(String, Vec<String>)> {
 /// compilers, where each symlink resolves to one of these binaries, is a
 /// masquerade directory; Bear skips such directories when resolving the real
 /// compiler. See `interception-wrapper-recursion`.
-const MASQUERADE_WRAPPERS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", "buildcache"];
+const MASQUERADE_TOOLS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", "buildcache"];
 
 /// Checks whether `path` is a symlink whose ultimate target's filename is one
-/// of the known masquerade launchers.
+/// of the known masquerade tools.
 ///
 /// Short-circuits on non-symlinks so iterating every executable in a PATH
 /// directory stays cheap. For symlinks, uses `canonicalize` to follow the
@@ -406,7 +406,7 @@ const MASQUERADE_WRAPPERS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", 
 /// canonicalised path itself is discarded. Callers must not use this helper
 /// when registering a compiler: canonicalisation would change the name
 /// (e.g. `/usr/bin/gcc` -> `/usr/bin/gcc-13`) and break wrapper lookup.
-fn is_masquerade_wrapper(path: &Path) -> bool {
+fn is_masquerade_link(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
     if !meta.file_type().is_symlink() {
         return false;
@@ -414,11 +414,11 @@ fn is_masquerade_wrapper(path: &Path) -> bool {
     let Ok(target) = std::fs::canonicalize(path) else { return false };
     let Some(name) = target.file_name().and_then(|n| n.to_str()) else { return false };
     let stem = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name);
-    MASQUERADE_WRAPPERS.iter().any(|w| w.eq_ignore_ascii_case(stem))
+    MASQUERADE_TOOLS.iter().any(|w| w.eq_ignore_ascii_case(stem))
 }
 
 /// Resolves a bare program name via PATH, transparently skipping masquerade
-/// launcher directories. If the first match on PATH is a masquerade launcher
+/// directories. If the first match on PATH is a masquerade link
 /// (e.g. `/usr/lib64/ccache/gcc` -> `/usr/bin/ccache`), the containing
 /// directory is excluded and the search is retried. The process repeats until
 /// a non-masquerade compiler is found or PATH is exhausted.
@@ -426,7 +426,7 @@ fn is_masquerade_wrapper(path: &Path) -> bool {
 /// Returns `None` if no real compiler is reachable past the masquerade
 /// directories. In that case the caller must not register a wrapper; doing so
 /// would re-create the recursion the filtering is designed to prevent.
-fn resolve_past_masquerade_wrappers(name: &str, search_path: &str, cwd: &Path) -> Option<PathBuf> {
+fn resolve_past_masquerade(name: &str, search_path: &str, cwd: &Path) -> Option<PathBuf> {
     let mut excluded: Vec<PathBuf> = Vec::new();
     loop {
         let current = filter_out_paths(search_path, &excluded);
@@ -442,7 +442,7 @@ fn resolve_past_masquerade_wrappers(name: &str, search_path: &str, cwd: &Path) -
             }
         };
 
-        if !is_masquerade_wrapper(&found) {
+        if !is_masquerade_link(&found) {
             return Some(found);
         }
 
@@ -457,7 +457,7 @@ fn resolve_past_masquerade_wrappers(name: &str, search_path: &str, cwd: &Path) -
             return None;
         }
         log::info!(
-            "resolve: masquerade wrapper at {}; re-resolving '{}' past {}",
+            "resolve: masquerade link at {}; re-resolving '{}' past {}",
             found.display(),
             name,
             parent.display(),
@@ -992,7 +992,7 @@ mod test {
 
     #[cfg(unix)]
     mod masquerade {
-        use super::super::{filter_out_paths, is_masquerade_wrapper, resolve_past_masquerade_wrappers};
+        use super::super::{filter_out_paths, is_masquerade_link, resolve_past_masquerade};
         use std::os::unix::fs::PermissionsExt;
         use std::path::PathBuf;
         use tempfile::TempDir;
@@ -1012,7 +1012,7 @@ mod test {
             std::fs::create_dir_all(gcc_symlink.parent().unwrap()).unwrap();
             std::os::unix::fs::symlink(&fake_ccache, &gcc_symlink).unwrap();
 
-            assert!(is_masquerade_wrapper(&gcc_symlink));
+            assert!(is_masquerade_link(&gcc_symlink));
         }
 
         // Requirements: interception-wrapper-recursion
@@ -1024,7 +1024,7 @@ mod test {
                 write_executable(&target, "#!/bin/sh\n");
                 let link = dir.path().join(format!("{name}-gcc-link"));
                 std::os::unix::fs::symlink(&target, &link).unwrap();
-                assert!(is_masquerade_wrapper(&link), "{name} target should be detected");
+                assert!(is_masquerade_link(&link), "{name} target should be detected");
             }
         }
 
@@ -1034,11 +1034,11 @@ mod test {
             let dir = TempDir::new().unwrap();
             let real_gcc = dir.path().join("gcc-13");
             write_executable(&real_gcc, "#!/bin/sh\n");
-            assert!(!is_masquerade_wrapper(&real_gcc));
+            assert!(!is_masquerade_link(&real_gcc));
 
             let gcc_symlink = dir.path().join("gcc");
             std::os::unix::fs::symlink(&real_gcc, &gcc_symlink).unwrap();
-            assert!(!is_masquerade_wrapper(&gcc_symlink));
+            assert!(!is_masquerade_link(&gcc_symlink));
         }
 
         // Requirements: interception-wrapper-recursion
@@ -1047,8 +1047,8 @@ mod test {
             let dir = TempDir::new().unwrap();
             let broken = dir.path().join("broken-link");
             std::os::unix::fs::symlink(dir.path().join("does-not-exist"), &broken).unwrap();
-            assert!(!is_masquerade_wrapper(&broken));
-            assert!(!is_masquerade_wrapper(&dir.path().join("does-not-exist")));
+            assert!(!is_masquerade_link(&broken));
+            assert!(!is_masquerade_link(&dir.path().join("does-not-exist")));
         }
 
         // Requirements: interception-wrapper-recursion
@@ -1090,7 +1090,7 @@ mod test {
             write_executable(&real, "#!/bin/sh\n");
 
             let path = std::env::join_paths([dir.path()]).unwrap().into_string().unwrap_or_default();
-            let found = resolve_past_masquerade_wrappers("gcc", &path, dir.path()).unwrap();
+            let found = resolve_past_masquerade("gcc", &path, dir.path()).unwrap();
             assert_eq!(found, real);
         }
 
@@ -1114,7 +1114,7 @@ mod test {
 
             let path =
                 std::env::join_paths([&masq_dir, &real_dir]).unwrap().into_string().unwrap_or_default();
-            let found = resolve_past_masquerade_wrappers("gcc", &path, dir.path()).unwrap();
+            let found = resolve_past_masquerade("gcc", &path, dir.path()).unwrap();
             assert_eq!(found, real_gcc);
         }
 
@@ -1131,7 +1131,7 @@ mod test {
             std::os::unix::fs::symlink(&ccache_bin, &masq_gcc).unwrap();
 
             let path = std::env::join_paths([&masq_dir]).unwrap().into_string().unwrap_or_default();
-            assert!(resolve_past_masquerade_wrappers("gcc", &path, dir.path()).is_none());
+            assert!(resolve_past_masquerade("gcc", &path, dir.path()).is_none());
         }
 
         // Requirements: interception-wrapper-recursion
@@ -1157,7 +1157,7 @@ mod test {
 
             let path =
                 std::env::join_paths([&masq1, &masq2, &real]).unwrap().into_string().unwrap_or_default();
-            let found = resolve_past_masquerade_wrappers("gcc", &path, dir.path()).unwrap();
+            let found = resolve_past_masquerade("gcc", &path, dir.path()).unwrap();
             assert_eq!(found, real_gcc);
         }
     }

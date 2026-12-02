@@ -75,7 +75,7 @@ compiler's absolute path. With `CC=gcc` and a masquerade directory first
 on `PATH`, Bear logs
 
 ```
-resolve: masquerade wrapper at /usr/lib64/ccache/gcc; re-resolving 'gcc' past /usr/lib64/ccache
+resolve: masquerade link at /usr/lib64/ccache/gcc; re-resolving 'gcc' past /usr/lib64/ccache
 ```
 
 and the entry records the real compiler the masquerade pointed at, never
