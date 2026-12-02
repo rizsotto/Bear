@@ -275,17 +275,18 @@ mod tests {
         ];
 
         for (entries, expected) in cases {
-            let sut = check(&database(entries.clone()), &CountExpectation::default());
+            let result = check(&database(entries.clone()), &CountExpectation::default());
 
-            assert_eq!(find(&sut, "non-empty-arguments").status, *expected, "entries: {entries:?}");
+            assert_eq!(find(&result, "non-empty-arguments").status, *expected, "entries: {entries:?}");
         }
     }
 
     #[test]
     fn non_empty_arguments_offender_is_just_the_file() {
-        let sut = check(&database(vec![entry("/src/a.c", Some("a.o"), &[])]), &CountExpectation::default());
+        let result =
+            check(&database(vec![entry("/src/a.c", Some("a.o"), &[])]), &CountExpectation::default());
 
-        let check = find(&sut, "non-empty-arguments");
+        let check = find(&result, "non-empty-arguments");
         assert_eq!(check.offenders.len(), 1);
         assert_eq!(check.offenders[0].file, "/src/a.c");
         assert_eq!(check.offenders[0].output, None);
@@ -299,9 +300,9 @@ mod tests {
             &[(vec![blank], Status::Fail), (vec![entry("/src/a.c", Some("a.o"), &["cc"])], Status::Pass)];
 
         for (entries, expected) in cases {
-            let sut = check(&database(entries.clone()), &CountExpectation::default());
+            let result = check(&database(entries.clone()), &CountExpectation::default());
 
-            assert_eq!(find(&sut, "non-empty-directory").status, *expected, "entries: {entries:?}");
+            assert_eq!(find(&result, "non-empty-directory").status, *expected, "entries: {entries:?}");
         }
     }
 
@@ -309,9 +310,9 @@ mod tests {
     fn byte_identical_entries_are_true_duplicates() {
         let one = entry("/src/a.c", Some("a.o"), &["cc", "-c", "/src/a.c", "-o", "a.o"]);
 
-        let sut = check(&database(vec![one.clone(), one]), &CountExpectation::default());
+        let result = check(&database(vec![one.clone(), one]), &CountExpectation::default());
 
-        let check = find(&sut, "no-true-duplicates");
+        let check = find(&result, "no-true-duplicates");
         assert_eq!(check.status, Status::Fail);
         assert_eq!(check.offenders.len(), 1);
         assert_eq!(check.offenders[0].count, Some(2));
@@ -325,9 +326,9 @@ mod tests {
             entry("/src/a.c", Some("shared.o"), &["cc", "-fPIC", "-c", "/src/a.c", "-o", "shared.o"]);
         let static_ = entry("/src/a.c", Some("static.o"), &["cc", "-c", "/src/a.c", "-o", "static.o"]);
 
-        let sut = check(&database(vec![shared, static_]), &CountExpectation::default());
+        let result = check(&database(vec![shared, static_]), &CountExpectation::default());
 
-        assert_eq!(find(&sut, "no-true-duplicates").status, Status::Pass);
+        assert_eq!(find(&result, "no-true-duplicates").status, Status::Pass);
     }
 
     #[test]
@@ -343,10 +344,10 @@ mod tests {
             let norm = Normalization { drop_dependency_flags: *drop_flags, ..Default::default() };
             db.normalize(&norm);
 
-            let sut = check(&db, &CountExpectation::default());
+            let result = check(&db, &CountExpectation::default());
 
             assert_eq!(
-                find(&sut, "no-true-duplicates").status,
+                find(&result, "no-true-duplicates").status,
                 *expected,
                 "drop_dependency_flags={drop_flags}"
             );
@@ -355,10 +356,10 @@ mod tests {
 
     #[test]
     fn entry_count_is_skipped_without_constraints() {
-        let sut =
+        let result =
             check(&database(vec![entry("/src/a.c", Some("a.o"), &["cc"])]), &CountExpectation::default());
 
-        let check = find(&sut, "entry-count");
+        let check = find(&result, "entry-count");
         assert_eq!(check.status, Status::Skipped);
         assert!(check.detail.is_none());
     }
@@ -375,9 +376,9 @@ mod tests {
             let expectation =
                 CountExpectation { expected_objects: Some(10), tolerance_pct: 20, ..Default::default() };
 
-            let sut = check(&database(entries), &expectation);
+            let result = check(&database(entries), &expectation);
 
-            assert_eq!(find(&sut, "entry-count").status, *expected, "count={count}");
+            assert_eq!(find(&result, "entry-count").status, *expected, "count={count}");
         }
     }
 
@@ -394,9 +395,9 @@ mod tests {
             let entries: Vec<Entry> =
                 (0..*count).map(|i| entry(&format!("/src/{i}.c"), None, &["cc"])).collect();
 
-            let sut = check(&database(entries), &expectation);
+            let result = check(&database(entries), &expectation);
 
-            assert_eq!(find(&sut, "entry-count").status, *expected, "count={count}");
+            assert_eq!(find(&result, "entry-count").status, *expected, "count={count}");
         }
     }
 
@@ -409,9 +410,9 @@ mod tests {
                 (0..*count).map(|i| entry(&format!("/src/{i}.c"), None, &["cc"])).collect();
             let expectation = CountExpectation { min_entries: Some(5), ..Default::default() };
 
-            let sut = check(&database(entries), &expectation);
+            let result = check(&database(entries), &expectation);
 
-            assert_eq!(find(&sut, "entry-count").status, *expected, "count={count}");
+            assert_eq!(find(&result, "entry-count").status, *expected, "count={count}");
         }
     }
 
@@ -427,16 +428,17 @@ mod tests {
             let expectation =
                 CountExpectation { expected_objects: Some(10), tolerance_pct: 0, min_entries: Some(8) };
 
-            let sut = check(&database(entries), &expectation);
+            let result = check(&database(entries), &expectation);
 
-            assert_eq!(find(&sut, "entry-count").status, *expected, "count={count}");
+            assert_eq!(find(&result, "entry-count").status, *expected, "count={count}");
         }
     }
 
     #[test]
     fn report_pass_is_false_when_any_check_fails() {
-        let sut = check(&database(vec![entry("/src/a.c", Some("a.o"), &[])]), &CountExpectation::default());
+        let result =
+            check(&database(vec![entry("/src/a.c", Some("a.o"), &[])]), &CountExpectation::default());
 
-        assert!(!sut.pass);
+        assert!(!result.pass);
     }
 }

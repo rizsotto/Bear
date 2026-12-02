@@ -119,21 +119,27 @@ mod tests {
             .arguments(vec!["gcc".to_string(), "-c".to_string(), "test.c".to_string()])
             .output("test.o");
 
-        assert!(sut.matches(&entry()));
+        let result = sut.matches(&entry());
+
+        assert!(result);
     }
 
     #[test]
     fn empty_matcher_matches_anything() {
         let sut = CompilationEntryMatcher::new();
 
-        assert!(sut.matches(&entry()));
+        let result = sut.matches(&entry());
+
+        assert!(result);
     }
 
     #[test]
     fn rejects_on_disagreeing_file() {
         let sut = CompilationEntryMatcher::new().file("/path/to/other.c");
 
-        assert!(!sut.matches(&entry()));
+        let result = sut.matches(&entry());
+
+        assert!(!result);
     }
 
     #[test]
@@ -149,6 +155,8 @@ mod tests {
             "test.c".to_string(),
         ]);
 
-        assert!(sut.matches(&value));
+        let result = sut.matches(&value);
+
+        assert!(result);
     }
 }

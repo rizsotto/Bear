@@ -336,18 +336,18 @@ mod tests {
 
     #[test]
     fn parses_arguments_form() {
-        let sut = parse(arguments_db()).unwrap();
+        let result = parse(arguments_db()).unwrap();
 
-        assert_eq!(sut.entries.len(), 1);
-        assert_eq!(sut.entries[0].arguments[0], "/usr/bin/cc");
-        assert_eq!(sut.entries[0].output.as_deref(), Some("a.o"));
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].arguments[0], "/usr/bin/cc");
+        assert_eq!(result.entries[0].output.as_deref(), Some("a.o"));
     }
 
     #[test]
     fn parses_command_form_into_arguments() {
-        let sut = parse(command_db()).unwrap();
+        let result = parse(command_db()).unwrap();
 
-        assert_eq!(sut.entries[0].arguments, vec!["/usr/bin/cc", "-c", "/work/src/a.c", "-o", "a.o"]);
+        assert_eq!(result.entries[0].arguments, vec!["/usr/bin/cc", "-c", "/work/src/a.c", "-o", "a.o"]);
     }
 
     #[test]
@@ -362,9 +362,9 @@ mod tests {
     fn missing_invocation_is_an_error() {
         let json = r#"[{"directory": "/w", "file": "/w/a.c"}]"#;
 
-        let sut = parse(json);
+        let result = parse(json);
 
-        assert!(matches!(sut, Err(CdbError::MissingInvocation { index: 0 })));
+        assert!(matches!(result, Err(CdbError::MissingInvocation { index: 0 })));
     }
 
     #[test]
@@ -566,9 +566,9 @@ mod tests {
         for (input, expected) in cases {
             let arguments: Vec<String> = input.iter().map(|s| s.to_string()).collect();
 
-            let sut = super::drop_dependency_flags(&arguments);
+            let result = super::drop_dependency_flags(&arguments);
 
-            assert_eq!(sut, *expected, "case: {input:?}");
+            assert_eq!(result, *expected, "case: {input:?}");
         }
     }
 
@@ -600,9 +600,9 @@ mod tests {
         left.normalize(&norm);
         let mut right = without_depflags;
         right.normalize(&norm);
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(sut.is_equivalent(), "report: {sut:?}");
+        assert!(result.is_equivalent(), "report: {result:?}");
     }
 
     #[test]
@@ -610,8 +610,8 @@ mod tests {
         let original = parse(arguments_db()).unwrap();
 
         let text = serialize(&original);
-        let sut = parse(&text).unwrap();
+        let result = parse(&text).unwrap();
 
-        assert_eq!(sut.entries, original.entries);
+        assert_eq!(result.entries, original.entries);
     }
 }

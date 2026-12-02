@@ -331,18 +331,18 @@ mod tests {
     fn intersection_gate_passes_when_only_extras_differ() {
         // Empty `differing` and a non-empty match set (matched > 0): the extras
         // are advisory under intersection, but still fail the default gate.
-        let sut = report_with_extras_only();
+        let report = report_with_extras_only();
 
-        assert!(gate_succeeds(&sut, true, 2));
-        assert!(!gate_succeeds(&sut, false, 2));
+        assert!(gate_succeeds(&report, true, 2));
+        assert!(!gate_succeeds(&report, false, 2));
     }
 
     #[test]
     fn intersection_gate_fails_when_differing_is_non_empty() {
-        let sut = report_with_differing_only();
+        let report = report_with_differing_only();
 
-        assert!(!gate_succeeds(&sut, true, 1));
-        assert!(!gate_succeeds(&sut, false, 1));
+        assert!(!gate_succeeds(&report, true, 1));
+        assert!(!gate_succeeds(&report, false, 1));
     }
 
     #[test]
@@ -350,9 +350,9 @@ mod tests {
         // The same extras-only report, but with zero matched TUs (everything in
         // A is exclusive to A): the intersection is vacuous, so the gate must
         // not pass despite an empty `differing` set.
-        let sut = report_with_extras_only();
+        let report = report_with_extras_only();
 
-        assert!(!gate_succeeds(&sut, true, 0));
+        assert!(!gate_succeeds(&report, true, 0));
     }
 
     #[test]
@@ -360,11 +360,11 @@ mod tests {
         // Side A had three entries; one fell into only_in_a, so two matched.
         let report = report_with_extras_only();
 
-        let sut = Summary::from_report(&report, 3);
+        let result = Summary::from_report(&report, 3);
 
-        assert_eq!(sut.matched, 2);
-        assert_eq!(sut.only_in_a, 1);
-        assert_eq!(sut.only_in_b, 1);
-        assert_eq!(sut.differing, 0);
+        assert_eq!(result.matched, 2);
+        assert_eq!(result.only_in_a, 1);
+        assert_eq!(result.only_in_b, 1);
+        assert_eq!(result.differing, 0);
     }
 }

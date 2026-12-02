@@ -95,13 +95,13 @@ mod tests {
     fn line_round_trips_tricky_tokens_through_shell_words() {
         // An argument with a space and one with a quote must come back intact when
         // a consumer parses the emitted line, which is what `eval set --` relies on.
-        let sut = entry("/build dir", &["cc", "-DMSG=a b", "-DQ=\"x\"", "-c", "/src/a.c"]);
+        let tricky = entry("/build dir", &["cc", "-DMSG=a b", "-DQ=\"x\"", "-c", "/src/a.c"]);
 
-        let line = to_line(&sut);
-        let parsed = shell_words::split(&line).unwrap();
+        let result = to_line(&tricky);
+        let parsed = shell_words::split(&result).unwrap();
 
-        let mut expected = vec![sut.directory.clone()];
-        expected.extend(sut.arguments.clone());
+        let mut expected = vec![tricky.directory.clone()];
+        expected.extend(tricky.arguments.clone());
         assert_eq!(parsed, expected);
     }
 
@@ -109,18 +109,18 @@ mod tests {
     fn count_larger_than_database_returns_all() {
         let db = database(vec![entry("/b", &["cc"]), entry("/b", &["cc"])]);
 
-        let sut = select(&db, 10, None);
+        let result = select(&db, 10, None);
 
-        assert_eq!(sut.len(), 2);
+        assert_eq!(result.len(), 2);
     }
 
     #[test]
     fn count_zero_returns_nothing() {
         let db = database(vec![entry("/b", &["cc"]), entry("/b", &["cc"])]);
 
-        let sut = select(&db, 0, None);
+        let result = select(&db, 0, None);
 
-        assert!(sut.is_empty());
+        assert!(result.is_empty());
     }
 
     #[test]
@@ -132,21 +132,23 @@ mod tests {
         let split = entry("/b", &["cc", "-I", "/build/x", "-c", "/src/c.c"]);
         let db = database(vec![attached.clone(), clean.clone(), split.clone()]);
 
-        let sut = select(&db, 3, Some(&PathBuf::from("/build")));
+        let result = select(&db, 3, Some(&PathBuf::from("/build")));
 
         // Clean entry first; the two build-dir entries keep their original order.
-        assert_eq!(sut[0].file, clean.file);
-        assert_eq!(sut[0].arguments, clean.arguments);
-        assert_eq!(sut[1].arguments, attached.arguments);
-        assert_eq!(sut[2].arguments, split.arguments);
+        assert_eq!(result[0].file, clean.file);
+        assert_eq!(result[0].arguments, clean.arguments);
+        assert_eq!(result[1].arguments, attached.arguments);
+        assert_eq!(result[2].arguments, split.arguments);
     }
 
     #[test]
     fn build_dir_does_not_match_sibling_prefix() {
         // `/buildother` must not count as an include under `/build`.
-        let sut = entry("/b", &["cc", "-I/buildother/x", "-c", "/src/a.c"]);
+        let sibling = entry("/b", &["cc", "-I/buildother/x", "-c", "/src/a.c"]);
 
-        assert!(!has_include_under(&sut.arguments, Path::new("/build")));
+        let result = has_include_under(&sibling.arguments, Path::new("/build"));
+
+        assert!(!result);
     }
 
     #[test]
@@ -158,9 +160,9 @@ mod tests {
         let dirty2 = entry("/b", &["cc", "-I/build/h", "-c", "/src/c.c"]);
         let db = database(vec![dirty1, clean, dirty2]);
 
-        let sut = select(&db, 3, Some(&PathBuf::from("/build")));
+        let result = select(&db, 3, Some(&PathBuf::from("/build")));
 
-        assert_eq!(sut.len(), 3);
+        assert_eq!(result.len(), 3);
     }
 
     #[test]

@@ -186,9 +186,9 @@ mod tests {
         let left = db(&format!("[{}, {}]", entry_a(), entry_b()));
         let right = db(&format!("[{}, {}]", entry_a(), entry_b()));
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(sut.is_equivalent(), "report: {sut:?}");
+        assert!(result.is_equivalent(), "report: {result:?}");
     }
 
     #[test]
@@ -196,9 +196,9 @@ mod tests {
         let left = db(&format!("[{}, {}]", entry_a(), entry_b()));
         let right = db(&format!("[{}, {}]", entry_b(), entry_a()));
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(sut.is_equivalent(), "report: {sut:?}");
+        assert!(result.is_equivalent(), "report: {result:?}");
     }
 
     #[test]
@@ -226,9 +226,9 @@ mod tests {
             ..Default::default()
         });
 
-        let sut = compare(&normalized_left, &right);
+        let result = compare(&normalized_left, &right);
 
-        assert!(sut.is_equivalent(), "report: {sut:?}");
+        assert!(result.is_equivalent(), "report: {result:?}");
     }
 
     #[test]
@@ -236,13 +236,13 @@ mod tests {
         let left = db(&format!("[{}, {}]", entry_a(), entry_b()));
         let right = db(&format!("[{}]", entry_b()));
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(!sut.is_equivalent());
-        assert_eq!(sut.only_in_a.len(), 1);
-        assert_eq!(sut.only_in_a[0].file, "/w/a.c");
-        assert!(sut.only_in_b.is_empty());
-        assert!(sut.differing.is_empty());
+        assert!(!result.is_equivalent());
+        assert_eq!(result.only_in_a.len(), 1);
+        assert_eq!(result.only_in_a[0].file, "/w/a.c");
+        assert!(result.only_in_b.is_empty());
+        assert!(result.differing.is_empty());
     }
 
     #[test]
@@ -250,13 +250,13 @@ mod tests {
         let left = db(&format!("[{}]", entry_a()));
         let right = db(&format!("[{}, {}]", entry_a(), entry_b()));
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(!sut.is_equivalent());
-        assert_eq!(sut.only_in_b.len(), 1);
-        assert_eq!(sut.only_in_b[0].file, "/w/b.c");
-        assert!(sut.only_in_a.is_empty());
-        assert!(sut.differing.is_empty());
+        assert!(!result.is_equivalent());
+        assert_eq!(result.only_in_b.len(), 1);
+        assert_eq!(result.only_in_b[0].file, "/w/b.c");
+        assert!(result.only_in_a.is_empty());
+        assert!(result.differing.is_empty());
     }
 
     #[test]
@@ -268,15 +268,15 @@ mod tests {
             r#"[{"directory": "/w", "file": "/w/a.c", "arguments": ["cc", "-O2", "-c", "a.c"], "output": "a.o"}]"#,
         );
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert!(!sut.is_equivalent());
-        assert!(sut.only_in_a.is_empty());
-        assert!(sut.only_in_b.is_empty());
-        assert_eq!(sut.differing.len(), 1);
-        assert_eq!(sut.differing[0].file, "/w/a.c");
-        assert_eq!(sut.differing[0].a_arguments, vec!["cc", "-O0", "-c", "a.c"]);
-        assert_eq!(sut.differing[0].b_arguments, vec!["cc", "-O2", "-c", "a.c"]);
+        assert!(!result.is_equivalent());
+        assert!(result.only_in_a.is_empty());
+        assert!(result.only_in_b.is_empty());
+        assert_eq!(result.differing.len(), 1);
+        assert_eq!(result.differing[0].file, "/w/a.c");
+        assert_eq!(result.differing[0].a_arguments, vec!["cc", "-O0", "-c", "a.c"]);
+        assert_eq!(result.differing[0].b_arguments, vec!["cc", "-O2", "-c", "a.c"]);
     }
 
     #[test]
@@ -290,14 +290,14 @@ mod tests {
             r#"[{"directory": "/w/b", "file": "/w/a.c", "arguments": ["cc", "-c", "a.c"], "output": "a.o"}]"#,
         );
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert_eq!(sut.differing.len(), 1, "report: {sut:?}");
-        assert_eq!(sut.differing[0].a_directory, "/w/a");
-        assert_eq!(sut.differing[0].b_directory, "/w/b");
-        assert_eq!(sut.differing[0].a_arguments, sut.differing[0].b_arguments);
-        assert!(sut.only_in_a.is_empty());
-        assert!(sut.only_in_b.is_empty());
+        assert_eq!(result.differing.len(), 1, "report: {result:?}");
+        assert_eq!(result.differing[0].a_directory, "/w/a");
+        assert_eq!(result.differing[0].b_directory, "/w/b");
+        assert_eq!(result.differing[0].a_arguments, result.differing[0].b_arguments);
+        assert!(result.only_in_a.is_empty());
+        assert!(result.only_in_b.is_empty());
     }
 
     #[test]
@@ -305,10 +305,10 @@ mod tests {
         let left = db(&format!("[{}, {}]", entry_a(), entry_a()));
         let right = db(&format!("[{}]", entry_a()));
 
-        let sut = compare(&left, &right);
+        let result = compare(&left, &right);
 
-        assert_eq!(sut.only_in_a.len(), 1);
-        assert!(sut.only_in_b.is_empty());
+        assert_eq!(result.only_in_a.len(), 1);
+        assert!(result.only_in_b.is_empty());
     }
 
     #[test]
@@ -316,8 +316,8 @@ mod tests {
         let left = db(&format!("[{}]", entry_a()));
         let right = db(&format!("[{}]", entry_a()));
 
-        let sut = compare(&left, &right).to_human();
+        let result = compare(&left, &right).to_human();
 
-        assert_eq!(sut, "databases are equivalent\n");
+        assert_eq!(result, "databases are equivalent\n");
     }
 }
