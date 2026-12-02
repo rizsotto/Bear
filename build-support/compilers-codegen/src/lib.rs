@@ -522,26 +522,26 @@ mod tests {
 
     #[test]
     fn count_rest_needs_an_exact_token() {
-        let m = FlagMatch { pattern: "-Wl,*".to_string(), count: Some(Count::Rest) };
+        let sut = FlagMatch { pattern: "-Wl,*".to_string(), count: Some(Count::Rest) };
 
-        let sut = m.validate();
+        let result = sut.validate();
 
-        assert!(sut.is_err());
+        assert!(result.is_err());
     }
 
     #[test]
     fn count_rest_cannot_name_a_file() {
-        for result in ["output", "input"] {
-            let entry = FlagEntry {
+        for rule_result in ["output", "input"] {
+            let sut = FlagEntry {
                 match_: FlagMatch { pattern: "/link".to_string(), count: Some(Count::Rest) },
-                result: result.to_string(),
+                result: rule_result.to_string(),
                 pass: None,
                 language: None,
             };
 
-            let sut = entry.validate();
+            let result = sut.validate();
 
-            assert!(sut.is_err(), "case {result}");
+            assert!(result.is_err(), "case {rule_result}");
         }
     }
 
@@ -555,9 +555,9 @@ mod tests {
         ];
 
         for (yaml, expected) in cases {
-            let sut = serde_saphyr::from_str::<FlagMatch>(yaml).ok().map(|m| m.count);
+            let result = serde_saphyr::from_str::<FlagMatch>(yaml).ok().map(|m| m.count);
 
-            assert_eq!(sut, expected, "case {yaml}");
+            assert_eq!(result, expected, "case {yaml}");
         }
     }
 
@@ -572,9 +572,9 @@ mod tests {
         ];
 
         for (pass, expected) in cases {
-            let sut = rule_to_rust("output", pass, None).unwrap();
+            let result = rule_to_rust("output", pass, None).unwrap();
 
-            assert_eq!(sut, expected, "case {pass:?}");
+            assert_eq!(result, expected, "case {pass:?}");
         }
     }
 
@@ -592,10 +592,10 @@ mod tests {
             ("sets_language", None, "RuleKind::SetsLanguage"),
         ];
 
-        for (result, language, expected) in cases {
-            let sut = rule_to_rust(result, None, language).unwrap();
+        for (rule_result, language, expected) in cases {
+            let result = rule_to_rust(rule_result, None, language).unwrap();
 
-            assert_eq!(sut, expected, "case {result} {language:?}");
+            assert_eq!(result, expected, "case {rule_result} {language:?}");
         }
     }
 
@@ -611,33 +611,33 @@ mod tests {
             ("sets_language_of_call", Some("c\"x")),
         ];
 
-        for (result, language) in cases {
-            let entry = FlagEntry {
+        for (rule_result, language) in cases {
+            let sut = FlagEntry {
                 match_: FlagMatch { pattern: "-x".to_string(), count: None },
-                result: result.to_string(),
+                result: rule_result.to_string(),
                 pass: None,
                 language: language.map(str::to_string),
             };
 
-            let sut = entry.validate();
+            let result = sut.validate();
 
-            assert!(sut.is_err(), "case {result} {language:?}");
+            assert!(result.is_err(), "case {rule_result} {language:?}");
         }
     }
 
     #[test]
     fn sets_language_needs_one_following_token() {
         for count in [None, Some(Count::Fixed(0)), Some(Count::Rest)] {
-            let entry = FlagEntry {
+            let sut = FlagEntry {
                 match_: FlagMatch { pattern: "-x".to_string(), count },
                 result: "sets_language".to_string(),
                 pass: None,
                 language: None,
             };
 
-            let sut = entry.validate();
+            let result = sut.validate();
 
-            assert!(sut.is_err(), "case {count:?}");
+            assert!(result.is_err(), "case {count:?}");
         }
     }
 
@@ -666,17 +666,17 @@ mod tests {
             ("input", "compiling"),
         ];
 
-        for (result, pass) in cases {
-            let entry = FlagEntry {
+        for (rule_result, pass) in cases {
+            let sut = FlagEntry {
                 match_: FlagMatch { pattern: "-x".to_string(), count: None },
-                result: result.to_string(),
+                result: rule_result.to_string(),
                 pass: Some(pass.to_string()),
                 language: None,
             };
 
-            let sut = entry.validate();
+            let result = sut.validate();
 
-            assert!(sut.is_err(), "case {result} {pass}");
+            assert!(result.is_err(), "case {rule_result} {pass}");
         }
     }
 
@@ -977,9 +977,9 @@ mod tests {
     fn env_entry_with_an_effect_key_is_rejected() {
         let yaml = "variable: CPATH\neffect: configures_preprocessing\nmapping:\n  flag: \"-I\"\n  separator: path\n";
 
-        let sut = serde_saphyr::from_str::<EnvEntry>(yaml);
+        let result = serde_saphyr::from_str::<EnvEntry>(yaml);
 
-        assert!(sut.is_err());
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1065,18 +1065,18 @@ mod tests {
         let compiler_files = load_compiler_files().unwrap();
         let launcher_tables = load_launcher_tables(&compilers_dir(), false).unwrap();
 
-        let sut = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap();
+        let result = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap();
 
         // Every discovered compiler id appears; no launcher name does, since
         // a launcher is never a family.
         for compiler_file in &compiler_files {
-            assert!(sut.contains(&format!("\"{}\"", compiler_file.id)), "missing id {}", compiler_file.id);
+            assert!(result.contains(&format!("\"{}\"", compiler_file.id)), "missing id {}", compiler_file.id);
         }
         for launcher in ["ccache", "distcc", "icecc", "sccache"] {
-            assert!(!sut.contains(&format!("\"{}\"", launcher)), "unexpected launcher {launcher}");
+            assert!(!result.contains(&format!("\"{}\"", launcher)), "unexpected launcher {launcher}");
         }
-        assert!(sut.contains("KNOWN_IDS"));
-        assert!(!sut.contains("LAUNCHER_AS_NAMES"));
+        assert!(result.contains("KNOWN_IDS"));
+        assert!(!result.contains("LAUNCHER_AS_NAMES"));
     }
 
     #[test]
