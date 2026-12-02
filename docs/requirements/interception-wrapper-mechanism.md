@@ -95,7 +95,7 @@ must be listed too.
 
 **PATH ordering conflicts** (issue #445): the wrapper directory must be
 first in PATH. A masquerade directory such as ccache's can conflict
-with it. Resolving past masquerade launchers is owned by
+with it. Resolving past masquerade links is owned by
 `interception-wrapper-recursion`.
 
 **Wrapper directory lifetime** (issue #654): Bear removes the wrapper

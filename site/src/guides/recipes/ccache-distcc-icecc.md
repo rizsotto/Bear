@@ -102,8 +102,8 @@ launcher.
 ## The recursion hazard, and how Bear avoids it
 
 Wrapper mode works by prepending its own directory of compiler-named
-executables to `PATH`. A masquerade launcher does the same thing for its
-own purpose. If Bear recorded the masquerade launcher's path as "the
+executables to `PATH`. A masquerade directory does the same thing for its
+own purpose. If Bear recorded the masquerade link's path as "the
 compiler" instead of resolving past it, the two directories would look
 each other up indefinitely: Bear's wrapper would call the masquerade
 symlink, which would search `PATH` for the real compiler, find Bear's
@@ -112,7 +112,7 @@ its lookup `PATH` past any masquerade directory before recording what a
 bare compiler name points to, so the real compiler is what gets wrapped
 and recorded, never the masquerade link or Bear's own wrapper. Detection
 is a filesystem check (does the resolved path's target look like a known
-launcher binary), not a subprocess probe, and it only changes what Bear
+masquerade tool), not a subprocess probe, and it only changes what Bear
 resolves, not the build's own child environment: a build that actually
 wants ccache's caching behavior for other invocations still gets it.
 Setting `CCACHE_COMPILER` or `CCACHE_PATH`, or stripping the masquerade
