@@ -17,7 +17,8 @@
 
 use anyhow::{Context, Result, bail};
 use intercept::Execution;
-use intercept::reporter::{Reporter, ReporterFactory};
+use intercept::reporter::Reporter;
+use intercept::wire::SocketReporter;
 use intercept_supervisor::supervise::{exit_like, signals, supervise};
 use intercept_supervisor::wrapper::{CONFIG_FILENAME, WrapperConfig, WrapperConfigReader};
 
@@ -73,7 +74,7 @@ fn command_from_execution(execution: Execution) -> Result<std::process::Command>
 
 /// Report the execution to the remote collector.
 fn report(config: &WrapperConfig, real_execution: &Execution) -> Result<()> {
-    let reporter = ReporterFactory::create(config.collector_address.clone());
+    let reporter = SocketReporter::new(config.collector_address.clone());
     reporter.report(real_execution.clone())?;
 
     Ok(())

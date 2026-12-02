@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The `Reporter` trait that agents use to send an execution to the
-//! collector, the error type of a failed report, and the factory that builds
-//! the socket-based reporter.
+//! collector, and the error type of a failed report.
 
 use crate::Execution;
-use crate::wire::{Address, SocketReporter};
 use thiserror::Error;
 
 /// Trait for reporting intercepted executions to a remote collector.
@@ -23,16 +21,4 @@ pub enum ReporterError {
     Serialization(#[from] serde_json::Error),
     #[error("Network error: {0}")]
     Network(#[from] std::io::Error),
-}
-
-/// Factory for creating reporter instances.
-pub struct ReporterFactory;
-
-impl ReporterFactory {
-    /// Creates a new socket-based reporter for the given collector address.
-    ///
-    /// The created reporter is not connected yet; it only stores the destination address.
-    pub fn create(address: Address) -> SocketReporter {
-        SocketReporter::new(address)
-    }
 }

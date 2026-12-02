@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ctor::ctor;
 use intercept::Execution;
-use intercept::reporter::{Reporter, ReporterFactory};
+use intercept::reporter::Reporter;
 use intercept::wire::SocketReporter;
 use libc::{RTLD_NEXT, c_char, c_int};
 #[cfg(any(
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn rust_session_init(envp: *const *const c_char) {
 
     // Initialize the reporter from the captured destination
     if let Some(address) = destination {
-        let reporter = ReporterFactory::create(address);
+        let reporter = SocketReporter::new(address);
         if REPORTER.set(reporter).is_err() {
             log::warn!("Reporter already initialized, ignoring duplicate init");
         }
