@@ -112,7 +112,7 @@ fn escape(s: &str) -> String {
 /// Generate the compiler-id data needed to resolve the config `as:` field:
 /// `KNOWN_IDS` (every real compiler family's `compiler.id`, in discovery
 /// order) and `LAUNCHER_AS_NAMES` (the launcher basenames that also resolve to
-/// the one wrapper kind). Both are the sole accepted `as:` spellings; there
+/// the one launcher kind). Both are the sole accepted `as:` spellings; there
 /// are no aliases (see `compiler-family-definition`).
 ///
 /// Emitted as `pub(crate)` statics for the semantic analysis module to
@@ -132,9 +132,9 @@ pub fn generate_compiler_ids(
     launcher_names.sort_unstable();
     launcher_names.dedup();
 
-    // A compiler id must not collide with a wrapper `as:` spelling. Spelling
+    // A compiler id must not collide with a launcher `as:` spelling. Spelling
     // resolution maps "wrapper" and every launcher basename to the
-    // wrapper kind BEFORE consulting KNOWN_IDS, so a colliding compiler id
+    // launcher kind BEFORE consulting KNOWN_IDS, so a colliding compiler id
     // would be silently shadowed -- `as: <id>` would resolve to the launcher.
     // Reject it at codegen with a clear message.
     for &id in &ids {

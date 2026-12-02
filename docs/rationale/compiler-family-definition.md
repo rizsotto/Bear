@@ -44,7 +44,7 @@ A compiler family is defined only by its YAML file. Codegen finds the
 files by scanning the directory, derives every generated name from the
 file stem, and emits the family registry and the id list. `CompilerType`
 has two variants: a compiler carrying an id checked against the
-generated list, or a wrapper. A family that `extends` another is
+generated list, or a launcher. A family that `extends` another is
 recognized before it. `source_mode` and `response_file_syntax` are YAML
 data; what each value means stays in code.
 
@@ -52,7 +52,7 @@ Each family accepts one `as:` spelling: its `compiler.id`, verbatim, in
 the YAML, the generated data, `--print-compilers`, and config parsing. A
 launcher has no `compiler.id`, so its basename is the accepted spelling.
 The basenames are generated from the launcher YAML too, and resolve to
-the wrapper kind like `wrapper` does. The config
+the launcher kind like `wrapper` does. The config
 schema keeps the string the user wrote. Bear resolves it once at
 startup, in every mode that reads configuration, against the generated
 ids. So a typo fails before any build runs or input is read, and the

@@ -67,7 +67,7 @@ Interception itself has two methods, selectable in the configuration
 file. **Preload** (the default on Linux and the BSDs) injects a small
 library into every process the build starts and observes its `exec()`
 calls. **Wrapper** (the default on macOS and Windows) substitutes the
-known compilers with a reporting wrapper executable. Preload is
+known compilers with Bear's wrapper executable. Preload is
 transparent to the build but cannot observe statically linked
 executables, and it is unavailable on Windows and on macOS while
 System Integrity Protection is enabled; forcing it there is a startup
@@ -580,7 +580,7 @@ session, so the terminal treats Bear and the build as one job. Ctrl-C,
 Ctrl-Z, terminal input and closing the terminal work as they do without
 Bear. A signal that was ignored when Bear started stays ignored for the
 build, except `SIGPIPE` and `SIGCHLD`, which the build always starts with
-at their default action. The compiler wrapper follows the same rules.
+at their default action. `bear-wrapper` follows the same rules.
 
 While the build runs, a termination signal belongs to the build. Bear
 passes `SIGHUP`, `SIGINT`, `SIGQUIT` and `SIGTERM` on to the process it

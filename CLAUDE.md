@@ -122,6 +122,9 @@ document. Why: `docs/rationale/launchers-and-compiler-wrappers.md`.
 - **Compiler wrapper**: a tool that is itself the compiler command and
   hides the real compiler (`mpicc`, the HPE Cray `CC`). Bear records it
   as invoked.
+- **Masquerade**: a launcher invoked through a compiler-named symlink
+  (`/usr/lib/ccache/gcc`). It is still a launcher, but Bear records it
+  as invoked, as for a compiler wrapper.
 - **Wrapper mechanism**: Bear's own interception; its program is
   `bear-wrapper`. Never just "wrapper" where it could be read as one of
   the above.

@@ -3,17 +3,17 @@
 ## Context
 
 With the wrapper mechanism, a compiler env var or PATH discovery can resolve to a
-masquerade wrapper (ccache, distcc, icecc, ...) rather than the real
-compiler. If Bear records that path, the build loops the wrapper into
+masquerade launcher (ccache, distcc, icecc, ...) rather than the real
+compiler. If Bear records that path, the build loops the launcher into
 itself. Several fixes were considered before settling on "resolve past
 the masquerade dir and record the real compiler".
 
-How the loop arises: masquerade wrappers (ccache, distcc, icecream,
-colorgcc, buildcache) install a directory of symlinks named after real
+How the loop arises: tools that masquerade as a compiler (ccache,
+distcc, icecream, colorgcc, buildcache) install a directory of symlinks named after real
 compilers and prepend it to PATH; a bare `gcc` then resolves to the
-wrapper, which looks up the real compiler further along PATH (skipping
+launcher, which looks up the real compiler further along PATH (skipping
 its own symlinks) and forwards the call. Bear's wrapper mechanism prepends
-its own directory of compiler-named links to PATH as well. A wrapper
+its own directory of compiler-named links to PATH as well. A launcher
 that recognises itself only by symlink comparison cannot tell Bear's
 link from a real compiler, selects it as the "real" `gcc`, and the two
 forward to each other without end. distcc avoids that specific loop by
@@ -34,7 +34,7 @@ Options considered:
   what the chosen fix does, making `CCACHE_COMPILER` redundant. It is
   also ccache-specific and would not help icecc or distcc.
 - **`CCACHE_PATH` set to PATH minus `.bear/`.** Rejected: ccache-specific
-  (no equivalent for other wrappers), still requires enumerating a safe
+  (no equivalent for other launchers), still requires enumerating a safe
   PATH, and does not address Bear's config pointing at the wrong
   executable.
 - **Removing masquerade directories from the child's PATH.** Rejected as
@@ -51,21 +51,21 @@ child's PATH or set ccache-specific variables.
 
 ## Consequences
 
-Detecting a masquerade wrapper by resolving the symlink of the
+Detecting a masquerade launcher by resolving the symlink of the
 discovered path, rather than matching a list of known directory
 locations, covers distribution-local masquerade setups automatically:
-any installer that symlinks compiler names to a wrapper binary is
+any installer that symlinks compiler names to a launcher binary is
 caught, with no per-distro path table to maintain. The cost is missing
 a masquerade installed as a shell script or hard copy, which no major
 distro ships.
 
-The set of wrapper names is fixed, and no subprocess is spawned to
-identify a wrapper. Detection stays a cheap filesystem check that runs
+The set of launcher names is fixed, and no subprocess is spawned to
+identify a launcher. Detection stays a cheap filesystem check that runs
 nothing untrusted. The cost is missing uncommon or locally built
-wrappers.
+launchers.
 
 While Bear observes a build, the wrapped compilers bypass the
-masquerade wrapper, so ccache and its kin do not run for them. That is
+masquerade launcher, so ccache and its kin do not run for them. That is
 intended: Bear observes the build, it does not speed it up.
 
 ## References

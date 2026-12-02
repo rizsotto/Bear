@@ -67,7 +67,7 @@ file.
 library into every process the build starts and observes its
 \f[CR]exec()\f[R] calls.
 \f[B]Wrapper\f[R] (the default on macOS and Windows) substitutes the
-known compilers with a reporting wrapper executable.
+known compilers with Bear\(cqs wrapper executable.
 Preload is transparent to the build but cannot observe statically linked
 executables, and it is unavailable on Windows and on macOS while System
 Integrity Protection is enabled; forcing it there is a startup error
@@ -655,7 +655,7 @@ do without Bear.
 A signal that was ignored when Bear started stays ignored for the build,
 except \f[CR]SIGPIPE\f[R] and \f[CR]SIGCHLD\f[R], which the build always
 starts with at their default action.
-The compiler wrapper follows the same rules.
+\f[CR]bear\-wrapper\f[R] follows the same rules.
 .PP
 While the build runs, a termination signal belongs to the build.
 Bear passes \f[CR]SIGHUP\f[R], \f[CR]SIGINT\f[R], \f[CR]SIGQUIT\f[R] and

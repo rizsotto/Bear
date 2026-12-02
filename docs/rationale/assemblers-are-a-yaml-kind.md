@@ -8,7 +8,7 @@ a.asm` got a link step next to its compile step. The compile entry was
 right, but the call shape was wrong.
 
 The family YAML needs to say this. The `type:` field is already a closed
-kind enum (`compiler`, `wrapper`), so there are two natural places.
+kind enum (`compiler`, `launcher`), so there are two natural places.
 
 Options considered:
 

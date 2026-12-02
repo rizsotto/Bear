@@ -39,8 +39,8 @@ name the build invoked, exactly as executed.
   entry for `hello.f90` whose arguments start with `gfortran`, parsed
   with GCC flag semantics. The assembler, Fortran, and Swift families
   follow the same shape with their own sources and flags.
-- Each entry records the compiler and arguments as invoked. A wrapper or
-  driver is never expanded to the underlying compiler command. Compiler
+- Each entry records the compiler and arguments as invoked. A compiler
+  wrapper or driver is never expanded to the underlying compiler command. Compiler
   launchers are the exception; they are owned by
   `recognition-compiler-launchers`.
 - **Given** an event file with an info-only execution, **when** Bear
@@ -49,7 +49,7 @@ name the build invoked, exactly as executed.
   `output-compilation-entries`. The MPI wrappers' own wrapper-info
   options (for example `mpicc -showme`) are this requirement's addition
   to it.
-- A value-carrying wrapper or driver option never swallows a following
+- A value-carrying compiler wrapper or driver option never swallows a following
   source file, and its token is kept verbatim in the arguments.
 - **Given** an event file with an `mpicc -cc=gcc -c hello.c` execution,
   **when** Bear runs in semantic mode, **then** the database holds one
@@ -101,7 +101,7 @@ name the build invoked, exactly as executed.
   - `ml`, `ml64` (MASM)
 - The ambiguous names `cc`, `c++`, and `CC` are owned by
   `recognition-ambiguous-name-probe`.
-- When the preload mechanism reports both a driver or wrapper and the
+- When the preload mechanism reports both a driver or compiler wrapper and the
   child compiler it runs for one source, the pair collapses to one entry
   that keeps the driver invocation. That is owned by
   `output-duplicate-detection`.

@@ -9,7 +9,7 @@ Clang's `-Xclang <arg>` consumes the next argv slot and GCC's does not),
 so source/output detection mis-parses.
 
 A masquerade link (`/usr/lib/ccache/cc` -> `ccache`) adds a twist. It
-canonicalizes to the wrapper, but the recognition regex sees only the
+canonicalizes to the launcher, but the recognition regex sees only the
 invoked basename (`cc`), and the launcher interpreter cannot unwrap it,
 because argv has no inner compiler token. If the probe does not classify
 it, the event is dropped. A masquerade binary answers `--version` in the
@@ -29,7 +29,7 @@ Options considered:
 - **Per-invocation probe** ([PR #695](https://github.com/rizsotto/Bear/pull/695)):
   run `--version` on every invocation. Rejected: it costs a `fork+exec`
   per compiler call, where a cache costs one or two per build.
-- **Do not probe masquerade links**, for fear of the wrapper's own
+- **Do not probe masquerade links**, for fear of the launcher's own
   banner. Rejected: the fear is unfounded (see above), and the events
   would be silently dropped.
 - **Cached version probe as the sole classifier**: run the executable
@@ -65,7 +65,7 @@ because its answer depends on the name it was called by.
 - Caching per canonical path keeps the cost at one or two `fork+exec`
   pairs per clean build rather than per invocation. Masquerade links are the
   one exception: the canonical key would collapse different masquerade
-  names (`cc`, `c++`) onto the wrapper binary whose behavior depends on
+  names (`cc`, `c++`) onto the launcher binary whose behavior depends on
   argv[0], so those cache under the invoked path.
 - Probing through a masquerade link keeps the loud-not-wrong property:
   unrecognizable passthrough output (an exotic wrapper printing its own

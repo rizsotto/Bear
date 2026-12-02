@@ -8,7 +8,7 @@ status: implemented
 With the preload mechanism, Bear injects a shared library into every
 process the build starts, and so sees every program execution during
 the build. The user does not change the build system or install
-compiler wrappers; any build tool that spawns compilers works. Linux and
+wrapper executables; any build tool that spawns compilers works. Linux and
 the BSDs use `LD_PRELOAD`; macOS uses `DYLD_INSERT_LIBRARIES`. Which
 mechanism runs is owned by `interception-mechanism-selection`, and so
 is the promise that interception leaves the build's output alone. How a

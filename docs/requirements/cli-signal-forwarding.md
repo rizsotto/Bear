@@ -7,7 +7,7 @@ status: implemented
 
 Bear adds nothing and removes nothing. A signal reaches the build as it
 would without Bear, and Bear reports the build's end as its own. This
-holds in every mode that runs a build, and for the wrapper.
+holds in every mode that runs a build, and for `bear-wrapper`.
 
 While a build runs, a termination signal belongs to the build. Bear
 passes it on to the process it started, unless the terminal already
@@ -88,8 +88,8 @@ owned by
 - **Given** a build under Bear, **when** it runs, **then** the build is
   in the process group and the session of Bear, as it would be without
   Bear.
-- **Given** the wrapper and a compiler call, **when** a termination
-  signal reaches the wrapper, **then** the wrapper follows the same
+- **Given** `bear-wrapper` and a compiler call, **when** a termination
+  signal reaches it, **then** `bear-wrapper` follows the same
   rules as Bear: it passes the signal on to the compiler, sends no
   signal of its own, and waits for the compiler.
 - **Given** Windows, **when** Ctrl-C reaches Bear while a build runs,

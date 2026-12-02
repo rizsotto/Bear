@@ -172,7 +172,7 @@ impl BuildEnvironment {
     ///
     /// This function scans all directories in the PATH environment variable and applies
     /// the provided predicate to each executable file found. Executables that match
-    /// the predicate are returned. Masquerade wrappers (ccache, distcc, ...) are
+    /// the predicate are returned. Masquerade launchers (ccache, distcc, ...) are
     /// filtered out so that the registered compiler is always the real one; the
     /// iteration continues past them to find the next candidate on PATH.
     fn compiler_candidates<P>(context: &context::Context, predicate: P) -> impl Iterator<Item = PathBuf>
@@ -203,14 +203,14 @@ impl BuildEnvironment {
     ///
     /// Handles three cases:
     /// - Absolute path: returned as-is (not canonicalized); if the path is a
-    ///   masquerade wrapper, falls back to resolving the basename via PATH.
+    ///   masquerade launcher, falls back to resolving the basename via PATH.
     /// - Relative path (contains directory component): joined with cwd; same
     ///   masquerade fallback applies.
-    /// - Bare name: resolved via PATH, skipping masquerade wrapper
+    /// - Bare name: resolved via PATH, skipping masquerade launcher
     ///   directories (ccache, distcc, icecc, colorgcc, buildcache).
     ///
     /// Returns `None` if the program cannot be found or every resolution
-    /// lands on a masquerade wrapper with no real compiler past it.
+    /// lands on a masquerade launcher with no real compiler past it.
     fn resolve_program_path(context: &context::Context, value: &str) -> Option<PathBuf> {
         let name = value.trim();
         if name.is_empty() {
@@ -224,8 +224,8 @@ impl BuildEnvironment {
         // not canonicalize here because that resolves symlinks and can change
         // the filename (e.g. /usr/bin/gcc -> /usr/bin/x86_64-linux-gnu-gcc-13),
         // breaking wrapper name matching. If the supplied path IS a masquerade
-        // wrapper, fall back to resolving the basename via PATH so we do not
-        // register a wrapper that loops (see interception-wrapper-recursion).
+        // launcher, fall back to resolving the basename via PATH so we do not
+        // register a Bear wrapper that loops (see interception-wrapper-recursion).
         let supplied: Option<PathBuf> = if path.is_absolute() {
             Some(path)
         } else if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
@@ -247,7 +247,7 @@ impl BuildEnvironment {
             return resolve_past_masquerade_wrappers(basename, &search_path, &context.current_directory);
         }
 
-        // Bare name: resolve via PATH, skipping masquerade wrappers.
+        // Bare name: resolve via PATH, skipping masquerade launchers.
         resolve_past_masquerade_wrappers(name, &search_path, &context.current_directory)
     }
 
@@ -391,14 +391,14 @@ fn parse_program_env_value(value: &str) -> Option<(String, Vec<String>)> {
     Some((program, tokens.collect()))
 }
 
-/// Known masquerade wrappers. A directory full of symlinks named after
+/// Programs known to masquerade as a compiler. A directory full of symlinks named after
 /// compilers, where each symlink resolves to one of these binaries, is a
 /// masquerade directory; Bear skips such directories when resolving the real
 /// compiler. See `interception-wrapper-recursion`.
 const MASQUERADE_WRAPPERS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", "buildcache"];
 
 /// Checks whether `path` is a symlink whose ultimate target's filename is one
-/// of the known masquerade wrappers.
+/// of the known masquerade launchers.
 ///
 /// Short-circuits on non-symlinks so iterating every executable in a PATH
 /// directory stays cheap. For symlinks, uses `canonicalize` to follow the
@@ -418,7 +418,7 @@ fn is_masquerade_wrapper(path: &Path) -> bool {
 }
 
 /// Resolves a bare program name via PATH, transparently skipping masquerade
-/// wrapper directories. If the first match on PATH is a masquerade wrapper
+/// launcher directories. If the first match on PATH is a masquerade launcher
 /// (e.g. `/usr/lib64/ccache/gcc` -> `/usr/bin/ccache`), the containing
 /// directory is excluded and the search is retried. The process repeats until
 /// a non-masquerade compiler is found or PATH is exhausted.

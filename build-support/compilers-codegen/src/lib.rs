@@ -1068,7 +1068,7 @@ mod tests {
         let sut = generate_compiler_ids(&compiler_files, &launcher_tables).unwrap();
 
         // Every discovered compiler id appears; the four launcher basenames
-        // appear as wrapper as-names; "wrapper" is the kind, never an id.
+        // appear as launcher as-names; "wrapper" is their `as:` spelling, never an id.
         for compiler_file in &compiler_files {
             assert!(sut.contains(&format!("\"{}\"", compiler_file.id)), "missing id {}", compiler_file.id);
         }

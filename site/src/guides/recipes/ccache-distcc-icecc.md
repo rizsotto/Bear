@@ -102,8 +102,8 @@ launcher.
 ## The recursion hazard, and how Bear avoids it
 
 Wrapper mode works by prepending its own directory of compiler-named
-executables to `PATH`. A masquerade wrapper does the same thing for its
-own purpose. If Bear recorded the masquerade wrapper's path as "the
+executables to `PATH`. A masquerade launcher does the same thing for its
+own purpose. If Bear recorded the masquerade launcher's path as "the
 compiler" instead of resolving past it, the two directories would look
 each other up indefinitely: Bear's wrapper would call the masquerade
 symlink, which would search `PATH` for the real compiler, find Bear's

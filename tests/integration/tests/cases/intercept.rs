@@ -159,9 +159,9 @@ fn parallel_command_interception() -> Result<()> {
 
     // Each of the 4 parallel compiler invocations must be captured exactly
     // once. Match the full argument vector rather than the executable name:
-    // where `gcc` is a wrapper script (nixpkgs, ccache), the wrapper's exec
-    // of the real compiler shows up under the same name and doubles a
-    // name-only count.
+    // where `gcc` is a compiler wrapper script (nixpkgs) or a ccache masquerade
+    // link, its exec of the real compiler shows up under the same name and
+    // doubles a name-only count.
     for i in 1..=4 {
         let specific_compiler_matcher =
             EventMatcher::new().executable_name(filename_of(COMPILER_C_PATH)).arguments(vec![
@@ -638,7 +638,7 @@ fn wrapper_based_interception() -> Result<()> {
 
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
 
-    // Create a wrapper script
+    // Create a compiler wrapper script
     let wrapper_commands = format!(
         r#"{} "Wrapper called with: $@"
 exec {} "$@""#,

@@ -6,7 +6,7 @@ status: implemented
 ## Intent
 
 A build may run the compiler for the same source file more than once:
-parallel make retries, ccache wrappers, or repeated builds that append to
+parallel make retries, ccache launchers, or repeated builds that append to
 an existing database after a file's flags change. The
 [compilation database specification](https://clang.llvm.org/docs/JSONCompilationDatabase.html)
 allows several entries for one file, but stale duplicates confuse tools
@@ -44,11 +44,11 @@ fields that tell entries apart.
   Bear writes the database, **then** it holds one entry for `file.c`,
   with the new flags. The new entry wins because new entries come first
   (owned by `output-append`) and the first one is kept.
-- **Given** a compiler driver or wrapper and the child compiler it
+- **Given** a compiler driver or compiler wrapper and the child compiler it
   spawns, both intercepted by the preload mechanism as two events for one
   source, **when** Bear writes the database with the default match,
   **then** exactly one entry survives, and it records the driver or
-  wrapper invocation, which is emitted first. Regression guard for issue
+  compiler wrapper invocation, which is emitted first. Regression guard for issue
   #638.
 - **Given** a match configuration that is empty, lists a field twice, or
   lists both `command` and `arguments` (two forms of the same data),

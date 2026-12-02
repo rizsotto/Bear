@@ -47,8 +47,8 @@ the launcher's, and the entry records the real compiler's invocation.
   recognizes it, **then** that execution yields no entry. `icerun` is
   not a launcher.
 - This file owns launchers that appear in the build's own commands.
-  Loop prevention for Bear's own wrappers under the wrapper mechanism is
-  owned by `interception-wrapper-recursion`.
+  Loop prevention for the wrapper executables Bear places on `PATH`
+  under the wrapper mechanism is owned by `interception-wrapper-recursion`.
 
 ## Known limitations
 
