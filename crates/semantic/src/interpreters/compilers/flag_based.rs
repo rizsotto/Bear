@@ -378,49 +378,7 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
         if let Some(match_result) = matched {
             let consumed_count = match_result.consumed_count;
             let tokens = args[i..i + consumed_count].to_vec();
-            let class = match match_result.rule.kind {
-                RuleKind::SetsLanguage => {
-                    // The language is glued to the flag (`-xc`) or the next token.
-                    let language = if consumed_count == 1 {
-                        token.get(match_result.rule.pattern.flag().len()..)
-                    } else {
-                        args.get(i + 1).map(String::as_str)
-                    };
-                    match language.and_then(file_type_of_language) {
-                        Some(file_type) => Class::SetsLanguage(file_type),
-                        None => Class::Flag(PassEffect::Configures(CompilerPass::Compiling)),
-                    }
-                }
-                RuleKind::SetsCallLanguage(language) => Class::SetsCallLanguage(forced_type(language)),
-                RuleKind::Output(_) | RuleKind::Input(_) => {
-                    let path = match consumed_count {
-                        1 => {
-                            let flag_str = match_result.rule.pattern.flag();
-                            let after_flag = &token[flag_str.len()..];
-                            after_flag
-                                .strip_prefix('=')
-                                .or_else(|| after_flag.strip_prefix(':'))
-                                .unwrap_or(after_flag)
-                                .to_string()
-                        }
-                        2 => args[i + 1].clone(),
-                        _ => {
-                            unreachable!(
-                                "Output or input file should be specified with glued or separate value"
-                            )
-                        }
-                    };
-                    match match_result.rule.kind {
-                        RuleKind::Output(pass) => Class::Output { path, pass },
-                        RuleKind::Input(Some(language)) => {
-                            Class::ForcedSource { path, file_type: forced_type(language) }
-                        }
-                        _ => Class::Source(path),
-                    }
-                }
-                RuleKind::Effect(effect) => Class::Flag(effect),
-            };
-
+            let class = class_of(&match_result.rule, &tokens);
             result.push(Parsed { tokens, class });
             i += consumed_count;
         } else if token.starts_with('-') || (slash_prefix && token.starts_with('/')) {
@@ -433,6 +391,48 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
     }
 
     result
+}
+
+/// The meaning of the tokens one flag rule matched. `tokens[0]` is the flag.
+fn class_of(rule: &FlagRule, tokens: &[String]) -> Class {
+    match rule.kind {
+        RuleKind::SetsLanguage => {
+            // The language is glued to the flag (`-xc`) or the next token.
+            let language = if tokens.len() == 1 {
+                tokens[0].get(rule.pattern.flag().len()..)
+            } else {
+                tokens.get(1).map(String::as_str)
+            };
+            match language.and_then(file_type_of_language) {
+                Some(file_type) => Class::SetsLanguage(file_type),
+                None => Class::Flag(PassEffect::Configures(CompilerPass::Compiling)),
+            }
+        }
+        RuleKind::SetsCallLanguage(language) => Class::SetsCallLanguage(forced_type(language)),
+        RuleKind::Output(pass) => Class::Output { path: value_of(rule, tokens), pass },
+        RuleKind::Input(Some(language)) => {
+            Class::ForcedSource { path: value_of(rule, tokens), file_type: forced_type(language) }
+        }
+        RuleKind::Input(None) => Class::Source(value_of(rule, tokens)),
+        RuleKind::Effect(effect) => Class::Flag(effect),
+    }
+}
+
+/// The path a flag carries, glued to the flag or in the next token.
+fn value_of(rule: &FlagRule, tokens: &[String]) -> String {
+    match tokens {
+        [token] => {
+            let after_flag = &token[rule.pattern.flag().len()..];
+            after_flag
+                .strip_prefix('=')
+                .or_else(|| after_flag.strip_prefix(':'))
+                .unwrap_or(after_flag)
+                .to_string()
+        }
+        [_, value] => value.clone(),
+        // Output and input rules match the flag alone, or the flag and one value.
+        _ => unreachable!("Output or input file should be specified with glued or separate value"),
+    }
 }
 
 /// The type a rule's `language` gives. Codegen rejects `none` there.
