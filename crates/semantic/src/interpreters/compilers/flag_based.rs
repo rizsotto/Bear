@@ -17,6 +17,39 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 
+// Flag tables and the family registry, generated at build time from
+// compilers/*.yaml. families.rs include!s each per-family flag-table file
+// (bringing that family's X_FLAGS / X_IGNORE_* / X_SLASH_PREFIX / X_ENV_RULES
+// statics into scope) and then defines FAMILIES, one row per family in
+// recognition order.
+include!(concat!(env!("OUT_DIR"), "/families.rs"));
+
+/// One compiler family's generated data: references to its flag-table statics
+/// plus the per-family behavior selectors (`slash_prefix`, `source_mode`,
+/// `kind`, `response_file_syntax`). The generated `FAMILIES` array
+/// is a slice of these; `register_all` (in the parent module) loops over it,
+/// and `FlagBasedInterpreter::new` reads `response_file_syntax` to split
+/// response files and environment-derived words.
+pub(super) struct FamilyDef {
+    pub(super) id: &'static str,
+    pub(super) flags: &'static [FlagRule],
+    pub(super) ignore_executables: &'static [&'static str],
+    pub(super) ignore_flags: &'static [&'static str],
+    pub(super) slash_prefix: bool,
+    pub(super) env_rules: &'static [EnvRule],
+    pub(super) source_mode: SourceMode,
+    pub(super) kind: ToolKind,
+    pub(super) response_file_syntax: Syntax,
+}
+
+/// Build the interpreter for one family.
+pub(super) fn interpreter(def: &FamilyDef, from_environment: bool) -> FlagBasedInterpreter {
+    FlagBasedInterpreter::new(def, from_environment)
+}
+
+/// A run of tokens and where it came from.
+type Item = (Provenance, Parsed);
+
 /// A generic compiler interpreter parameterized by a flag table and ignore filters.
 pub(super) struct FlagBasedInterpreter {
     /// The family id this interpreter was built for.
@@ -103,7 +136,7 @@ impl FlagBasedInterpreter {
         };
         // Response files are read after classification, only where it found an
         // `@file`. Their tokens are classified on their own.
-        let mut items: Vec<(Provenance, Parsed)> = Vec::with_capacity(argv.len());
+        let mut items: Vec<Item> = Vec::with_capacity(argv.len());
         let mut parsed = classify(&self.analyzer, argv, self.slash_prefix).into_iter();
         let compiler = parsed.next();
         if inline_response_files {
@@ -139,7 +172,7 @@ impl FlagBasedInterpreter {
         working_dir: &Path,
         depth: usize,
         parent: &Provenance,
-        out: &mut Vec<(Provenance, Parsed)>,
+        out: &mut Vec<Item>,
     ) {
         let Class::ArgumentsFile(path) = &item.class else {
             out.push((parent.clone(), item));
@@ -161,7 +194,7 @@ impl FlagBasedInterpreter {
         launcher_len: usize,
         executable: &Path,
         compiler: Option<Parsed>,
-        items: Vec<(Provenance, Parsed)>,
+        items: Vec<Item>,
     ) -> Interpretation {
         let (before, after) = if self.from_environment {
             environment_items(
@@ -198,9 +231,6 @@ impl FlagBasedInterpreter {
         Interpretation::new(arguments)
     }
 }
-
-/// A run of tokens and where it came from.
-type Item = (Provenance, Parsed);
 
 /// What the flag tables say about one run of tokens.
 enum Class {
@@ -496,36 +526,6 @@ fn split_env_value(value: &str, separator: EnvSeparator) -> Vec<String> {
         EnvSeparator::Path => std::env::split_paths(value).map(|p| p.to_string_lossy().to_string()).collect(),
         EnvSeparator::Fixed(sep) => value.split(sep).map(|s| s.to_string()).collect(),
     }
-}
-
-// Flag tables and the family registry, generated at build time from
-// compilers/*.yaml. families.rs include!s each per-family flag-table file
-// (bringing that family's X_FLAGS / X_IGNORE_* / X_SLASH_PREFIX / X_ENV_RULES
-// statics into scope) and then defines FAMILIES, one row per family in
-// recognition order.
-include!(concat!(env!("OUT_DIR"), "/families.rs"));
-
-/// One compiler family's generated data: references to its flag-table statics
-/// plus the per-family behavior selectors (`slash_prefix`, `source_mode`,
-/// `kind`, `response_file_syntax`). The generated `FAMILIES` array
-/// is a slice of these; `register_all` (in the parent module) loops over it,
-/// and `FlagBasedInterpreter::new` reads `response_file_syntax` to split
-/// response files and environment-derived words.
-pub(super) struct FamilyDef {
-    pub(super) id: &'static str,
-    pub(super) flags: &'static [FlagRule],
-    pub(super) ignore_executables: &'static [&'static str],
-    pub(super) ignore_flags: &'static [&'static str],
-    pub(super) slash_prefix: bool,
-    pub(super) env_rules: &'static [EnvRule],
-    pub(super) source_mode: SourceMode,
-    pub(super) kind: ToolKind,
-    pub(super) response_file_syntax: Syntax,
-}
-
-/// Build the interpreter for one family.
-pub(super) fn interpreter(def: &FamilyDef, from_environment: bool) -> FlagBasedInterpreter {
-    FlagBasedInterpreter::new(def, from_environment)
 }
 
 #[cfg(test)]

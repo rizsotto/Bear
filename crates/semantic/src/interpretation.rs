@@ -101,14 +101,6 @@ pub enum Step<'a> {
     Link { inputs: Vec<&'a Path>, arguments: Vec<&'a Argument>, output: Option<&'a Path> },
 }
 
-/// The steps an argument belongs to.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum PassScope {
-    Compile,
-    Link,
-    Both,
-}
-
 /// Represents how an argument affects the compilation pipeline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PassEffect {
@@ -181,12 +173,6 @@ impl PassEffect {
     }
 }
 
-/// The null device, which option probes compile (`cc -x c -c /dev/null`).
-/// It is never a translation unit, whatever the language flags say.
-fn is_null_device(path: &Path) -> bool {
-    path == Path::new("/dev/null") || path.to_str().is_some_and(|p| p.eq_ignore_ascii_case("NUL"))
-}
-
 impl Argument {
     /// An output argument. `path` must appear in `tokens` as written, so it can
     /// be swapped when the tokens are written back.
@@ -213,24 +199,6 @@ impl Argument {
             _ => out.extend(self.tokens.iter().cloned()),
         }
     }
-}
-
-/// The `tokens` with `current` replaced by `updated`. The path is its last
-/// match in the tokens, and that span is replaced, so a glued or `=` joined
-/// flag keeps the form the build wrote.
-fn replace_path(tokens: &[String], current: &Path, updated: &Path) -> Vec<String> {
-    let old = current.to_string_lossy();
-    // From the end: in `-o o` the path is also a part of the flag.
-    let found =
-        tokens.iter().enumerate().rev().find_map(|(index, token)| token.rfind(&*old).map(|at| (index, at)));
-    let Some((index, at)) = found else {
-        log::warn!("the path {current:?} is not in the tokens {tokens:?}, writing them as they are");
-        return tokens.to_vec();
-    };
-    let new = updated.to_string_lossy();
-    let mut result = tokens.to_vec();
-    result[index] = format!("{}{}{}", &tokens[index][..at], new, &tokens[index][at + old.len()..]);
-    result
 }
 
 impl Interpretation {
@@ -397,6 +365,38 @@ impl Interpretation {
             })
             .collect()
     }
+}
+
+/// The steps an argument belongs to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PassScope {
+    Compile,
+    Link,
+    Both,
+}
+
+/// The null device, which option probes compile (`cc -x c -c /dev/null`).
+/// It is never a translation unit, whatever the language flags say.
+fn is_null_device(path: &Path) -> bool {
+    path == Path::new("/dev/null") || path.to_str().is_some_and(|p| p.eq_ignore_ascii_case("NUL"))
+}
+
+/// The `tokens` with `current` replaced by `updated`. The path is its last
+/// match in the tokens, and that span is replaced, so a glued or `=` joined
+/// flag keeps the form the build wrote.
+fn replace_path(tokens: &[String], current: &Path, updated: &Path) -> Vec<String> {
+    let old = current.to_string_lossy();
+    // From the end: in `-o o` the path is also a part of the flag.
+    let found =
+        tokens.iter().enumerate().rev().find_map(|(index, token)| token.rfind(&*old).map(|at| (index, at)));
+    let Some((index, at)) = found else {
+        log::warn!("the path {current:?} is not in the tokens {tokens:?}, writing them as they are");
+        return tokens.to_vec();
+    };
+    let new = updated.to_string_lossy();
+    let mut result = tokens.to_vec();
+    result[index] = format!("{}{}{}", &tokens[index][..at], new, &tokens[index][at + old.len()..]);
+    result
 }
 
 #[cfg(test)]
