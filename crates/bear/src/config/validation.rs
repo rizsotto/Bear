@@ -33,6 +33,21 @@ pub enum ValidationError {
     Multiple { errors: Vec<ValidationError> },
 }
 
+/// Validates a loaded configuration. With `local_lookups` off (the input
+/// comes from another machine) the compiler paths need not exist, and the
+/// settings that read this machine's files are rejected instead. All
+/// problems are reported together.
+pub(super) fn validate_loaded(config: &Main, local_lookups: bool) -> Result<(), ValidationError> {
+    let mut errors = Vec::new();
+    if local_lookups {
+        extend_with(&mut errors, check_compiler_paths(config));
+    } else {
+        extend_with(&mut errors, reject_local_file_settings(config));
+    }
+    extend_with(&mut errors, Main::validate(config));
+    collapse(errors)
+}
+
 /// Collapse a list of errors into a single `Result`.
 ///
 /// Returns `Ok` for an empty list, the lone error directly for a singleton,
@@ -123,21 +138,6 @@ fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
         .filter(|(_, on)| *on)
         .map(|(key, _)| ValidationError::NeedsLocalFiles { key })
         .collect();
-    collapse(errors)
-}
-
-/// Validates a loaded configuration. With `local_lookups` off (the input
-/// comes from another machine) the compiler paths need not exist, and the
-/// settings that read this machine's files are rejected instead. All
-/// problems are reported together.
-pub(super) fn validate_loaded(config: &Main, local_lookups: bool) -> Result<(), ValidationError> {
-    let mut errors = Vec::new();
-    if local_lookups {
-        extend_with(&mut errors, check_compiler_paths(config));
-    } else {
-        extend_with(&mut errors, reject_local_file_settings(config));
-    }
-    extend_with(&mut errors, Main::validate(config));
     collapse(errors)
 }
 

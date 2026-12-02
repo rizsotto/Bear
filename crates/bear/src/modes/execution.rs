@@ -111,16 +111,6 @@ pub struct Interceptor {
     when_interrupted: WhenInterrupted,
 }
 
-/// What an interrupted build that did not exit `0` does to the output. The
-/// mode that picks the output decides it.
-#[derive(Debug)]
-pub struct WhenInterrupted {
-    /// Whether the partial result is published.
-    pub publish: bool,
-    /// Tells the user what happened to the output.
-    pub warning: String,
-}
-
 impl Interceptor {
     /// `when_interrupted` decides the output when the build is interrupted
     /// and does not exit `0`.
@@ -197,6 +187,16 @@ impl Interceptor {
 
         Ok(Exit::Build(exit_status))
     }
+}
+
+/// What an interrupted build that did not exit `0` does to the output. The
+/// mode that picks the output decides it.
+#[derive(Debug)]
+pub struct WhenInterrupted {
+    /// Whether the partial result is published.
+    pub publish: bool,
+    /// Tells the user what happened to the output.
+    pub warning: String,
 }
 
 /// Drives a producer/consumer pair over existing input, without running a build.

@@ -92,6 +92,24 @@ pub(crate) struct SourceEntryFilter {
     stats: Option<Arc<OutputStatistics>>,
 }
 
+impl From<SourceFilter> for SourceEntryFilter {
+    fn from(config: SourceFilter) -> Self {
+        let file_rules = config
+            .files
+            .iter()
+            .map(|rule| {
+                let match_full_path =
+                    rule.pattern.contains('/') || rule.pattern.contains(std::path::MAIN_SEPARATOR);
+                let pattern = glob::Pattern::new(&rule.pattern)
+                    .expect("config validation rejects patterns that do not compile");
+                CompiledFileRule { pattern, action: rule.action, match_full_path }
+            })
+            .collect();
+
+        SourceEntryFilter { config, file_rules, stats: None }
+    }
+}
+
 impl SourceEntryFilter {
     /// Counts the entries dropped by the missing-source check in `stats`.
     pub(crate) fn with_statistics(mut self, stats: Arc<OutputStatistics>) -> Self {
@@ -194,24 +212,6 @@ impl SourceEntryFilter {
 impl super::EntryFilter for SourceEntryFilter {
     fn accept(&mut self, entry: &Entry) -> bool {
         self.should_include(entry)
-    }
-}
-
-impl From<SourceFilter> for SourceEntryFilter {
-    fn from(config: SourceFilter) -> Self {
-        let file_rules = config
-            .files
-            .iter()
-            .map(|rule| {
-                let match_full_path =
-                    rule.pattern.contains('/') || rule.pattern.contains(std::path::MAIN_SEPARATOR);
-                let pattern = glob::Pattern::new(&rule.pattern)
-                    .expect("config validation rejects patterns that do not compile");
-                CompiledFileRule { pattern, action: rule.action, match_full_path }
-            })
-            .collect();
-
-        SourceEntryFilter { config, file_rules, stats: None }
     }
 }
 
