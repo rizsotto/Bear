@@ -84,17 +84,7 @@ impl Mode {
             args::Mode::Intercept { input, output } => {
                 log::debug!("Mode: intercept build and write events");
 
-                let (producer, address) = create_collector(&context, &config.intercept)?;
-
-                let recognizer = CompilerRecognizer::new_with_hints(hints);
-                let build = environment::BuildEnvironment::create(
-                    &context,
-                    &config.intercept,
-                    &config.compilers,
-                    address,
-                    |path| recognizer.recognize(path).is_some(),
-                )
-                .map_err(ConfigurationError::ExecutorCreation)?;
+                let (producer, build) = prepare_build(&context, &config, &hints)?;
 
                 let consumer = impls::RawEventWriter::create(&output.path)
                     .map_err(ConfigurationError::ConsumerCreation)?;
@@ -112,9 +102,15 @@ impl Mode {
                 log::debug!("Mode: replay events and semantic analysis");
 
                 let source = impls::RawEventReader::create(&input.path)?;
-                let consumer =
-                    impls::SemanticEventWriter::create(output, &config, hints, true, inline_response_files)
-                        .map_err(ConfigurationError::ConsumerCreation)?;
+                let suggest_no_local_lookups = true;
+                let consumer = impls::SemanticEventWriter::create(
+                    output,
+                    &config,
+                    hints,
+                    suggest_no_local_lookups,
+                    inline_response_files,
+                )
+                .map_err(ConfigurationError::ConsumerCreation)?;
 
                 let replayer = execution::Replayer::new(Box::new(source), Box::new(consumer));
 
@@ -134,9 +130,15 @@ impl Mode {
                     std::collections::HashMap::new()
                 };
                 let producer = impls::ShellScriptReader::create(&input.path, directory, environment)?;
-                let consumer =
-                    impls::SemanticEventWriter::create(output, &config, hints, true, inline_response_files)
-                        .map_err(ConfigurationError::ConsumerCreation)?;
+                let suggest_no_local_lookups = true;
+                let consumer = impls::SemanticEventWriter::create(
+                    output,
+                    &config,
+                    hints,
+                    suggest_no_local_lookups,
+                    inline_response_files,
+                )
+                .map_err(ConfigurationError::ConsumerCreation)?;
 
                 let replayer = execution::Replayer::new(Box::new(producer), Box::new(consumer));
 
@@ -154,23 +156,19 @@ impl Mode {
                     ));
                 }
 
-                let (producer, address) = create_collector(&context, &config.intercept)?;
-
-                let recognizer = CompilerRecognizer::new_with_hints(hints.clone());
-                let build = environment::BuildEnvironment::create(
-                    &context,
-                    &config.intercept,
-                    &config.compilers,
-                    address,
-                    |path| recognizer.recognize(path).is_some(),
-                )
-                .map_err(ConfigurationError::ExecutorCreation)?;
+                let (producer, build) = prepare_build(&context, &config, &hints)?;
 
                 // Read before the consumer exists: it may create files beside the output.
                 let (append, path, existed) = (output.append, output.path.clone(), output.path.exists());
-                let consumer =
-                    impls::SemanticEventWriter::create(output, &config, hints, false, inline_response_files)
-                        .map_err(ConfigurationError::ConsumerCreation)?;
+                let suggest_no_local_lookups = false;
+                let consumer = impls::SemanticEventWriter::create(
+                    output,
+                    &config,
+                    hints,
+                    suggest_no_local_lookups,
+                    inline_response_files,
+                )
+                .map_err(ConfigurationError::ConsumerCreation)?;
 
                 let intercept = execution::Interceptor::new(
                     Arc::new(impls::SocketEventProducer::create(producer)),
@@ -278,6 +276,28 @@ fn compiler_hints(
         })?;
     }
     Ok(hints)
+}
+
+/// Opens the collector, then builds the environment the build runs in.
+///
+/// The environment points the build at the collector and, in wrapper mode,
+/// decides which commands on PATH to wrap, so the collector comes first.
+fn prepare_build(
+    context: &context::Context,
+    config: &config::Main,
+    hints: &CompilerHints,
+) -> Result<(Collector, environment::BuildEnvironment), ConfigurationError> {
+    let (collector, address) = create_collector(context, &config.intercept)?;
+    let recognizer = CompilerRecognizer::new_with_hints(hints.clone());
+    let build = environment::BuildEnvironment::create(
+        context,
+        &config.intercept,
+        &config.compilers,
+        address,
+        |path| recognizer.recognize(path).is_some(),
+    )
+    .map_err(ConfigurationError::ExecutorCreation)?;
+    Ok((collector, build))
 }
 
 /// Creates the collector from the context and the `intercept.socket` section.
