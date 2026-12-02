@@ -13,7 +13,6 @@
 //! entry; no new detection is introduced here. See the
 //! `output-response-file-inlining` requirement for the contract.
 
-use log::warn;
 use std::path::{Path, PathBuf};
 
 /// Maximum number of nested `@file` levels to follow. Guards against cycles
@@ -41,7 +40,7 @@ pub(super) enum Syntax {
 /// reference as an item then.
 pub(super) fn read(raw_path: &str, working_dir: &Path, syntax: Syntax, depth: usize) -> Option<Vec<String>> {
     if depth > MAX_DEPTH {
-        warn!(
+        log::warn!(
             "response file expansion exceeded depth limit ({MAX_DEPTH}); leaving @{raw_path} literal (possible cycle)"
         );
         return None;
@@ -51,7 +50,7 @@ pub(super) fn read(raw_path: &str, working_dir: &Path, syntax: Syntax, depth: us
     match std::fs::read_to_string(&path) {
         Ok(content) => Some(tokenize(&content, syntax)),
         Err(error) => {
-            warn!("cannot read response file {}: {error}; leaving @{raw_path} literal", path.display());
+            log::warn!("cannot read response file {}: {error}; leaving @{raw_path} literal", path.display());
             None
         }
     }

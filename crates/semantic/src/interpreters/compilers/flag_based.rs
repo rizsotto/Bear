@@ -2,10 +2,8 @@
 
 //! Generic flag-based compiler interpreter.
 //!
-//! This module provides a single interpreter type that handles all flag-table-driven
-//! compilers (GCC, Clang, Flang, CUDA, Intel Fortran, Cray Fortran). Each compiler
-//! is parameterized by its generated flag table and optional ignore filters, eliminating
-//! the need for per-compiler structs and trait implementations.
+//! One interpreter type serves every compiler family. Each family is parameterized
+//! by its generated flag table and optional ignore filters.
 
 use super::super::matchers::source::{file_type_of, file_type_of_language};
 use super::super::matchers::{
@@ -20,9 +18,6 @@ use crate::{
 use std::path::{Path, PathBuf};
 
 /// A generic compiler interpreter parameterized by a flag table and ignore filters.
-///
-/// This replaces the individual per-compiler interpreter structs (GccInterpreter,
-/// ClangInterpreter, etc.) with a single type driven by build-time-generated data.
 pub(super) struct FlagBasedInterpreter {
     /// The family id this interpreter was built for.
     id: &'static str,
@@ -77,7 +72,6 @@ impl FlagBasedInterpreter {
     /// it: without the launcher, with the tokens of every response file read
     /// added.
     fn should_ignore(&self, executable: &Path, arguments: &[&String]) -> Option<&'static str> {
-        // Check executable name against ignore list
         if !self.ignore_executables.is_empty()
             && let Some(filename) = executable.file_name()
             && let Some(filename_str) = filename.to_str()
@@ -512,7 +506,8 @@ fn split_env_value(value: &str, separator: EnvSeparator) -> Vec<String> {
 include!(concat!(env!("OUT_DIR"), "/families.rs"));
 
 /// One compiler family's generated data: references to its flag-table statics
-/// plus the two per-family behavior selectors. The generated `FAMILIES` array
+/// plus the per-family behavior selectors (`slash_prefix`, `source_mode`,
+/// `kind`, `response_file_syntax`). The generated `FAMILIES` array
 /// is a slice of these; `register_all` (in the parent module) loops over it,
 /// and `FlagBasedInterpreter::new` reads `response_file_syntax` to split
 /// response files and environment-derived words.

@@ -43,7 +43,7 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 ///    `CachingProbe`); the recognizer only owns the
 ///    dispatch policy.
 /// 3. **Regex fallback**: filename is matched against patterns generated
-///    from `interpreters/*.yaml`. Note that the ambiguous names above are
+///    from `compilers/*.yaml`. Note that the ambiguous names above are
 ///    intentionally omitted from the regex; if the probe declines,
 ///    recognition returns `None` rather than guessing.
 pub struct CompilerRecognizer {
@@ -89,14 +89,6 @@ impl CompilerRecognizer {
     ///
     /// Order: configured hints, then `--version` probe (only for the
     /// ambiguous basename set), then regex.
-    ///
-    /// # Arguments
-    ///
-    /// * `executable_path` - The path to the executable (can be relative or absolute)
-    ///
-    /// # Returns
-    ///
-    /// `Some(CompilerType)` if the executable is recognized, `None` otherwise
     pub fn recognize(&self, executable_path: &Path) -> Option<CompilerType> {
         // 1. Check configured hints first (by canonical path matching).
         //    The user override always wins; it also short-circuits the probe.
@@ -325,9 +317,9 @@ impl CompilerHints {
 // Default regex patterns and the helpers that build them. These are
 // implementation details of CompilerRecognizer and are not part of its
 // public surface. The patterns themselves are generated at build time
-// from the YAML files under `bear/interpreters/`.
+// from `crates/semantic/compilers/*.yaml`.
 
-// Generated recognition pattern data from flags/*.yaml.
+// Generated recognition pattern data from compilers/*.yaml.
 include!(concat!(env!("OUT_DIR"), "/recognition.rs"));
 
 /// Compile-time initialized default regex patterns for compiler recognition.

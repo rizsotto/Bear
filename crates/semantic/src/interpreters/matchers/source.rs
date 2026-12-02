@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! Source-file detection by extension, from one table shared by every compiler.
+
 use crate::FileType;
 use std::path::Path;
 
@@ -55,6 +57,8 @@ fn file_kind(extension: &str) -> Option<FileKind> {
     }
 }
 
+/// Whether the argument ends in an extension that some compiler treats as a
+/// source or a header.
 pub fn looks_like_a_source_file(argument: &str) -> bool {
     argument.rsplit_once('.').is_some_and(|(_, extension)| file_kind(extension).is_some())
 }

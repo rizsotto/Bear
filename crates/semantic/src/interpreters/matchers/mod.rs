@@ -2,8 +2,8 @@
 
 //! Compiler flag pattern matching and semantic analysis system.
 //!
-//! This module provides a comprehensive framework for recognizing and categorizing
-//! compiler command-line flags. It separates the concerns of flag pattern matching
+//! This module recognizes and categorizes compiler command-line flags.
+//! It separates the concerns of flag pattern matching
 //! (HOW to consume arguments) from semantic meaning (WHAT the flag represents).
 //!
 //! The system supports various flag patterns including exact matches, prefix matches,

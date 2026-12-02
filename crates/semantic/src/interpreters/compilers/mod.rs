@@ -2,9 +2,9 @@
 
 //! Compiler interpreters for recognizing and parsing compiler invocations.
 //!
-//! This module provides interpreters for various compiler toolchains including
-//! GCC, Clang, CUDA, and Fortran compilers, as well as support for compiler
-//! wrappers like ccache, distcc, and sccache.
+//! One flag-table interpreter serves every compiler family defined in
+//! `compilers/*.yaml`. Compiler launchers (ccache, distcc, icecc, sccache)
+//! are peeled off first, so the family interpreter sees the real compiler call.
 
 pub mod compiler_recognition;
 mod flag_based;
@@ -27,7 +27,7 @@ use std::collections::HashMap;
 /// Main compiler interpreter that delegates to specific compiler implementations.
 ///
 /// `recognize` runs the recognizer to classify the executable, transparently
-/// peels off any wrapper layer (ccache/distcc/sccache) via [`wrapper::unwrap`],
+/// peels off any launcher layer (ccache/distcc/icecc/sccache) via [`wrapper::unwrap`],
 /// then dispatches to the per-type flag interpreter.
 pub struct CompilerInterpreter {
     recognizer: CompilerRecognizer,
@@ -82,7 +82,7 @@ impl Default for CompilerInterpreter {
 
 impl Interpreter for CompilerInterpreter {
     fn recognize(&self, execution: Execution) -> RecognizeResult {
-        // Classify the executable. A launcher (ccache/distcc/sccache) is not a
+        // Classify the executable. A launcher (ccache/distcc/icecc/sccache) is not a
         // compiler; it carries one in argv. wrapper::unwrap says how many
         // argv tokens belong to it and what the inner compiler is, so we
         // don't have to re-run the recognizer.
@@ -187,11 +187,11 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    /// Check a table of calls. Each row is an argv and its expected items;
-    /// the executable is `argv[0]`. A failure names the row.
     /// One table row: a command line and the items it should classify into.
     type Row<'a> = (Vec<&'a str>, Vec<(Item, Vec<&'a str>)>);
 
+    /// Check a table of calls. Each row is an argv and its expected items;
+    /// the executable is `argv[0]`. A failure names the row.
     fn assert_calls(rows: Vec<Row<'_>>) {
         let sut = CompilerInterpreter::default();
         for (argv, expected) in rows {
@@ -287,7 +287,7 @@ mod tests {
                 environment,
             };
             let result = sut.recognize(execution);
-            assert!(matches!(result, RecognizeResult::Recognized(_)), "Command should be recognized");
+            assert!(matches!(result, RecognizeResult::Recognized(_)), "the call should be recognized");
             if let RecognizeResult::Recognized(recognized) = result {
                 assert_eq!(recognized.execution.working_dir, working_dir);
             } else {
