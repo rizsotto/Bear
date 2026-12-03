@@ -18,26 +18,6 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: Lint
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-          - macos-latest
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          components: clippy,rustfmt
-      - if: runner.os == 'Linux'
-        run: cargo fmt -- --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-
   test:
     name: Test
     strategy:
@@ -60,16 +40,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.toolchain }}
+          components: ${{ matrix.toolchain == 'stable' && 'clippy,rustfmt' || '' }}
       - name: Install ccache on Ubuntu
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ccache
-      - run: cargo build --locked
-      - run: cargo test --locked
+      - run: cargo fetch --locked
+      - run: cargo build --frozen
+      - run: cargo test --frozen
         env:
           RUST_LOG: debug
           BEAR_TEST_REQUIRE_PTY: 1
+      - if: ${{ matrix.toolchain == 'stable' && runner.os == 'Linux' }}
+        run: cargo fmt -- --check
+      - if: ${{ matrix.toolchain == 'stable' }}
+        run: cargo clippy --all-targets --frozen -- -D warnings
 
   test-musl:
     name: Test (alpine-latest, apk rust)
@@ -83,8 +69,9 @@ jobs:
         run: |
           cargo --version
           rustc --version
-      - run: cargo build --verbose --locked
-      - run: cargo test --verbose --locked
+      - run: cargo fetch --locked
+      - run: cargo build --verbose --frozen
+      - run: cargo test --verbose --frozen
         env:
           RUST_LOG: debug
           BEAR_TEST_REQUIRE_PTY: 1
