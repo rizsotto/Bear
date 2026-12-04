@@ -39,13 +39,13 @@ jobs:
         if: matrix.build-mode == 'manual'
         with:
           toolchain: stable
-      - uses: github/codeql-action/init@v4.39.3
+      - uses: github/codeql-action/init@v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
       - if: matrix.build-mode == 'manual'
         run: cargo build -p intercept-preload --locked
-      - uses: github/codeql-action/analyze@v4.39.3
+      - uses: github/codeql-action/analyze@v4.39.5
         with:
           category: /language:${{ matrix.language }}
 
@@ -57,7 +57,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-      - uses: taiki-e/install-action@v2.90.3
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
       - name: Run Cargo Deny
