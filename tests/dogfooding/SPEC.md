@@ -534,7 +534,7 @@ This is intentionally NOT automated: the harness only COLLECTS the rprof JSONL -
 it never parses or summarizes it. The maintainer runs `rprof view` afterward to
 render and compare runs.
 
-Implementation: rprof (pinned to its `v1.0.0` release) is baked into the base
+Implementation: rprof (pinned to its `v1.1.1` release) is baked into the base
 image via the existing multi-stage build - compiled in the toolchain-carrying
 builder, the ~1 MB static binary copied into the toolchain-free final on PATH.
 The `--metrics` flag turns the build into `rprof run -o /out/metrics.jsonl --

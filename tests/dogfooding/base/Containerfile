@@ -52,7 +52,7 @@ RUN cargo build --release \
 # binary). rprof measures the single launched process and ignores its
 # descendants, so `rprof run -- bear -- <build>` profiles exactly bear-driver
 # (the `bear` entry script execs the driver; the compilers are descendants).
-ARG RPROF_REF=v1.0.0
+ARG RPROF_REF=v1.1.1
 RUN git clone https://github.com/rizsotto/rprof /tmp/rprof \
     && git -C /tmp/rprof checkout "${RPROF_REF}" \
     && cargo build --release --manifest-path /tmp/rprof/Cargo.toml \
