@@ -26,7 +26,8 @@ any passage, find where it belongs:
   when X", another says "X never affects the exit code"): that is a
   latent contradiction. Pick or create one owner, state the full
   contract there organized around the principle that resolves the
-  halves, and reduce the other files to one-line deferrals.
+  halves, and reduce the other files to one-line deferrals. Propose
+  this in the decision log first (step 5).
 
 When another file needs to mention the behavior, it gets a one-line
 pointer naming the owner ("owned by `output-duplicate-detection`"),
@@ -72,7 +73,34 @@ confirm the sentence around the link matches what that file owns. A
 gloss describing env-derived flags that links the wrapper
 mechanism is worse than no link.
 
-## 5. Verify before finishing
+## 5. Check for conflicts before proposing
+
+Step 1 finds the owner. This step checks the finished draft against
+everything it could contradict. Do it before presenting the draft.
+
+It runs when you add a requirement or change a contract. A wording-only
+edit that changes no outcome skips it. A directory audit skips the
+per-draft reading, but any contract fix it proposes follows the last
+paragraph of this step.
+
+- Read every file with the same area prefix in full, plus every file
+  that hit the step 1 grep. Do not skim the titles.
+- For each acceptance criterion in the draft, ask: does another file
+  state an outcome for the same input or condition? If so, can both be
+  true at once? If not, that is a conflict.
+- Grep `docs/rationale/` and the rejected requirement files
+  (`grep -l '^status: rejected' docs/requirements/*.md`) for the key
+  nouns. A draft that brings back a rejected option is a conflict too.
+- List what you found in the decision log. For each overlap or
+  conflict, name the files involved and how the draft resolves it
+  (defer, merge, or ask). If there are none, write "no conflicts found"
+  and list the files you read.
+
+A conflict is never resolved silently. A fix that changes another
+contract goes in the same decision log for approval before you edit
+that file. Its status follows `docs/requirements/CLAUDE.md`.
+
+## 6. Verify before finishing
 
 ```sh
 ./scripts/check-requirements-coverage.sh
@@ -82,7 +110,7 @@ mechanism is worse than no link.
 Both must exit 0. The `REVIEW` lines are prompts, not verdicts. A hit in
 Intent or acceptance criteria almost always needs a fix.
 
-Then read the touched file once more against steps 1 to 4 and
+Then read the touched file once more against steps 1 to 5 and
 `TEMPLATE.md`.
 
 ## Scope of a maintenance edit
