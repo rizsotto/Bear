@@ -38,5 +38,5 @@ for richer parsing appears, this is the decision to revisit.
 
 ## References
 
-- [interception-cc-env-var-flags](../requirements/interception-cc-env-var-flags.md), the requirement this supports
+- [interception-cc-command-line](../requirements/interception-cc-command-line.md), the requirement this supports
 - [#686](https://github.com/rizsotto/Bear/issues/686), bare-name CC resolution

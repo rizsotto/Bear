@@ -35,7 +35,7 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
   path), **when** the build runs, **then** Bear resolves the bare name
   via PATH to `/usr/bin/gcc`, wraps `gcc` in both cases, and the entry
   names `/usr/bin/gcc` as the compiler. Values that carry flags are
-  owned by `interception-cc-env-var-flags`.
+  owned by `interception-cc-command-line`.
 - **Given** `CFLAGS` set in the build environment, **when** the build
   runs, **then** the build sees it unchanged.
 - **Given** `RUSTC`, `RUSTC_WRAPPER`, or `CARGO` set in the build

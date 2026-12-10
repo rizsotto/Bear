@@ -17,9 +17,8 @@ adds them to each entry's `arguments`, so the entry stands on its own.
 This is on by default. A configuration option turns it off for users
 who want argv alone.
 
-Flags carried inside a compiler variable such as `CC="gcc -std=c11"`,
-seen by the wrapper mechanism, are a separate contract, owned by
-`interception-cc-env-var-flags`.
+A compiler variable that holds a command line (`CC="gcc -std=c11"`) is
+owned by `interception-cc-command-line`.
 
 ## Acceptance criteria
 
