@@ -70,7 +70,7 @@ intended: Bear observes the build, it does not speed it up.
 
 ## References
 
-- [interception-wrapper-recursion](../requirements/interception-wrapper-recursion.md), the requirement this supports
+- [interception-wrapper-masquerade](../requirements/interception-wrapper-masquerade.md), the requirement this supports
 - [interception-wrapper-mechanism](../requirements/interception-wrapper-mechanism.md), a related requirement
 - [#445](https://github.com/rizsotto/Bear/issues/445), the original PATH-ordering report
 - [#686](https://github.com/rizsotto/Bear/issues/686), bare-name CC resolution

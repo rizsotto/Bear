@@ -225,7 +225,7 @@ impl BuildEnvironment {
         // the filename (e.g. /usr/bin/gcc -> /usr/bin/x86_64-linux-gnu-gcc-13),
         // breaking wrapper name matching. If the supplied path IS a masquerade
         // launcher, fall back to resolving the basename via PATH so we do not
-        // register a Bear wrapper that loops (see interception-wrapper-recursion).
+        // register a Bear wrapper that loops (see interception-wrapper-masquerade).
         let supplied: Option<PathBuf> = if path.is_absolute() {
             Some(path)
         } else if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
@@ -394,7 +394,7 @@ fn parse_program_env_value(value: &str) -> Option<(String, Vec<String>)> {
 /// Programs known to masquerade as a compiler. A directory full of symlinks named after
 /// compilers, where each symlink resolves to one of these binaries, is a
 /// masquerade directory; Bear skips such directories when resolving the real
-/// compiler. See `interception-wrapper-recursion`.
+/// compiler. See `interception-wrapper-masquerade`.
 const MASQUERADE_TOOLS: &[&str] = &["ccache", "distcc", "icecc", "colorgcc", "buildcache"];
 
 /// Checks whether `path` is a symlink whose ultimate target's filename is one
@@ -1008,7 +1008,7 @@ mod test {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn detects_symlink_to_ccache() {
             let dir = TempDir::new().unwrap();
@@ -1021,7 +1021,7 @@ mod test {
             assert!(is_masquerade_link(&gcc_symlink));
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn detects_all_known_wrapper_names() {
             let dir = TempDir::new().unwrap();
@@ -1034,7 +1034,7 @@ mod test {
             }
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn ignores_real_compiler_and_non_wrapper_symlinks() {
             let dir = TempDir::new().unwrap();
@@ -1047,7 +1047,7 @@ mod test {
             assert!(!is_masquerade_link(&gcc_symlink));
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn ignores_broken_and_missing_paths() {
             let dir = TempDir::new().unwrap();
@@ -1057,7 +1057,7 @@ mod test {
             assert!(!is_masquerade_link(&dir.path().join("does-not-exist")));
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn filter_out_paths_drops_matching_entries_only() {
             let a = PathBuf::from("/a");
@@ -1072,7 +1072,7 @@ mod test {
 
         /// A PATH entry written with a trailing separator must still match an
         /// excluded dir derived from `Path::parent()` (which never has one).
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn filter_out_paths_matches_across_trailing_separator() {
             let sep = std::path::MAIN_SEPARATOR;
@@ -1088,7 +1088,7 @@ mod test {
             );
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn resolver_returns_real_compiler_when_no_masquerade() {
             let dir = TempDir::new().unwrap();
@@ -1100,7 +1100,7 @@ mod test {
             assert_eq!(found, real);
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn resolver_skips_masquerade_and_returns_next_real_compiler() {
             let dir = TempDir::new().unwrap();
@@ -1124,7 +1124,7 @@ mod test {
             assert_eq!(found, real_gcc);
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn resolver_returns_none_when_only_masquerade_is_reachable() {
             let dir = TempDir::new().unwrap();
@@ -1140,7 +1140,7 @@ mod test {
             assert!(resolve_past_masquerade("gcc", &path, dir.path()).is_none());
         }
 
-        // Requirements: interception-wrapper-recursion
+        // Requirements: interception-wrapper-masquerade
         #[test]
         fn resolver_skips_multiple_masquerade_layers() {
             let dir = TempDir::new().unwrap();
@@ -1171,7 +1171,7 @@ mod test {
     /// An explicit CC=/path/to/ccache-masquerade/gcc must not be stored
     /// verbatim in the wrapper config, because that would recreate the
     /// recursion the masquerade filter is meant to prevent.
-    // Requirements: interception-wrapper-recursion
+    // Requirements: interception-wrapper-masquerade
     #[cfg(unix)]
     #[test]
     fn resolve_program_path_falls_back_past_masquerade_for_absolute_cc() {
@@ -1328,11 +1328,11 @@ mod test {
             }
         }
 
-        /// Covers the intersection of `interception-wrapper-recursion` and
+        /// Covers the intersection of `interception-wrapper-masquerade` and
         /// this requirement: a ccache masquerade dir first on PATH, with a
         /// real compiler past it, must resolve past the masquerade and still
         /// preserve the flags from the env var value.
-        // Requirements: interception-cc-env-var-flags, interception-wrapper-recursion
+        // Requirements: interception-cc-env-var-flags, interception-wrapper-masquerade
         #[cfg(unix)]
         #[test]
         fn masquerade_with_flags_resolves_real_compiler_and_preserves_flags() {

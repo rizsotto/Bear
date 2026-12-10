@@ -158,7 +158,7 @@ fn check_one_executable_exists(define: &str, executables: &[&str]) {
 /// Locate a ccache masquerade directory on this host, independent of PATH.
 /// When one is found, expose it via the `CCACHE_MASQUERADE_DIR` env var and
 /// set `cfg(host_has_ccache_masquerade)`. The dedicated recursion test (see
-/// `interception-wrapper-recursion`) prepends that dir to its own PATH at
+/// `interception-wrapper-masquerade`) prepends that dir to its own PATH at
 /// runtime so the masquerade setup is exercised regardless of whether the
 /// host's default PATH already includes it. CI installs ccache so the dir
 /// exists on the Ubuntu matrix entry.

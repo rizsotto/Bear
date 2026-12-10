@@ -37,7 +37,7 @@ flags.
   past it, **when** `CC="gcc -std=c11"`, **then** the wrapper runs the
   real compiler past the masquerade directory, and the rewritten `CC`
   still holds `-std=c11`. Masquerade handling is owned by
-  `interception-wrapper-recursion`.
+  `interception-wrapper-masquerade`.
 - **Given** a Unix-like shell on Windows with forward-slash paths,
   **when** `CC="C:/tools/fake-cc.exe -DBEAR_TEST=1"`, **then** a wrapper
   is registered for `fake-cc.exe`, and the rewritten `CC` still holds

@@ -48,7 +48,7 @@ the launcher's, and the entry records the real compiler's invocation.
   not a launcher.
 - This file owns launchers that appear in the build's own commands.
   Loop prevention for the wrapper executables Bear places on `PATH`
-  under the wrapper mechanism is owned by `interception-wrapper-recursion`.
+  under the wrapper mechanism is owned by `interception-wrapper-masquerade`.
 
 ## Known limitations
 

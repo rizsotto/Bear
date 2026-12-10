@@ -48,7 +48,7 @@ self-contained configuration.
   is disk space. The link type does not fix the ccache recursion
   problem: ccache does not recognize Bear's wrapper as itself. That is
   handled in
-  [interception-wrapper-recursion](../requirements/interception-wrapper-recursion.md).
+  [interception-wrapper-masquerade](../requirements/interception-wrapper-masquerade.md).
 - **Deterministic directory.** Paths recorded during `./configure` stay
   valid during `make`, provided both run under the same Bear invocation.
 - **Resolve at startup.** No repeated PATH lookups, and the wrapper
@@ -59,6 +59,6 @@ self-contained configuration.
 ## References
 
 - [interception-wrapper-mechanism](../requirements/interception-wrapper-mechanism.md), the requirement this supports
-- [interception-wrapper-recursion](../requirements/interception-wrapper-recursion.md), the ccache recursion the wrapper mechanism must avoid
+- [interception-wrapper-masquerade](../requirements/interception-wrapper-masquerade.md), the ccache recursion the wrapper mechanism must avoid
 - [wrapper-recursion-ccache-alternatives](wrapper-recursion-ccache-alternatives.md), how the recursion is fixed
 - [#654](https://github.com/rizsotto/Bear/issues/654), temp directories break multi-step builds

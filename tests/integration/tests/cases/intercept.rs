@@ -345,7 +345,7 @@ $CC -c test.c -o test.o
 
     // Config forces wrapper mode and does not list compilers: Bear discovers
     // them via the CC env var and PATH scan (masquerade-aware, see
-    // `interception-wrapper-recursion`).
+    // `interception-wrapper-masquerade`).
     let config = r#"
 schema: "4.2"
 
@@ -842,10 +842,10 @@ fn fakeroot_integration() -> Result<()> {
 /// Covers the PATH resolution part of issue #686: when CC is set to a bare name
 /// (e.g. "gcc" instead of "/usr/bin/gcc"), Bear's wrapper mode must resolve it
 /// through PATH before registering wrapper targets. On ccache-equipped hosts
-/// the bare-name resolution also exercises `interception-wrapper-recursion`,
+/// the bare-name resolution also exercises `interception-wrapper-masquerade`,
 /// since Bear must step past the ccache masquerade directory to reach the
 /// real compiler.
-// Requirements: interception-wrapper-mechanism, interception-wrapper-recursion
+// Requirements: interception-wrapper-mechanism, interception-wrapper-masquerade
 #[test]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
 fn wrapper_mode_resolves_cc_bare_name_via_path() -> Result<()> {
@@ -1104,7 +1104,7 @@ intercept:
 /// When a ccache masquerade directory is first on PATH (the default on
 /// Fedora/Arch/Gentoo and on the CI Ubuntu job after `apt-get install
 /// ccache`), wrapper mode must resolve past it to the real compiler. Before
-/// the fix for `interception-wrapper-recursion`, Bear's wrapper config held
+/// the fix for `interception-wrapper-masquerade`, Bear's wrapper config held
 /// the ccache symlink as the "real compiler"; ccache's PATH search then
 /// picked up Bear's hard-linked wrapper in `.bear/` and the two looped
 /// forever.
@@ -1113,7 +1113,7 @@ intercept:
 /// scenario runs regardless of the host's default PATH. Other integration
 /// tests keep the host's PATH so ccache does not leak into their event
 /// counts.
-// Requirements: interception-wrapper-recursion
+// Requirements: interception-wrapper-masquerade
 #[test]
 #[cfg(target_family = "unix")]
 #[cfg(host_has_ccache_masquerade)]

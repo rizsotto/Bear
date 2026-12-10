@@ -1,5 +1,5 @@
 ---
-title: Resolve past masquerade wrappers in the wrapper mechanism
+title: Record the real compiler behind a masquerade in the wrapper mechanism
 status: implemented
 ---
 
