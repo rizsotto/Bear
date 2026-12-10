@@ -241,7 +241,7 @@ fn intercept_exit_code_for_success() -> Result<()> {
 
 /// Interception has no default event-file name: omitting the output
 /// destination is a usage error, reported before the build runs.
-// Requirements: interception-events-format
+// Requirements: input-events-format
 #[test]
 #[cfg(has_executable_true)]
 fn intercept_exit_code_without_output() -> Result<()> {

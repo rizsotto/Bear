@@ -77,7 +77,7 @@ the command line, as best it can.
 ## Non-functional constraints
 
 - Inlining changes only the database. The recorded event
-  (`interception-events-format`) keeps argv as the build wrote it,
+  (`input-events-format`) keeps argv as the build wrote it,
   `@file` tokens included.
 - Bear reads response files on the host where it runs. The path the
   build recorded must be reachable from there.

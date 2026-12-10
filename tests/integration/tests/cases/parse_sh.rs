@@ -6,7 +6,7 @@
 //! default and named database destinations, stdout streaming, config,
 //! append, the `--directory` override, and the exit-code policy).
 //!
-//! See `docs/requirements/interception-shell-text-parsing.md` for the
+//! See `docs/requirements/input-shell-text.md` for the
 //! contract; the crate-level unit tests in
 //! `crates/bear/src/parse_sh/interpreter.rs` cover the parsing rules
 //! themselves, so these tests focus on the mode's observable behavior.
@@ -30,7 +30,7 @@ const ZLIB_SH: &str = include_str!("../fixtures/data/zlib.make-n.sh");
 /// and a trailing `make: Leaving directory '/tmp/build'` marker.
 const ZLIB_SH_W: &str = include_str!("../fixtures/data/zlib.make-n-w.sh");
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // The headline usage: shell text on standard input, nothing else named,
 // and the database appears under the ecosystem-contracted default name.
@@ -60,7 +60,7 @@ fn parse_sh_stdin_default_writes_default_database() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn parse_sh_file_input_and_output() -> Result<()> {
@@ -79,7 +79,7 @@ fn parse_sh_file_input_and_output() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-json-compilation-database
+// Requirements: input-shell-text, output-json-compilation-database
 //
 // The database itself may stream to standard output: parse-sh runs no
 // build, so stdout is free. Diagnostics stay on stderr, and no file is
@@ -105,7 +105,7 @@ fn parse_sh_stdout_streaming_emits_database() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-json-compilation-database
+// Requirements: input-shell-text, output-json-compilation-database
 //
 // A streamed database cannot be combined with appending; the combination
 // is rejected before any parsing happens.
@@ -125,7 +125,7 @@ fn parse_sh_stdout_streaming_rejects_append() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-append
+// Requirements: input-shell-text, output-append
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn parse_sh_append_merges_databases() -> Result<()> {
@@ -146,7 +146,7 @@ fn parse_sh_append_merges_databases() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // Configuration applies to parse-sh exactly as to the other
 // database-producing modes: with `arguments` added to the duplicate key,
@@ -181,7 +181,7 @@ sources:
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-configuration-file, cli-exit-codes
+// Requirements: input-shell-text, cli-configuration-file, cli-exit-codes
 //
 // parse-sh now consumes configuration, so a malformed config in a default
 // search location (`bear.yml` in the working directory) aborts the run
@@ -204,7 +204,7 @@ fn parse_sh_malformed_default_location_config_fails() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_all_skipped_input_exits_non_zero() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_all_skipped")?;
@@ -218,7 +218,7 @@ fn parse_sh_all_skipped_input_exits_non_zero() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 //
 // A clean parse with no recognized compiler is not an error: non-compiler
 // commands are valid candidates that simply produce no entries, silently.
@@ -244,7 +244,7 @@ fn parse_sh_non_compiler_only_input_writes_empty_database() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // Skip reports must reach stderr by default, without the caller having to
 // opt in via `RUST_LOG`. Runs with `RUST_LOG` explicitly unset (the harness's
@@ -319,7 +319,7 @@ fn parse_sh_developer_format_tags_process_identity() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // When any line is skipped, a stderr summary reports both counts, and the
 // skip count is physical lines, not command segments: the `for` line below
@@ -344,7 +344,7 @@ fn parse_sh_skip_summary_counts_lines_not_segments() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-env-derived-flags
+// Requirements: input-shell-text, output-env-derived-flags
 //
 // A leading `VAR=value` assignment is that command's environment, not its
 // executable, and it participates in semantic analysis like an intercepted
@@ -384,7 +384,7 @@ fn parse_sh_leading_assignment_reaches_semantic_as_environment() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 //
 // An assignment-only line sets shell state but executes nothing, so it is
 // neither a command nor a skip; input made only of such lines is the empty
@@ -407,7 +407,7 @@ fn parse_sh_assignment_only_input_exits_zero_as_no_commands() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_non_utf8_input_fails_with_clear_error() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_non_utf8")?;
@@ -420,7 +420,7 @@ fn parse_sh_non_utf8_input_fails_with_clear_error() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_missing_input_file_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_missing_input")?;
@@ -437,7 +437,7 @@ fn parse_sh_missing_input_file_fails() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_unwritable_output_file_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_unwritable_output")?;
@@ -454,7 +454,7 @@ fn parse_sh_unwritable_output_file_fails() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, cli-exit-codes
+// Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_empty_input_exits_zero_with_warning() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_empty_input")?;
@@ -472,7 +472,7 @@ fn parse_sh_empty_input_exits_zero_with_warning() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn parse_sh_directory_flag_sets_entry_directory() -> Result<()> {
@@ -496,7 +496,7 @@ fn parse_sh_directory_flag_sets_entry_directory() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-missing-source-filter
+// Requirements: input-shell-text, output-missing-source-filter
 //
 // With the filter on (the default), a log whose sources are absent gives an
 // empty database, and the run says why instead of staying silent.
@@ -519,7 +519,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing, output-missing-source-filter
+// Requirements: input-shell-text, output-missing-source-filter
 //
 // The documented way to read a log from another machine: the filter off
 // through `--config`, with and without `-C`.
@@ -581,7 +581,7 @@ fn assert_all_entries_use_gcc(db: &CompilationDatabase) -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // End-to-end coverage over a REAL `make -n` capture (zlib 1.3.1), in one
 // step. The default duplicate key (directory+file) collapses each source's
@@ -614,7 +614,7 @@ fn parse_sh_zlib_capture_writes_default_deduped_database() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // Same real zlib capture as above, but recorded with `make -n -w`, which
 // wraps it in a top-level `make: Entering directory '/tmp/build'` /
@@ -645,7 +645,7 @@ fn parse_sh_zlib_make_n_w_capture_records_marker_directory() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-shell-text-parsing
+// Requirements: input-shell-text
 //
 // Synthetic recursive-make directory tracking, end to end: `make[1]:
 // Entering directory` / `Leaving directory` markers must drive the working

@@ -494,7 +494,7 @@ mod impls {
         /// Opens the event source (a file, or standard input when the path is
         /// `-`) and reads it through `ExecutionEventDatabase::read`, the
         /// single line-numbering, resilient JSON-Lines parser (see
-        /// `docs/requirements/interception-events-format.md`): a malformed
+        /// `docs/requirements/input-events-format.md`): a malformed
         /// line does not stop parsing of the remaining lines, and its
         /// `Display` already carries its physical line number.
         ///
@@ -805,7 +805,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    // Requirements: output-append, interception-events-format
+    // Requirements: output-append, input-events-format
     #[test]
     fn interrupted_run_keeps_or_publishes_by_output() {
         let db = Path::new("db.json");

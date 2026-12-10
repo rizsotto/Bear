@@ -75,7 +75,7 @@ Environment:
   include path, for example), **when** Bear writes the database,
   **then** no entry holds a flag derived from that variable. A leading
   `VAR=value` word on a command line still applies to that command
-  ([`interception-shell-text-parsing`](interception-shell-text-parsing.md),
+  ([`input-shell-text`](input-shell-text.md),
   [`output-env-derived-flags`](output-env-derived-flags.md)).
 
 Configuration that needs the build's files:

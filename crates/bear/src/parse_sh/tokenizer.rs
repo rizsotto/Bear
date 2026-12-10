@@ -747,7 +747,7 @@ mod tests {
         Err(Skip { line, reason })
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn assembles_words_across_quotes_and_escapes() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -767,7 +767,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn joins_line_continuations_and_numbers_physical_lines() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -782,7 +782,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     //
     // A build log saved on Windows (or fetched through a CRLF-translating
     // channel) carries `\r\n` line endings; the carriage return must not
@@ -803,7 +803,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     //
     // Documented deviation (see `next_logical_line`): continuations are
     // stripped textually regardless of quote context, so a backslash-newline
@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(result, vec![word("gcc", 1), word("-DX=ab", 1), word("foo.c", 1), nl()]);
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn emits_separators_for_the_command_operators() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -834,7 +834,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn comments_and_blank_lines_produce_only_newlines() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -850,7 +850,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn consumes_redirections_without_emitting_tokens() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -872,7 +872,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn an_unterminated_quote_in_a_redirect_target_is_a_loud_skip() {
         let result = tokens("cmd > 'oops");
@@ -880,7 +880,7 @@ mod tests {
         assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn substitution_in_a_discarded_redirect_target_is_not_a_skip() {
         let cases: Vec<&str> = vec![
@@ -902,7 +902,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn an_unterminated_substitution_in_a_redirect_target_is_a_loud_skip() {
         // The `$(` never closes on this line, so the line boundary is
@@ -912,7 +912,7 @@ mod tests {
         assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn skips_unsupported_constructs_but_keeps_scanning_the_line() {
         let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
@@ -936,7 +936,7 @@ mod tests {
         }
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn a_heredoc_is_a_skip_and_its_body_produces_no_tokens() {
         let result = tokens("cat <<EOF\ngcc -c fake.c\nEOF\ngcc -c real.c\n");
@@ -955,7 +955,7 @@ mod tests {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn a_heredoc_inside_a_trailing_comment_is_not_detected() {
         let result = tokens("gcc -c a.c # see <<EOF docs\ngcc -c b.c\n");
@@ -975,7 +975,7 @@ mod tests {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn a_heredoc_delimiter_ends_at_a_closing_parenthesis() {
         // `(cat <<EOF)`: the delimiter is `EOF`, not `EOF)`, so the body
@@ -998,7 +998,7 @@ mod tests {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn queues_every_heredoc_on_a_line_in_redirect_order() {
         let result = tokens("cat <<A <<B\nbody a\nA\nbody b\nB\ngcc -c x.c\n");
@@ -1018,7 +1018,7 @@ mod tests {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn a_read_failure_is_the_last_item_of_the_stream() {
         struct FailingReader<'a>(&'a [u8]);
@@ -1044,7 +1044,7 @@ mod tests {
         assert!(sut.next().is_none(), "the stream must be over after a read error");
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn emits_markers_for_recursive_make_directory_lines() {
         let result =

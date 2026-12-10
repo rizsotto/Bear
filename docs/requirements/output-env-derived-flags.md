@@ -47,5 +47,5 @@ owned by `interception-cc-command-line`.
 ## Non-functional constraints
 
 - The toggle changes only the database. The interception layer and the
-  recorded event environment (`interception-events-format`) are not
+  recorded event environment (`input-events-format`) are not
   affected.

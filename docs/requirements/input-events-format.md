@@ -70,7 +70,7 @@ Scenarios:
   lines. Whether the run fails, for example when every line is rejected,
   is owned by [`cli-exit-codes`](cli-exit-codes.md). Parse-sh mode uses
   the same skip-and-continue rule for its own input
-  ([`interception-shell-text-parsing`](interception-shell-text-parsing.md)).
+  ([`input-shell-text`](input-shell-text.md)).
 - **Given** a producer piped into semantic mode with no input file
   named, **when** semantic mode runs, **then** it reads the events from
   standard input, and the database holds one entry per recognized

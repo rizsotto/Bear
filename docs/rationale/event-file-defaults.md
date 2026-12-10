@@ -69,5 +69,5 @@ to read events from a terminal, and when the event stream is empty.
 
 ## References
 
-- [interception-events-format](../requirements/interception-events-format.md), the seam whose endpoints this names
+- [input-events-format](../requirements/input-events-format.md), the seam whose endpoints this names
 - [parse-sh-producer](parse-sh-producer.md), the other mode whose input defaults to stdin

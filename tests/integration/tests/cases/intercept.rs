@@ -1318,7 +1318,7 @@ fn non_utf8_argv_does_not_break_interception() -> Result<()> {
 /// `bear intercept` runs the build, so its own stdout shares the stream with
 /// the events output: `--output -` must be rejected with a clear error
 /// instead of silently creating a file literally named `-`.
-// Requirements: interception-events-format
+// Requirements: input-events-format
 #[test]
 #[cfg(has_executable_true)]
 fn intercept_output_dash_is_rejected() -> Result<()> {

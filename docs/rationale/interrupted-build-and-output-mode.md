@@ -64,7 +64,7 @@ finishing a half-written file.
 ## References
 
 - [output-append](../requirements/output-append.md), the requirement this supports
-- [interception-events-format](../requirements/interception-events-format.md), intercept mode publishes
+- [input-events-format](../requirements/input-events-format.md), intercept mode publishes
 - [output-atomic-write](../requirements/output-atomic-write.md), the write that never publishes on an interrupt
 - [cli-exit-codes](../requirements/cli-exit-codes.md), exit 0 means published
 - [failed-build-still-publishes](failed-build-still-publishes.md), the failed build

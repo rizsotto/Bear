@@ -837,7 +837,7 @@ fn atomic_write_cleans_up_temp_file_on_success() -> Result<()> {
 /// When the build command cannot start, the run ends in Bear's own error:
 /// neither the compilation database nor the events file may be published,
 /// an existing one must stay as it was, and no temp file may remain (#718).
-// Requirements: output-atomic-write, interception-events-format
+// Requirements: output-atomic-write, input-events-format
 #[test]
 fn atomic_write_publishes_nothing_when_build_cannot_start() -> Result<()> {
     let cases: [(&[&str], &str); 2] = [
@@ -863,7 +863,7 @@ fn atomic_write_publishes_nothing_when_build_cannot_start() -> Result<()> {
 
 /// The events file is staged like the compilation database: written to a
 /// temp file during the build and renamed into place at the end.
-// Requirements: output-atomic-write, interception-events-format
+// Requirements: output-atomic-write, input-events-format
 #[test]
 #[cfg(has_executable_true)]
 fn atomic_write_publishes_events_file_on_success() -> Result<()> {

@@ -33,7 +33,7 @@ impl SerializationFormat<intercept::Execution> for ExecutionEventDatabase {
     /// Unlike a single `StreamDeserializer` over the whole reader, this
     /// parses each line independently: a malformed line yields `Err` for
     /// that line only, and parsing continues with subsequent lines. This
-    /// is required by `docs/requirements/interception-events-format.md`
+    /// is required by `docs/requirements/input-events-format.md`
     /// (a non-conforming line must not silently drop every line after it).
     /// Blank/whitespace-only lines are skipped rather than yielded as
     /// errors or empty results.

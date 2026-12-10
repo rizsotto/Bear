@@ -356,7 +356,7 @@ fn semantic_empty_events() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-events-format, cli-exit-codes
+// Requirements: input-events-format, cli-exit-codes
 //
 // Every one of these three lines is rejected (an unterminated object, a
 // valid-but-incomplete object missing required fields, and another
@@ -380,7 +380,7 @@ fn semantic_malformed_events() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-events-format
+// Requirements: input-events-format
 //
 // The same set of events in any order must yield a database with the same
 // set of entries. Three distinct compilations consumed forward and reversed
@@ -2891,7 +2891,7 @@ fn clang_module_interface_and_consumer_yield_two_entries() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-events-format
+// Requirements: input-events-format
 //
 // `bear semantic --input -` must read the event stream from standard input
 // and produce the same compilation database as the equivalent file-backed
@@ -2948,7 +2948,7 @@ fn semantic_input_stdin_matches_file_input() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-events-format
+// Requirements: input-events-format
 //
 // `bear semantic` is a filter: with no input named it reads the event
 // stream from standard input, so a producer pipes into it with no flags
@@ -2984,7 +2984,7 @@ fn semantic_input_defaults_to_stdin() -> Result<()> {
     Ok(())
 }
 
-// Requirements: interception-events-format, cli-exit-codes
+// Requirements: input-events-format, cli-exit-codes
 //
 // An empty event stream yields an empty database and success, but it is
 // almost always a plumbing mistake (a producer that emitted nothing, or a
@@ -3042,7 +3042,7 @@ fn gcc_modules_ts_flag_yields_single_entry_for_module_interface() -> Result<()> 
     Ok(())
 }
 
-// Requirements: interception-events-format
+// Requirements: input-events-format
 //
 // A malformed line in the middle of the event stream must not drop every
 // valid line that follows it: both the line before and the line after the
@@ -3103,7 +3103,7 @@ fn semantic_input_mixed_valid_and_malformed_lines_keeps_both_valid_entries() -> 
     Ok(())
 }
 
-// Requirements: interception-events-format, cli-exit-codes
+// Requirements: input-events-format, cli-exit-codes
 //
 // When every line of a non-empty event stream is rejected, the run must
 // not silently succeed with an empty compilation database: it exits

@@ -30,11 +30,11 @@ not rewrite cargo variables.
 Cargo builds run untouched. A new build system with a program variable
 means one more line in the list. The recorded environment is advisory
 only (see
-[interception-events-format](../requirements/interception-events-format.md)),
+[input-events-format](../requirements/input-events-format.md)),
 so dropping flag variables from it loses no database content.
 
 ## References
 
 - [interception-wrapper-mechanism](../requirements/interception-wrapper-mechanism.md), the requirement this supports
-- [interception-events-format](../requirements/interception-events-format.md), the recorded environment is advisory
+- [input-events-format](../requirements/input-events-format.md), the recorded environment is advisory
 - [CMake environment variables for languages](https://cmake.org/cmake/help/latest/manual/cmake-env-variables.7.html#environment-variables-for-languages)

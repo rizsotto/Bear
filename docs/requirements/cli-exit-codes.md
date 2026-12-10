@@ -29,7 +29,7 @@ requirements.
 | semantic, parse-sh | non-empty input in which nothing is understood | non-zero |
 
 Which command lines are malformed is owned by the mode requirements, for
-example [`interception-events-format`](interception-events-format.md)
+example [`input-events-format`](input-events-format.md)
 for the event-file usage errors.
 
 - **Given** a build that exits `0`, **when** it runs under Bear in
@@ -88,7 +88,7 @@ Whether a run that exits `0` published its output is owned by
 [`output-append`](output-append.md).
 
 The skip-and-continue rule for input lines is owned by
-[`interception-events-format`](interception-events-format.md).
+[`input-events-format`](input-events-format.md).
 
 ## Known limitations
 

@@ -50,10 +50,10 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   `arguments[0]` is that spelling, unchanged. The output stage never
   resolves, absolutizes, or rewrites the compiler path. What spelling
   each source observes is owned elsewhere. For the preload mechanism,
-  `interception-events-format` says the recorded path is absolute or a
+  `input-events-format` says the recorded path is absolute or a
   bare name as the caller spelled it. The others are owned by
   `interception-wrapper-mechanism` and
-  `interception-shell-text-parsing`.
+  `input-shell-text`.
 - **Given** a new entry that fails validation, **when** Bear writes the
   output, **then** the entry is dropped, an error names its `file`, its
   `directory`, and the reason, the run summary counts it, and the

@@ -69,6 +69,6 @@ resets at every newline, to match the line-oriented contract.
 
 ## References
 
-- [interception-shell-text-parsing](../requirements/interception-shell-text-parsing.md), the contract whose loud-skip clause drives the design
+- [input-shell-text](../requirements/input-shell-text.md), the contract whose loud-skip clause drives the design
 - [parse-sh-producer](parse-sh-producer.md), why the producer exists; this entry covers only its internal shape
 - [nom](https://crates.io/crates/nom), [winnow](https://crates.io/crates/winnow) and [yash-syntax](https://crates.io/crates/yash-syntax), the rejected crates

@@ -394,7 +394,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-events-format
+    // Requirements: input-events-format
     //
     // Interception has no default event-file name: it cannot fall back to
     // standard output (the build owns that stream), so the destination
@@ -430,7 +430,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-events-format
+    // Requirements: input-events-format
     //
     // `bear semantic` is a filter: with no input named it reads the event
     // stream from standard input, so a producer pipes into it flag-free.
@@ -454,7 +454,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-events-format
+    // Requirements: input-events-format
     #[test]
     fn test_semantic_input_stdin() {
         let execution = vec!["bear", "semantic", "-i", "-"];
@@ -475,7 +475,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-events-format
+    // Requirements: input-events-format
     //
     // `-` parses successfully here: the CLI layer treats it as an ordinary
     // path value. The rejection (a mode that runs the build must not accept
@@ -503,7 +503,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     //
     // `parse-sh` reads shell text from standard input and writes the
     // compilation database under its ecosystem-contracted name, so the
@@ -528,7 +528,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     #[test]
     fn test_parse_sh_call() {
         let execution = vec!["bear", "parse-sh", "-i", "in.sh", "-o", "db.json", "-a", "-C", "/build"];
@@ -549,7 +549,7 @@ mod test {
         );
     }
 
-    // Requirements: interception-shell-text-parsing
+    // Requirements: input-shell-text
     //
     // Configuration shapes the semantic analysis parse-sh runs, exactly as
     // in the other database-producing modes, so `--config` is accepted.

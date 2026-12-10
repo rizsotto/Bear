@@ -35,7 +35,7 @@ events file.
   the rename already happened when the signal arrives, the new output is
   whole and in place. Whether a build interrupted while it runs publishes is owned by
   [`output-append`](output-append.md) and, for intercept mode, by
-  [`interception-events-format`](interception-events-format.md).
+  [`input-events-format`](input-events-format.md).
 - **Given** a run that ends in an error of Bear's own (the build command
   cannot start or be supervised, interception fails, the input cannot be
   read, or writing fails), with or without an existing output file,

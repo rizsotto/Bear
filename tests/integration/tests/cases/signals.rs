@@ -894,7 +894,7 @@ fn interrupted_build_with_overwrite_replaces_the_output() -> Result<()> {
 
 /// Intercept mode always replaces the events file, so an interrupted build
 /// still leaves the events captured so far.
-// Requirements: interception-events-format
+// Requirements: input-events-format
 #[test]
 #[cfg(target_family = "unix")]
 #[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]

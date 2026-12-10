@@ -99,8 +99,8 @@ persists.
 
 ## References
 
-- [interception-shell-text-parsing](../requirements/interception-shell-text-parsing.md), the contract this supports
-- [interception-events-format](../requirements/interception-events-format.md), the execution model the parser targets
+- [input-shell-text](../requirements/input-shell-text.md), the contract this supports
+- [input-events-format](../requirements/input-events-format.md), the execution model the parser targets
 - [parse-sh-single-tokenizer](parse-sh-single-tokenizer.md), how the lexer is built
 - [event-file-defaults](event-file-defaults.md), the event-file defaults for `intercept` and `semantic`
 - [#284](https://github.com/rizsotto/Bear/issues/284), the dry-run request; also [#287](https://github.com/rizsotto/Bear/issues/287), [#219](https://github.com/rizsotto/Bear/issues/219), [#644](https://github.com/rizsotto/Bear/issues/644), [#456](https://github.com/rizsotto/Bear/issues/456), [#404](https://github.com/rizsotto/Bear/issues/404)
