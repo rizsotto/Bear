@@ -54,11 +54,10 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   bare name as the caller spelled it. The others are owned by
   `interception-wrapper-mechanism` and
   `interception-shell-text-parsing`.
-- **Given** an entry that fails validation, **when** Bear writes the
-  output, **then** the entry is dropped, a `WARN` log line names its
-  `file`, its `directory`, and the reason, the run summary counts it,
-  and the entries after it are still written. An entry fails validation
-  when:
+- **Given** a new entry that fails validation, **when** Bear writes the
+  output, **then** the entry is dropped, an error names its `file`, its
+  `directory`, and the reason, the run summary counts it, and the
+  entries after it are still written. An entry fails validation when:
   - its `file` or `directory` is empty;
   - it has both `command` and `arguments`, or neither;
   - its `command` cannot be split as POSIX shell words (for example the
@@ -69,10 +68,16 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 - **Given** a build where every candidate entry is dropped, whatever
   dropped it (failed validation, a missing source file, a working
   directory that no longer exists), **when** Bear writes the output,
-  **then** the database is written as an empty JSON array `[]`, each
-  drop has its warning, and a single error reports that every entry was
-  dropped. When missing source files caused drops, the error also says
-  that the check can be turned off.
+  **then** the database is written as an empty JSON array `[]`, and a
+  single error reports that every entry was dropped. When missing
+  source files caused drops, the error also says that the check can be
+  turned off.
+- **Given** a run that writes at least one entry and drops at least one
+  invalid entry, new or read from the existing database, **when** Bear
+  ends, **then** a single warning at the end says how many invalid
+  entries were dropped. Entries dropped for a missing source file
+  (`output-missing-source-filter`) or a missing working directory
+  (`output-path-format`) are not counted in it.
 - **Given** combined mode with standard output as the database
   destination, **when** the user runs it, **then** Bear exits with an
   error before the build runs, the error says the database cannot go to
@@ -95,3 +100,7 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 - The output conforms to the
   [Clang JSON Compilation Database specification](https://clang.llvm.org/docs/JSONCompilationDatabase.html).
 - Works on Linux, macOS, and Windows.
+
+## Rationale
+
+- [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)

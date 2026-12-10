@@ -57,10 +57,9 @@ Four formats are supported for `file`, and all but the relative one for
   [`output-missing-source-filter`](output-missing-source-filter.md)).
 - **Given** a working directory that no longer exists when the output is
   written, **when** `directory` uses the symlink-resolving format,
-  **then** the entry is dropped. The drop follows the same contract as a
-  validation drop: it is named in a warning, counted in the run summary,
-  and part of the error when every entry is dropped (owned by
-  `output-json-compilation-database`).
+  **then** the entry is dropped. The drop is logged at the info level,
+  counted in the run summary, and part of the error when every entry is
+  dropped (owned by `output-json-compilation-database`).
 - **Given** a build run from `/home/user/project` that compiles
   `src/main.c` to `obj/main.o`, with the `output` field on, **when**
   `file` uses the relative format, **then** `output` is `obj/main.o`.
@@ -92,3 +91,4 @@ Four formats are supported for `file`, and all but the relative one for
 ## Rationale
 
 - [No relative format for `directory`](../rationale/no-relative-directory-format.md)
+- [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)

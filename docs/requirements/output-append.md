@@ -39,8 +39,10 @@ Bear run. When appending, Bear merges the new entries with the existing
   Entries after the break are dropped.
 - **Given** an existing database with some invalid entries (complete JSON
   objects that are not valid entries), **when** a run that is appending
-  finishes, **then** Bear logs one warning per invalid entry and skips
-  it, and keeps the valid entries and the new ones.
+  finishes, **then** Bear skips each invalid entry and logs it at the
+  info level, and keeps the valid entries and the new ones. The warning
+  at the end that counts them is owned by
+  `output-json-compilation-database`.
 - **Given** an existing database that cannot be opened (for example,
   read permission is denied), **when** a run that is appending starts,
   **then** Bear reports an error before the build runs and writes no
@@ -77,3 +79,4 @@ Bear run. When appending, Bear merges the new entries with the existing
 - [Latest compilation wins for a rebuilt file](../rationale/duplicate-latest-flags-win.md)
 - [Naming the overwrite behaviour before it stops being the default](../rationale/append-default-migration.md)
 - [An interrupted build and the output mode](../rationale/interrupted-build-and-output-mode.md)
+- [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
