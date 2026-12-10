@@ -7,7 +7,7 @@ use crate::output::statistics::OutputStatistics;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-/// Drops entries that fail `Entry::validate`, logs each drop at `WARN` level,
+/// Drops entries that fail `Entry::validate`, logs each drop at `ERROR` level,
 /// and increments `OutputStatistics::entries_dropped_invalid`.
 ///
 /// Placed last in the pipeline so earlier filter stages (duplicate, source)
@@ -33,7 +33,7 @@ impl<T: IteratorWriter<Entry>> IteratorWriter<Entry> for ValidatingOutputWriter<
             Ok(()) => Some(entry),
             Err(reason) => {
                 stats.entries_dropped_invalid.fetch_add(1, Ordering::Relaxed);
-                log::warn!(
+                log::error!(
                     "Dropping invalid compilation database entry for file {:?} in directory {:?}: {}",
                     entry.file,
                     entry.directory,

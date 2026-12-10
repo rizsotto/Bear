@@ -73,18 +73,27 @@ impl OutputWriter {
         // Log pipeline statistics
         log::info!("{}", self.stats);
 
-        // If nothing was written and entries were dropped as invalid or for a
-        // missing source file, surface that as one ERROR so the empty
-        // compilation database is never silent. The per-entry logs explain
-        // individual drops; this one explains the shape of the whole output.
+        // If nothing was written and entries were dropped, surface that as one
+        // ERROR so the empty compilation database is never silent. The
+        // per-entry logs explain individual drops; this one explains the shape
+        // of the whole output.
         let load =
             |counter: &std::sync::atomic::AtomicUsize| counter.load(std::sync::atomic::Ordering::Relaxed);
         let written = load(&self.stats.entries_written);
         let invalid = load(&self.stats.entries_dropped_invalid);
+        let invalid_existing = load(&self.stats.entries_dropped_invalid_existing);
+        let missing_directory = load(&self.stats.entries_dropped_missing_directory);
         let missing = load(&self.stats.entries_dropped_missing_source);
         let filtered = load(&self.stats.entries_filtered_by_source);
-        if written == 0 && (invalid > 0 || (missing > 0 && missing == filtered)) {
-            log::error!("{}", empty_output_message(invalid, missing, self.suggest_no_local_lookups));
+        let invalid = invalid + invalid_existing;
+        if written == 0 && (invalid > 0 || missing_directory > 0 || (missing > 0 && missing == filtered)) {
+            log::error!(
+                "{}",
+                empty_output_message(invalid, missing, missing_directory, self.suggest_no_local_lookups)
+            );
+        } else if written > 0 && invalid > 0 {
+            // The per-entry lines are lost in a long build log; this one comes last.
+            log::warn!("{}", dropped_invalid_message(invalid));
         }
 
         result
@@ -96,22 +105,42 @@ impl OutputWriter {
     }
 }
 
-fn empty_output_message(invalid: usize, missing: usize, suggest_no_local_lookups: bool) -> String {
-    let other_machine = if suggest_no_local_lookups {
-        ", or, when the input comes from another machine, pass --no-local-lookups"
+fn empty_output_message(
+    invalid: usize,
+    missing: usize,
+    missing_directory: usize,
+    suggest_no_local_lookups: bool,
+) -> String {
+    let mut causes = Vec::new();
+    if invalid > 0 {
+        causes.push(format!("invalid: {invalid}"));
+    }
+    if missing > 0 {
+        causes.push(format!("source file missing: {missing}"));
+    }
+    if missing_directory > 0 {
+        causes.push(format!("working directory missing: {missing_directory}"));
+    }
+    let mut message = format!(
+        "Compilation database is empty: all candidate entries were dropped ({}); run with RUST_LOG=info to see each one",
+        causes.join(", ")
+    );
+    if missing > 0 {
+        message.push_str(
+            "; set sources.only_existing_files to false to keep entries whose source file is missing",
+        );
+        if suggest_no_local_lookups {
+            message.push_str(", or, when the input comes from another machine, pass --no-local-lookups");
+        }
+    }
+    message
+}
+
+fn dropped_invalid_message(count: usize) -> String {
+    if count == 1 {
+        "1 invalid entry was dropped; run with RUST_LOG=info to see it".to_string()
     } else {
-        ""
-    };
-    match (invalid > 0, missing > 0) {
-        (true, false) => format!(
-            "Compilation database is empty: all {invalid} candidate entries were dropped as invalid; see WARN log lines above for per-entry reasons"
-        ),
-        (false, _) => format!(
-            "Compilation database is empty: all {missing} candidate entries were dropped because their source file is missing; set sources.only_existing_files to false to keep them{other_machine}"
-        ),
-        (true, true) => format!(
-            "Compilation database is empty: all candidate entries were dropped (invalid: {invalid}, source file missing: {missing}); see WARN log lines above for per-entry reasons, and set sources.only_existing_files to false to keep entries whose source file is missing{other_machine}"
-        ),
+        format!("{count} invalid entries were dropped; run with RUST_LOG=info to see each one")
     }
 }
 
@@ -193,12 +222,21 @@ mod tests {
     #[test]
     fn empty_output_message_names_the_option_only_when_it_exists() {
         for (invalid, missing) in [(0, 2), (1, 2)] {
-            let with = empty_output_message(invalid, missing, true);
-            let without = empty_output_message(invalid, missing, false);
+            let with = empty_output_message(invalid, missing, 0, true);
+            let without = empty_output_message(invalid, missing, 0, false);
 
             assert!(with.contains("--no-local-lookups"), "{invalid}/{missing}: {with}");
             assert!(!without.contains("--no-local-lookups"), "{invalid}/{missing}: {without}");
             assert!(without.contains("sources.only_existing_files"), "{invalid}/{missing}: {without}");
         }
+    }
+
+    #[test]
+    fn empty_output_message_for_a_missing_directory_names_no_option() {
+        let result = empty_output_message(0, 0, 2, true);
+
+        assert!(result.contains("working directory missing: 2"), "{result}");
+        assert!(!result.contains("sources.only_existing_files"), "{result}");
+        assert!(!result.contains("--no-local-lookups"), "{result}");
     }
 }

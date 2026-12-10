@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// # Fields by Writer
 ///
 /// - **ConverterClangOutputWriter**: `semantic_commands_received`, `compilation_entries_produced`,
-///   `entries_dropped_invalid` (unresolvable directory)
-/// - **AppendClangOutputWriter**: `entries_read_from_existing`
+///   `entries_dropped_missing_directory`
+/// - **AppendClangOutputWriter**: `entries_read_from_existing`, `entries_dropped_invalid_existing`
 /// - **UniqueOutputWriter**: `duplicates_detected`
 /// - **SourceFilterOutputWriter**: `entries_filtered_by_source`, and
 ///   `entries_dropped_missing_source` for the existence check
@@ -45,6 +45,9 @@ pub struct OutputStatistics {
     /// Number of entries read from an existing compilation database (append mode).
     pub entries_read_from_existing: AtomicUsize,
 
+    /// Number of invalid entries skipped while reading an existing compilation database.
+    pub entries_dropped_invalid_existing: AtomicUsize,
+
     /// Number of duplicate entries detected and removed.
     pub duplicates_detected: AtomicUsize,
 
@@ -58,8 +61,10 @@ pub struct OutputStatistics {
     /// Number of header entries synthesized from a donor translation unit.
     pub entries_synthesized: AtomicUsize,
 
-    /// Number of entries dropped as invalid: failed validation, or a working
-    /// directory that could not be resolved.
+    /// Number of entries dropped because their working directory could not be resolved.
+    pub entries_dropped_missing_directory: AtomicUsize,
+
+    /// Number of new entries dropped because they failed validation.
     pub entries_dropped_invalid: AtomicUsize,
 
     /// Total number of entries written to the final output file.
@@ -78,20 +83,23 @@ impl fmt::Display for OutputStatistics {
         let semantic = self.semantic_commands_received.load(Ordering::Relaxed);
         let produced = self.compilation_entries_produced.load(Ordering::Relaxed);
         let from_existing = self.entries_read_from_existing.load(Ordering::Relaxed);
+        let invalid_existing = self.entries_dropped_invalid_existing.load(Ordering::Relaxed);
         let duplicates = self.duplicates_detected.load(Ordering::Relaxed);
         let filtered = self.entries_filtered_by_source.load(Ordering::Relaxed);
         let missing = self.entries_dropped_missing_source.load(Ordering::Relaxed);
         let synthesized = self.entries_synthesized.load(Ordering::Relaxed);
+        let missing_directory = self.entries_dropped_missing_directory.load(Ordering::Relaxed);
         let dropped_invalid = self.entries_dropped_invalid.load(Ordering::Relaxed);
         let written = self.entries_written.load(Ordering::Relaxed);
 
         writeln!(f, "Output pipeline:")?;
         writeln!(f, "  semantic events: {}", semantic)?;
         writeln!(f, "  current entries: {}", produced)?;
-        writeln!(f, "  previous entries: {}", from_existing)?;
+        writeln!(f, "  previous entries: {} (invalid, dropped: {})", from_existing, invalid_existing)?;
         writeln!(f, "  filtered entries by duplicate: {}", duplicates)?;
         writeln!(f, "  filtered entries by source: {} (source file missing: {})", filtered, missing)?;
         writeln!(f, "  synthesized header entries: {}", synthesized)?;
+        writeln!(f, "  dropped entries (missing working directory): {}", missing_directory)?;
         writeln!(f, "  dropped entries (invalid): {}", dropped_invalid)?;
         write!(f, "  total entries written: {}", written)
     }
@@ -114,10 +122,12 @@ mod tests {
         stats.semantic_commands_received.store(20, Ordering::Relaxed);
         stats.compilation_entries_produced.store(15, Ordering::Relaxed);
         stats.entries_read_from_existing.store(5, Ordering::Relaxed);
+        stats.entries_dropped_invalid_existing.store(2, Ordering::Relaxed);
         stats.duplicates_detected.store(3, Ordering::Relaxed);
         stats.entries_filtered_by_source.store(2, Ordering::Relaxed);
         stats.entries_dropped_missing_source.store(1, Ordering::Relaxed);
         stats.entries_synthesized.store(4, Ordering::Relaxed);
+        stats.entries_dropped_missing_directory.store(3, Ordering::Relaxed);
         stats.entries_dropped_invalid.store(1, Ordering::Relaxed);
         stats.entries_written.store(10, Ordering::Relaxed);
 
@@ -125,10 +135,11 @@ mod tests {
         assert!(output.contains("Output pipeline:"));
         assert!(output.contains("semantic events: 20"));
         assert!(output.contains("current entries: 15"));
-        assert!(output.contains("previous entries: 5"));
+        assert!(output.contains("previous entries: 5 (invalid, dropped: 2)"));
         assert!(output.contains("filtered entries by duplicate: 3"));
         assert!(output.contains("filtered entries by source: 2 (source file missing: 1)"));
         assert!(output.contains("synthesized header entries: 4"));
+        assert!(output.contains("dropped entries (missing working directory): 3"));
         assert!(output.contains("dropped entries (invalid): 1"));
         assert!(output.contains("total entries written: 10"));
     }

@@ -146,6 +146,50 @@ fn warning_when_previous_entries_cannot_be_read() -> Result<()> {
     Ok(())
 }
 
+// Requirements: cli-diagnostic-format, output-append, output-json-compilation-database
+#[test]
+fn warning_at_the_end_counts_invalid_previous_entries() -> Result<()> {
+    let env = TestEnvironment::new("diagnostics_append_invalid_entries")?;
+    let dir = env.test_dir().to_str().context("test dir is UTF-8")?.replace('\\', "/");
+    let existing = format!(
+        r#"[
+  {{"directory": "{dir}", "file": "b.c", "arguments": ["gcc", "-c", "b.c"]}},
+  {{"directory": "", "file": "c.c", "arguments": ["gcc", "-c", "c.c"]}},
+  {{"file": "d.c"}}
+]"#
+    );
+    env.create_source_files(&[("compile_commands.json", &existing), ("a.c", ""), ("b.c", "")])?;
+
+    let result =
+        run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
+
+    assert_one_diagnostic(
+        "invalid previous entries",
+        &result,
+        "bear: warning: 2 invalid entries were dropped",
+    );
+    env.load_compilation_database("compile_commands.json")?.assert_count(2)?;
+    Ok(())
+}
+
+// Requirements: cli-diagnostic-format, output-append, output-json-compilation-database
+#[test]
+fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result<()> {
+    let env = TestEnvironment::new("diagnostics_append_only_invalid")?;
+    env.create_source_files(&[("compile_commands.json", r#"[{"file": "x.c"}]"#)])?;
+
+    let result =
+        run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"echo hi\n", true)?;
+
+    assert_one_diagnostic(
+        "only invalid previous entries",
+        &result,
+        "bear: error: Compilation database is empty",
+    );
+    env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
+    Ok(())
+}
+
 // Requirements: cli-diagnostic-format, output-append
 #[test]
 fn warning_when_previous_entries_are_empty_or_truncated() -> Result<()> {

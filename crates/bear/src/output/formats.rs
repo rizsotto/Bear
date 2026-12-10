@@ -32,6 +32,7 @@ pub trait SerializationFormat<T> {
     /// Reads entries from the file and ignores any errors.
     ///
     /// This is not always feasible when the file format is strict.
+    #[cfg(test)]
     fn read_and_ignore(reader: impl std::io::Read, message_writer: impl Fn(&str)) -> impl Iterator<Item = T> {
         Self::read(reader).filter_map(move |result| match result {
             Ok(value) => Some(value),

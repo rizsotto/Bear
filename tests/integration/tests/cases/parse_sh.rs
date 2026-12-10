@@ -512,8 +512,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
     let stderr = result.stderr();
     assert!(
-        stderr.contains("dropped because their source file is missing")
-            && stderr.contains("sources.only_existing_files"),
+        stderr.contains("source file missing: 1") && stderr.contains("sources.only_existing_files"),
         "expected the ERROR line naming the key; got:\n{stderr}"
     );
 

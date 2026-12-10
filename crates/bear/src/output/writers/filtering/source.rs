@@ -133,7 +133,7 @@ impl SourceEntryFilter {
         let path = entry.directory.join(&entry.file);
         let present = path.try_exists().unwrap_or(true);
         if !present {
-            log::debug!("Dropping entry whose source file is missing: {}", path.display());
+            log::info!("Dropping entry whose source file is missing: {}", path.display());
             if let Some(stats) = &self.stats {
                 stats.entries_dropped_missing_source.fetch_add(1, Ordering::Relaxed);
             }

@@ -8,8 +8,8 @@
 //! The format itself is defined in the LLVM project documentation.
 //! <https://clang.llvm.org/docs/JSONCompilationDatabase.html>
 
-use super::Entry;
 use super::json;
+use super::{Entry, EntryError};
 use crate::output::{SerializationError, SerializationFormat};
 
 /// The type represents a JSON compilation database format.
@@ -34,14 +34,16 @@ impl SerializationFormat<Entry> for JsonCompilationDatabase {
         Ok(())
     }
 
+    /// A broken JSON stream is a `Syntax` error and ends the sequence. A
+    /// complete JSON value that is not a valid entry is a `Semantic` error,
+    /// and reading goes on with the next value.
     fn read(reader: impl std::io::Read) -> impl Iterator<Item = Result<Entry, SerializationError>> {
-        json::deserialize_seq(reader).map(|res| {
-            res.map_err(SerializationError::Syntax)
-                // Ensure only valid entries are returned.
-                .and_then(|entry: Entry| match entry.validate() {
-                    Ok(_) => Ok(entry),
-                    Err(err) => Err(SerializationError::Semantic(err)),
-                })
+        json::deserialize_seq(reader).map(|res: Result<serde_json::Value, _>| {
+            let value = res.map_err(SerializationError::Syntax)?;
+            let entry: Entry = serde_json::from_value(value)
+                .map_err(|err| SerializationError::Semantic(EntryError::Malformed(err.to_string())))?;
+            entry.validate().map_err(SerializationError::Semantic)?;
+            Ok(entry)
         })
     }
 }
@@ -119,6 +121,23 @@ mod test {
         let mut result = Sut::read(content.as_bytes());
 
         assert_format_error!(result.next());
+        assert!(result.next().is_none());
+    }
+
+    #[test]
+    fn load_goes_on_after_a_malformed_entry() {
+        let content = json!([
+            { "file": "./file_a.c" },
+            { "directory": "/home/user", "file": 42, "command": "cc -c b.c" },
+            { "directory": "/home/user", "file": "./file_c.c", "command": "cc -c file_c.c" }
+        ])
+        .to_string();
+
+        let mut result = Sut::read(content.as_bytes());
+
+        assert_format_error!(result.next());
+        assert_format_error!(result.next());
+        assert!(matches!(result.next(), Some(Ok(entry)) if entry.file == std::path::Path::new("./file_c.c")));
         assert!(result.next().is_none());
     }
 

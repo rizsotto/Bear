@@ -295,7 +295,8 @@ fn missing_source_filter_resolves_relative_file_against_directory() -> Result<()
     Ok(())
 }
 
-/// When invalid and missing-source drops empty the database, one ERROR names both causes.
+/// When invalid and missing-source drops empty the database, one ERROR says so
+/// and names both causes. The invalid entry also has its own ERROR.
 // Requirements: output-missing-source-filter, output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
@@ -322,9 +323,18 @@ fn empty_database_from_invalid_and_missing_entries_reports_one_error() -> Result
         env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
-    let errors: Vec<String> =
-        output.stderr().lines().filter(|l| l.contains("ERROR")).map(String::from).collect();
-    assert_eq!(errors.len(), 1, "expected exactly one ERROR line; got: {errors:?}");
+    let errors: Vec<String> = output
+        .stderr()
+        .lines()
+        .filter(|l| l.contains("ERROR") && l.contains("Compilation database is empty"))
+        .map(String::from)
+        .collect();
+    assert_eq!(errors.len(), 1, "expected exactly one empty-database ERROR line; got: {errors:?}");
+    assert!(
+        output.stderr().lines().any(|l| l.contains("ERROR") && l.contains("bogus.c")),
+        "the invalid entry must have its own ERROR:\n{}",
+        output.stderr()
+    );
     assert!(
         errors[0].contains("invalid: 1")
             && errors[0].contains("source file missing: 1")
@@ -1305,12 +1315,12 @@ fn relative_directory_format_is_rejected() -> Result<()> {
 /// A single invalid entry must not prevent valid ones from being written.
 /// Feeds two events: one with an empty working_dir (produces an entry with
 /// an empty directory field, which fails validation) and one with a valid
-/// working_dir. Expects the valid entry to survive, exit code 0, and a
-/// per-drop WARN log line.
+/// working_dir. Expects the valid entry to survive, exit code 0, an ERROR
+/// naming the dropped entry, and one WARN at the end that counts it.
 // Requirements: output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
-fn invalid_entry_is_dropped_with_warning_not_fatal() -> Result<()> {
+fn invalid_entry_is_dropped_with_error_not_fatal() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("invalid_entry_drop")?;
@@ -1343,13 +1353,16 @@ fn invalid_entry_is_dropped_with_warning_not_fatal() -> Result<()> {
     db.assert_count(1)?;
     db.assert_contains(&CompilationEntryMatcher::new().file("main.c"))?;
 
-    // The drop is visible in logs -- both per-entry WARN and the pipeline
-    // summary counter.
     let stderr = output.stderr();
     assert!(
-        stderr.contains("Dropping invalid compilation database entry"),
-        "expected WARN log for dropped entry in stderr; got:\n{stderr}"
+        stderr.lines().any(|line| line.contains("ERROR") && line.contains("bogus.c")),
+        "expected an ERROR naming the dropped entry; got:\n{stderr}"
     );
+    let summary: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains("invalid entry was dropped"))
+        .collect();
+    assert_eq!(summary.len(), 1, "expected one WARN at the end counting the drop; got:\n{stderr}");
     assert!(
         stderr.contains("dropped entries (invalid): 1"),
         "expected pipeline summary to report 1 dropped entry; got:\n{stderr}"
@@ -1409,12 +1422,12 @@ format:
 }
 
 /// With `directory: canonical`, an entry whose working directory no longer
-/// exists is dropped under the validation-drop contract: a WARN names the
-/// file, and the run summary counts the drop. Other entries survive.
+/// exists is dropped quietly: an INFO names the file, the run summary
+/// counts the drop, and no WARN mentions it. Other entries survive.
 // Requirements: output-path-format, output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
-fn canonical_directory_failure_drops_entry_like_validation() -> Result<()> {
+fn canonical_directory_failure_drops_entry_quietly() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("canonical_directory_drop")?;
@@ -1452,13 +1465,19 @@ fn canonical_directory_failure_drops_entry_like_validation() -> Result<()> {
     db.assert_contains(&CompilationEntryMatcher::new().file("main.c"))?;
 
     let stderr = output.stderr();
-    let warning = stderr
+    let info = stderr
         .lines()
-        .find(|line| line.contains("WARN") && line.contains("orphan.c"))
-        .unwrap_or_else(|| panic!("expected a WARN naming orphan.c; got:\n{stderr}"));
-    assert_eq!(warning.matches("orphan.c").count(), 1, "warning must name the file once; got: {warning}");
+        .find(|line| line.contains("INFO") && line.contains("orphan.c"))
+        .unwrap_or_else(|| panic!("expected an INFO naming orphan.c; got:\n{stderr}"));
+    assert_eq!(info.matches("orphan.c").count(), 1, "the line must name the file once; got: {info}");
     assert!(
-        stderr.contains("dropped entries (invalid): 1"),
+        !stderr
+            .lines()
+            .any(|line| line.contains("WARN") && (line.contains("orphan.c") || line.contains("invalid"))),
+        "a missing working directory must not warn; got:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("dropped entries (missing working directory): 1"),
         "expected pipeline summary to report 1 dropped entry; got:\n{stderr}"
     );
 

@@ -19,7 +19,8 @@ use std::{fs, io, path};
 ///
 /// The existing file is opened once when the writer is created, so a file
 /// that cannot be opened fails before the build runs. It is read after the
-/// build, as it is then. Invalid entries in it are skipped with a warning.
+/// build, as it is then. Invalid entries in it are skipped and counted; a
+/// break in the JSON is reported with a warning.
 pub(crate) struct AppendClangOutputWriter<T: IteratorWriter<clang::Entry>> {
     writer: T,
     path: Option<path::PathBuf>,
@@ -59,17 +60,25 @@ impl<T: IteratorWriter<clang::Entry>> IteratorWriter<clang::Entry> for AppendCla
             // changed during the build.
             let file = fs::File::open(&path)?;
 
-            let entries_from_db =
-                JsonCompilationDatabase::read_and_ignore(io::BufReader::new(file), move |error| {
-                    log::warn!("cannot read previous entries from {}: {error}", path.display());
-                });
+            let entries_from_db = JsonCompilationDatabase::read(io::BufReader::new(file)).filter_map(
+                move |result| match result {
+                    Ok(entry) => {
+                        stats.entries_read_from_existing.fetch_add(1, Ordering::Relaxed);
+                        Some(entry)
+                    }
+                    Err(SerializationError::Semantic(error)) => {
+                        stats.entries_dropped_invalid_existing.fetch_add(1, Ordering::Relaxed);
+                        log::info!("Dropping invalid entry from {}: {error}", path.display());
+                        None
+                    }
+                    Err(error) => {
+                        log::warn!("cannot read previous entries from {}: {error}", path.display());
+                        None
+                    }
+                },
+            );
 
-            // Count entries read from existing database
-            let counted_existing = entries_from_db.inspect(move |_| {
-                stats.entries_read_from_existing.fetch_add(1, Ordering::Relaxed);
-            });
-
-            let final_entries = entries.chain(counted_existing);
+            let final_entries = entries.chain(entries_from_db);
             self.writer.write(final_entries)
         } else {
             self.writer.write(entries)
@@ -204,10 +213,11 @@ mod tests {
         assert!(content.contains("valid.cpp"));
         // New entry should be included
         assert!(content.contains("new_file.cpp"));
-        // Invalid entry should be skipped (read_and_ignore filters it out)
+        // Invalid entry should be skipped and counted
         assert!(!content.contains("invalid.cpp"));
         // Only the valid existing entry was counted
         assert_eq!(stats.entries_read_from_existing.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(stats.entries_dropped_invalid_existing.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     #[test]

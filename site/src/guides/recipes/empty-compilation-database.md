@@ -245,10 +245,11 @@ the pipeline lost your entries:
 Output pipeline:
   semantic events: 5
   current entries: 2
-  previous entries: 0
+  previous entries: 0 (invalid, dropped: 0)
   filtered entries by duplicate: 0
-  filtered entries by source: 0
+  filtered entries by source: 0 (source file missing: 0)
   synthesized header entries: 0
+  dropped entries (missing working directory): 0
   dropped entries (invalid): 0
   total entries written: 1
 ```

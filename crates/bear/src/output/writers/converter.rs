@@ -34,9 +34,9 @@ impl<T: IteratorWriter<clang::Entry>> IteratorWriter<semantic::Recognized> for C
                 // all-dropped error cover it too.
                 let dropped = unresolved.files.len();
                 dropped_stats.compilation_entries_produced.fetch_add(dropped, Ordering::Relaxed);
-                dropped_stats.entries_dropped_invalid.fetch_add(dropped, Ordering::Relaxed);
+                dropped_stats.entries_dropped_missing_directory.fetch_add(dropped, Ordering::Relaxed);
                 for file in &unresolved.files {
-                    log::warn!(
+                    log::info!(
                         "Dropping compilation database entry for file {:?}: cannot resolve directory {:?}: {}",
                         file,
                         unresolved.directory,
@@ -157,7 +157,7 @@ mod tests {
         sut.write(std::iter::once(command)).unwrap();
 
         assert!(collected.lock().unwrap().is_empty());
-        assert_eq!(stats.entries_dropped_invalid.load(Ordering::Relaxed), 2);
+        assert_eq!(stats.entries_dropped_missing_directory.load(Ordering::Relaxed), 2);
         assert_eq!(stats.compilation_entries_produced.load(Ordering::Relaxed), 2);
     }
 

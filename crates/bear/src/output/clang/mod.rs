@@ -148,6 +148,8 @@ pub enum EntryError {
     CommandOrArgumentsArePresent,
     #[error("Entry has an invalid command field: {0}")]
     InvalidCommand(#[from] shell_words::ParseError),
+    #[error("Entry does not have the expected fields: {0}")]
+    Malformed(String),
 }
 
 #[cfg(test)]
