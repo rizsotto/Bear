@@ -57,6 +57,19 @@ jobs:
       - if: ${{ matrix.toolchain == 'stable' }}
         run: cargo clippy --all-targets --frozen -- -D warnings
 
+  test-nix:
+    name: Test (nix, unstable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v31.11.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = true
+      - name: Build and test in the Nix sandbox
+        run: nix build --no-link --print-build-logs --option sandbox true .#packages.x86_64-linux.default
+
   test-musl:
     name: Test (alpine-latest, apk rust)
     runs-on: ubuntu-latest
