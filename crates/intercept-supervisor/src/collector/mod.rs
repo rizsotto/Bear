@@ -377,6 +377,14 @@ mod tests {
                 path.canonicalize().unwrap()
             }
 
+            pub(crate) fn others_can_enter(path: &Path) -> bool {
+                real(path).ancestors().all(|directory| {
+                    std::fs::metadata(directory)
+                        .map(|metadata| metadata.permissions().mode() & 0o001 != 0)
+                        .unwrap()
+                })
+            }
+
             pub(crate) fn set_mode(path: &Path, mode: u32) {
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
             }

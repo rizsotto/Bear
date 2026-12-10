@@ -139,9 +139,16 @@ mod tests {
 
         for (access, directory_mode, socket_mode) in cases {
             let base = short_base();
+            let result = Collector::new(&[base.path().to_path_buf()], access, false);
 
-            let (_collector, address) = open_in(base.path(), access);
+            if access == SocketAccess::All && !others_can_enter(base.path()) {
+                let error = result.err().expect("an open socket requires a traversable base").to_string();
+                assert!(error.contains("intercept.socket.access to owner"), "{error}");
+                assert_eq!(entries(base.path()), 0);
+                continue;
+            }
 
+            let (_collector, address) = result.unwrap();
             let socket = socket_path(&address);
             assert_eq!(mode(socket.parent().unwrap()), directory_mode, "case: {access:?}");
             if let Some(socket_mode) = socket_mode {
@@ -181,8 +188,16 @@ mod tests {
         std::os::unix::fs::symlink(open.path(), &link).unwrap();
 
         for access in [SocketAccess::Owner, SocketAccess::All] {
-            let (_collector, address) = open_in(&link, access);
+            let result = Collector::new(std::slice::from_ref(&link), access, false);
 
+            if access == SocketAccess::All && !others_can_enter(open.path()) {
+                let error = result.err().expect("an open socket requires a traversable base").to_string();
+                assert!(error.contains("intercept.socket.access to owner"), "{error}");
+                assert_eq!(entries(open.path()), 0);
+                continue;
+            }
+
+            let (_collector, address) = result.unwrap();
             assert!(socket_path(&address).starts_with(real(open.path())), "case: {access:?}: {address}");
         }
     }
@@ -209,9 +224,16 @@ mod tests {
         let open = short_base();
         let bases = [private.path().to_path_buf(), open.path().to_path_buf()];
 
-        let (_collector, address) = Collector::new(&bases, SocketAccess::All, false).unwrap();
+        let result = Collector::new(&bases, SocketAccess::All, false);
 
-        assert!(socket_path(&address).starts_with(real(open.path())));
+        if others_can_enter(open.path()) {
+            let (_collector, address) = result.unwrap();
+            assert!(socket_path(&address).starts_with(real(open.path())));
+        } else {
+            let error = result.err().expect("an open socket requires a traversable base").to_string();
+            assert!(error.contains("intercept.socket.access to owner"), "{error}");
+            assert_eq!(entries(open.path()), 0);
+        }
         assert_eq!(entries(private.path()), 0);
     }
 
