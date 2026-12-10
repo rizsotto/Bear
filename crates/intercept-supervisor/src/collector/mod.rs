@@ -377,6 +377,12 @@ mod tests {
                 path.canonicalize().unwrap()
             }
 
+            /// An open socket needs every ancestor of the base to let others in. Some sandboxes
+            /// do not (the Nix one makes `/` 0750).
+            pub(crate) fn others_can_enter(path: &Path) -> bool {
+                real(path).ancestors().all(|directory| mode(directory) & 0o001 != 0)
+            }
+
             pub(crate) fn set_mode(path: &Path, mode: u32) {
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
             }

@@ -139,6 +139,9 @@ mod tests {
 
         for (access, directory_mode, socket_mode) in cases {
             let base = short_base();
+            if access == SocketAccess::All && !others_can_enter(base.path()) {
+                continue;
+            }
 
             let (_collector, address) = open_in(base.path(), access);
 
@@ -181,6 +184,9 @@ mod tests {
         std::os::unix::fs::symlink(open.path(), &link).unwrap();
 
         for access in [SocketAccess::Owner, SocketAccess::All] {
+            if access == SocketAccess::All && !others_can_enter(open.path()) {
+                continue;
+            }
             let (_collector, address) = open_in(&link, access);
 
             assert!(socket_path(&address).starts_with(real(open.path())), "case: {access:?}: {address}");
@@ -207,6 +213,9 @@ mod tests {
         let private = short_base();
         set_mode(private.path(), 0o700);
         let open = short_base();
+        if !others_can_enter(open.path()) {
+            return;
+        }
         let bases = [private.path().to_path_buf(), open.path().to_path_buf()];
 
         let (_collector, address) = Collector::new(&bases, SocketAccess::All, false).unwrap();
