@@ -48,9 +48,8 @@ writes the database. This is on by default.
   in every mode; turning the option off gives a full database. When the
   input is declared to come from another machine, the check is not
   applied (`cli-input-from-another-machine`).
-- **Given** a run where the check drops every candidate entry, **when**
-  Bear writes the database, **then** a single `ERROR` line reports that
-  every entry was dropped because its source file is missing.
+- The error when every candidate entry is dropped is owned by
+  [`output-json-compilation-database`](output-json-compilation-database.md).
 
 ## Non-functional constraints
 

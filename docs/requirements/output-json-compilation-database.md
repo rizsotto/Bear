@@ -66,10 +66,13 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 - **Given** a build whose entries are all valid but one with an empty
   `directory`, **when** Bear writes the output, **then** the valid
   entries appear unchanged. The exit code is owned by `cli-exit-codes`.
-- **Given** a build where every candidate entry fails validation,
-  **when** Bear writes the output, **then** the database is written as
-  an empty JSON array `[]`, each drop has its `WARN` line, and a single
-  `ERROR` line reports that every entry was dropped.
+- **Given** a build where every candidate entry is dropped, whatever
+  dropped it (failed validation, a missing source file, a working
+  directory that no longer exists), **when** Bear writes the output,
+  **then** the database is written as an empty JSON array `[]`, each
+  drop has its warning, and a single error reports that every entry was
+  dropped and names each cause. When missing source files caused drops,
+  the error also says that the check can be turned off.
 - **Given** combined mode with standard output as the database
   destination, **when** the user runs it, **then** Bear exits with an
   error before the build runs, the error says the database cannot go to

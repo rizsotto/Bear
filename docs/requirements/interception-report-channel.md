@@ -57,9 +57,10 @@ means for the build is owned by `interception-mechanism-selection`.
   signal aborts it, **then** the socket and its directory are removed.
 - **Given** a socket directory left behind by a Bear run that was
   killed, **when** Bear starts again, **then** the run is not affected.
-- **Given** two Bear runs at the same time, one of them possibly
-  started by the build of the other, **when** both builds compile,
-  **then** each run gets only the reports of its own build.
+- **Given** two independent Bear runs at the same time, **when** both
+  builds compile, **then** each run gets only the reports of its own
+  build. Nested Bear runs are not supported; the exclusion is owned by
+  [`cli-signal-forwarding`](cli-signal-forwarding.md).
 - **Given** a Windows host, **when** a build runs under Bear, **then**
   the reports travel over a TCP connection on the loopback interface.
 - **Given** a Windows host and any socket configuration, **when** Bear

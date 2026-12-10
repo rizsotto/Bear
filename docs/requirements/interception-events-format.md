@@ -53,6 +53,11 @@ Scenarios:
   same Bear or by an earlier release in the same major version of the
   format, **when** semantic mode reads it, **then** the run succeeds and
   the database equals the one combined mode gives for the same build.
+  A build that deletes a source or a response file after compiling is
+  the exception: semantic mode reads the file system later. See the
+  known limitations of
+  [`output-missing-source-filter`](output-missing-source-filter.md) and
+  [`output-response-file-inlining`](output-response-file-inlining.md).
 - **Given** the same three compiler events written to one file in order
   and to a second file reversed, **when** semantic mode reads each file,
   **then** both databases hold the same three entries. Only their order

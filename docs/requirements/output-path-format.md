@@ -50,8 +50,11 @@ Four formats are supported for `file`, and all but the relative one for
   symlink-resolving format, **then** the path has no `\\?\`
   extended-length prefix (issue #683).
 - **Given** a source that no longer exists when the output is written,
-  **when** `file` uses the symlink-resolving format, **then** Bear logs a
-  warning and writes the path as interception observed it.
+  and the missing-source check turned off, **when** `file` uses the
+  symlink-resolving format, **then** Bear logs a warning and writes the
+  path as interception observed it. With the check on, the entry is
+  dropped instead (owned by
+  [`output-missing-source-filter`](output-missing-source-filter.md)).
 - **Given** a working directory that no longer exists when the output is
   written, **when** `directory` uses the symlink-resolving format,
   **then** the entry is dropped. The drop follows the same contract as a

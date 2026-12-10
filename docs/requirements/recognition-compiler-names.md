@@ -10,7 +10,8 @@ the compilation database without any configuration. Recognized
 compilers include the GNU and LLVM drivers and the vendor toolchains,
 standalone assemblers, MPI wrappers, and Swift and Fortran compilers
 that Bear's compiler definitions describe. The recorded compiler is the
-name the build invoked, exactly as executed. A configuration can set
+spelling interception observed, unchanged
+(`output-json-compilation-database`). A configuration can set
 the family of a compiler path. That family is always a compiler family:
 launchers are recognized by their name only
 (`recognition-compiler-launchers`).
@@ -42,7 +43,7 @@ launchers are recognized by their name only
   entry for `hello.f90` whose arguments start with `gfortran`, parsed
   with GCC flag semantics. The assembler, Fortran, and Swift families
   follow the same shape with their own sources and flags.
-- Each entry records the compiler and arguments as invoked. A compiler
+- Each entry records the compiler and arguments as observed. A compiler
   wrapper or driver is never expanded to the underlying compiler command. Compiler
   launchers are the exception; they are owned by
   `recognition-compiler-launchers`.

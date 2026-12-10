@@ -134,10 +134,10 @@ owned by
 - On Windows only Ctrl-C and `SIGTERM` are observed. Other ways to end
   a process (`CTRL_BREAK_EVENT`, closing the console, a parent calling
   `TerminateProcess` on Bear) are not handled.
-- Nested Bear runs (Bear running under another Bear) are not supported,
-  and their signal and exit-code behavior is undefined. To record several
-  builds into one database, run them one after the other while appending
-  ([`output-append`](output-append.md)).
+- Nested Bear runs (Bear running under another Bear) are not supported.
+  Their signals, exit code, and which run gets the reports are
+  undefined. To record several builds into one database, run them one
+  after the other while appending ([`output-append`](output-append.md)).
 
 ## Rationale
 

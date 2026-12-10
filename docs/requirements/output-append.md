@@ -46,9 +46,9 @@ Bear run. When appending, Bear merges the new entries with the existing
   **then** Bear reports an error before the build runs and writes no
   output.
 - **Given** an existing database and a build that is interrupted, which
-  means Bear itself got a termination signal while the build ran,
-  **when** a run that is appending ends, **then** the existing database
-  is unchanged.
+  means Bear itself got a termination signal while the build ran, and
+  the build does not exit `0`, **when** a run that is appending ends,
+  **then** the existing database is unchanged.
 - **Given** the same interrupted build, **when** a run that is
   appending ends, **then** Bear prints one warning that the build was
   interrupted and the output is unchanged.

@@ -9,8 +9,9 @@ An output file Bear writes is never left corrupt or half written, even
 when Bear is interrupted or fails. A tool that reads
 `compile_commands.json`, or a later semantic mode run that reads the
 events file, finds either the previous complete file or the new complete
-file. It never finds a truncated file, or a temporary file left over from
-a failed run.
+file. It never finds a truncated file. The only temporary file a failed
+run leaves behind is the one kept when the final rename fails, and Bear
+says so.
 
 This covers every file a run produces: the compilation database and the
 events file.
@@ -39,7 +40,8 @@ events file.
   cannot start or be supervised, interception fails, the input cannot be
   read, or writing fails), with or without an existing output file,
   **when** Bear finishes, **then** it reports the error, the previous
-  output (if any) is unchanged, and no temporary file is left behind.
+  output (if any) is unchanged, and no temporary file is left behind,
+  except when the final rename fails (below).
   Regression guard for issue #718.
 - **Given** an existing database and an events input that semantic mode
   rejects entirely, **when** Bear fails to analyze it, **then** the
@@ -49,8 +51,8 @@ events file.
 - **Given** an output destination that becomes unwritable during the
   build (for example, it is replaced with a non-empty directory), **when**
   Bear renames the temporary file at the end, **then** it reports an IO
-  error that names the output path, and leaves the temporary file in
-  place for debugging.
+  error that names the output path, leaves the temporary file in place
+  for debugging, and reports a warning that names the temporary file.
 - **Given** an existing output file with a name that looks like a
   temporary file (for example `out.tmp`), **when** the run ends in an
   error of Bear's own (for example the build command cannot start),
