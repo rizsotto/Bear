@@ -42,8 +42,8 @@ other one. Whichever runs, the build behaves as it would without Bear.
 - **Given** either mechanism and a report that cannot reach Bear,
   **when** the build runs `cc -c test.c`, **then** the compiler still
   runs, the build's output and exit code are unchanged, and the entry
-  for `test.c` is missing from the database. The diagnostic the agent
-  prints is owned by `cli-diagnostic-format`. A build that removes the
+  for `test.c` is missing from the database. The diagnostic the wrapper
+  or the preloaded library prints is owned by `cli-diagnostic-format`. A build that removes the
   socket itself is a known limitation of `interception-report-channel`.
 - **Given** either mechanism and a parallel build of four source files
   (`make -j4`), **when** Bear finishes, **then** all four compilations

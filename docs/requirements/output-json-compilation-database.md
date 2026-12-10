@@ -71,8 +71,8 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   directory that no longer exists), **when** Bear writes the output,
   **then** the database is written as an empty JSON array `[]`, each
   drop has its warning, and a single error reports that every entry was
-  dropped and names each cause. When missing source files caused drops,
-  the error also says that the check can be turned off.
+  dropped. When missing source files caused drops, the error also says
+  that the check can be turned off.
 - **Given** combined mode with standard output as the database
   destination, **when** the user runs it, **then** Bear exits with an
   error before the build runs, the error says the database cannot go to

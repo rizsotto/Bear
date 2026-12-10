@@ -9,9 +9,9 @@ An output file Bear writes is never left corrupt or half written, even
 when Bear is interrupted or fails. A tool that reads
 `compile_commands.json`, or a later semantic mode run that reads the
 events file, finds either the previous complete file or the new complete
-file. It never finds a truncated file. The only temporary file a failed
-run leaves behind is the one kept when the final rename fails, and Bear
-says so.
+file. It never finds a truncated file. Apart from the known limitations
+below, the only temporary file a failed run leaves behind is the one
+kept when the final rename fails, and Bear says so.
 
 This covers every file a run produces: the compilation database and the
 events file.
