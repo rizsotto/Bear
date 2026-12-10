@@ -940,7 +940,8 @@ fn atomic_write_preserves_existing_object_on_failure() -> Result<()> {
 /// Given a destination that becomes unwritable during the build (the build
 /// itself makes a non-empty directory at the output path), the final rename
 /// fails: Bear exits non-zero although the build succeeded, the destination
-/// is untouched, and the temporary file is kept for debugging.
+/// is untouched, and the temporary file is kept for debugging and named on
+/// stderr.
 // Requirements: output-atomic-write, cli-exit-codes
 #[test]
 #[cfg(target_family = "unix")]
@@ -982,6 +983,11 @@ fn atomic_write_keeps_temp_file_when_final_rename_fails() -> Result<()> {
         }
     }
     assert_eq!(kept.len(), 1, "the temporary file must be kept next to the output: {kept:?}");
+    assert!(
+        result.stderr().contains(&kept[0]),
+        "a warning must name the kept temporary file: {}",
+        result.stderr()
+    );
 
     Ok(())
 }
