@@ -123,8 +123,10 @@ document. Why: `docs/rationale/launchers-and-compiler-wrappers.md`.
   hides the real compiler (`mpicc`, the HPE Cray `CC`). Bear records it
   as invoked.
 - **Masquerade**: a launcher invoked through a compiler-named symlink
-  (`/usr/lib/ccache/gcc`). It is still a launcher, but Bear records it
-  as invoked, as for a compiler wrapper.
+  (`/usr/lib/ccache/gcc`). It is still a launcher, but Bear does not
+  drop it: it records the path it observed, as for a compiler wrapper.
+  The wrapper mechanism records the real compiler behind it instead
+  (`interception-wrapper-masquerade`).
 - **Wrapper mechanism**: Bear's own interception; its program is
   `bear-wrapper`. Never just "wrapper" where it could be read as one of
   the above.
