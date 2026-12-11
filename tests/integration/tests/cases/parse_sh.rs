@@ -506,7 +506,9 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_absent_sources")?;
     env.create_source_files(&[("build.log", "gcc -c a.c\n")])?;
 
-    let result = env.run_bear(&["parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
+    let project = env.absent_dir("project")?;
+    let project = project.to_str().context("project path is not valid UTF-8")?;
+    let result = env.run_bear(&["parse-sh", "-i", "build.log", "-C", project])?;
 
     result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
@@ -687,9 +689,10 @@ gcc -c b.c
     Ok(())
 }
 
-/// A log from another machine: the sources and the build directory exist
-/// only there.
-const OTHER_MACHINE_LOG: &str = "gcc -c /nowhere/a.c\ngcc -c /nowhere/b.c\n";
+/// Format a log from a build directory that is absent on this machine.
+fn other_machine_log(directory: &std::path::Path) -> String {
+    format!("gcc -c {}\ngcc -c {}\n", directory.join("a.c").display(), directory.join("b.c").display())
+}
 
 fn arguments_of(entry: &Value) -> Result<Vec<&str>> {
     Ok(entry["arguments"]
@@ -704,7 +707,8 @@ fn arguments_of(entry: &Value) -> Result<Vec<&str>> {
 #[test]
 fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups")?;
-    env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
+    let other_machine = env.absent_dir("other-machine")?;
+    env.create_source_files(&[("build.log", &other_machine_log(&other_machine))])?;
 
     let without = env.run_bear(&["parse-sh", "-i", "build.log", "-o", "without.json"])?;
     without.assert_success()?;
@@ -714,8 +718,10 @@ fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     env.load_compilation_database("without.json")?.assert_count(0)?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/b.c".to_string()))?;
+    for source in ["a.c", "b.c"] {
+        let source = other_machine.join(source).to_str().unwrap().to_string();
+        db.assert_contains(&CompilationEntryMatcher::new().file(source))?;
+    }
 
     Ok(())
 }
@@ -727,7 +733,8 @@ fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
 #[test]
 fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups_explicit")?;
-    env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
+    let other_machine = env.absent_dir("other-machine")?;
+    env.create_source_files(&[("build.log", &other_machine_log(&other_machine))])?;
     let config = env.create_config("schema: '4.2'\nsources:\n  only_existing_files: true\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
@@ -753,7 +760,8 @@ fn parse_sh_no_local_lookups_rejects_settings_that_need_local_files() -> Result<
 
     for (key, yaml) in cases {
         let env = TestEnvironment::new("parse_sh_no_local_lookups_rejects")?;
-        env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
+        let other_machine = env.absent_dir("other-machine")?;
+        env.create_source_files(&[("build.log", &other_machine_log(&other_machine))])?;
         let config = env.create_config(&format!("schema: '4.2'\n{yaml}"))?;
         let config = config.to_str().context("config path is not valid UTF-8")?;
 

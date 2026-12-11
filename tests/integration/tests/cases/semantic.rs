@@ -3299,10 +3299,12 @@ fn semantic_print_compilers_does_not_block_on_stdin() -> Result<()> {
 #[test]
 fn semantic_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     let env = TestEnvironment::new("semantic_no_local_lookups")?;
+    let other_machine = env.absent_dir("other-machine")?;
+    let source = other_machine.join("a.c");
     let event = json!({
         "executable": "gcc",
-        "arguments": ["gcc", "-c", "/nowhere/a.c"],
-        "working_dir": "/nowhere",
+        "arguments": ["gcc", "-c", source.to_str().unwrap()],
+        "working_dir": other_machine.to_str().unwrap(),
         "environment": {}
     });
     env.create_source_files(&[("events.json", &event.to_string())])?;
@@ -3314,7 +3316,7 @@ fn semantic_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     env.load_compilation_database("without.json")?.assert_count(0)?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;
+    db.assert_contains(&CompilationEntryMatcher::new().file(source.to_str().unwrap().to_string()))?;
 
     Ok(())
 }

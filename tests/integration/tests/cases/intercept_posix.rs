@@ -799,14 +799,16 @@ int main() {
     char *const argv[] = {"nonexistent_program", 0};
     char *const envp[] = {0};
 
-    int result = execve("/nonexistent/path/program", argv, envp);
+    int result = execve("@MISSING_PROGRAM@", argv, envp);
 
     // This should only execute if execve fails
     printf("execve failed: %s\n", strerror(errno));
     return result;
 }"#;
+    let missing_program = env.absent_dir("nonexistent")?.join("program");
+    let c_program = c_program.replace("@MISSING_PROGRAM@", missing_program.to_str().unwrap());
 
-    env.create_source_files(&[("test_failed_exec.c", c_program)])?;
+    env.create_source_files(&[("test_failed_exec.c", &c_program)])?;
     env.run_c_compiler("test_failed_exec", &["test_failed_exec.c"])?;
 
     // Run intercept on the compiled program

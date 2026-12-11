@@ -52,6 +52,17 @@ impl TestEnvironment {
         self.test_dir.path()
     }
 
+    /// Return an uncreated directory whose absence can be checked from a sandbox.
+    pub fn absent_dir(&self, name: &str) -> Result<PathBuf> {
+        let path = self.test_dir().join(name);
+        anyhow::ensure!(
+            !path.try_exists()?,
+            "test precondition failed: {} is not known to be absent",
+            path.display()
+        );
+        Ok(path)
+    }
+
     /// Path of the installed bear binary, for tests that must drive the
     /// process manually (for example a partial stdout read to break the
     /// pipe) instead of through the buffering `run_bear_*` helpers.
