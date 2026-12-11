@@ -5,6 +5,7 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/build_rust.yml':
         - 'actions/checkout@v7.0.1'
+        - 'cachix/install-nix-action@v32.1.0'
         - 'dtolnay/rust-toolchain@v1'
         - 'taiki-e/install-action@v2.90.11'
     '.github/workflows/codeql.yml':
@@ -40,6 +41,11 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+    'cachix/install-nix-action@v32.1.0':
+        ref: 'v32.1.0'
+        commit: 'sha1-382a9ed9481c7c1f94f68b72ef105b3417c73877'
+        owner_id: 36824654
+        repo_id: 212301524
     'dtolnay/rust-toolchain@v1':
         ref: 'v1'
         commit: 'sha1-683b588c487a69d01f6c6ddf40f036ff682cc2c8'
