@@ -10,6 +10,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Bump by hand: the nixos-26.11 commit listed on https://status.nixos.org.
+  # Not the -small channel: it moves on before all of its binaries are cached.
+  NIXPKGS_REV: 4d32be5ef474bfdd57d7074c70e61e1f029b62af
 
 permissions:
   contents: read
@@ -35,12 +38,16 @@ jobs:
           BEAR_TEST_REQUIRE_PTY: 1
 
   test-nix:
-    name: Test (nix sandbox)
-    runs-on: ubuntu-latest
-    env:
-      # Bump by hand: the nixos-26.11 commit listed on https://status.nixos.org.
-      # Not the -small channel: it moves on before all of its binaries are cached.
-      NIXPKGS_REV: 4d32be5ef474bfdd57d7074c70e61e1f029b62af
+    name: Test (${{ matrix.system }}, nix sandbox)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            system: x86_64-linux
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: cachix/install-nix-action@v32.1.0
@@ -59,6 +66,29 @@ jobs:
               env.RUST_LOG = "info";
               dontUseCargoParallelTests = true;
               preCheck = "echo sandbox root mode: $(stat -c %a /)";
+            }'
+
+  test-nix-darwin:
+    name: Test (aarch64-darwin, nix sandbox)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.0
+        with:
+          extra_nix_config: sandbox = true
+      - name: Build and test in the Nix sandbox
+        run: |
+          nix-build --no-out-link -E '
+            with import (fetchTarball "https://github.com/NixOS/nixpkgs/archive/${{ env.NIXPKGS_REV }}.tar.gz") { };
+            rustPlatform.buildRustPackage {
+              pname = "bear";
+              version = "ci";
+              src = lib.cleanSource ./.;
+              cargoLock.lockFile = ./Cargo.lock;
+              nativeBuildInputs = [ lld ];
+              env.RUST_LOG = "info";
+              dontUseCargoParallelTests = true;
+              __darwinAllowLocalNetworking = true;
             }'
 
   compile:
