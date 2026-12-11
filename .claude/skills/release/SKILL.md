@@ -9,7 +9,7 @@ This skill captures the release process. The goal is that running through it
 mechanically produces a tagged, published release with consistent metadata.
 
 Replace `X.Y.Z` with the version being released (e.g. `4.1.2`). The release
-branch is `next`; the destination branch is `master`.
+candidate branch is `next`; the release branch is `master`.
 
 Pushing the tag and publishing the GitHub release are outward-facing and hard
 to undo. Drive the steps below and confirm with the user before any
@@ -34,20 +34,26 @@ the release, posting the announcement).
   `master` only moves by fast-forward from `next`, so a non-empty result
   means someone pushed to `master` directly. Stop and ask the user. Do not
   rebase or force-push a shared branch on your own. If the user agrees,
-  merging `master` into `next` fixes it without rewriting history.
-- Latest CI run on `origin/next` is green:
+  rebase `next` onto `master` and force-push it; a merge commit would
+  break `master`'s linear history:
   ```sh
-  gh run list --branch next --limit 1
+  git rebase origin/master next
+  git push --force-with-lease origin next
   ```
-- The platform jobs (`.github/workflows/platforms.yml`) are green on that
-  commit. They do not run on push, so start them and wait:
+- Every workflow on the `origin/next` head commit is green: CI, security,
+  docs site and platform CI. Each must be listed and `completed success`:
   ```sh
-  gh workflow run platforms.yml --ref next
-  # the run takes a few seconds to show up; a run on the same commit counts
-  gh run list --workflow platforms.yml --commit "$(git rev-parse origin/next)" --limit 1
-  gh run watch <run-id> --exit-status
+  gh run list --branch next --commit "$(git rev-parse origin/next)"
   ```
-  A failure there blocks the release like any other CI failure.
+- Look at the FreeBSD CI (<https://jenkins.aokblast.me/job/bear/>, run
+  by a FreeBSD contributor). It builds the `next` head every two hours, so
+  it may lag a fresh push:
+  ```sh
+  curl -gs 'https://jenkins.aokblast.me/job/bear/lastBuild/api/json?tree=result,building,actions[lastBuiltRevision[SHA1]]'
+  ```
+  Tell the user the `result` and whether `SHA1` matches `origin/next`.
+  It is not a blocker: a failure or a lagging build is for the user to
+  weigh, not a reason to stop on your own.
 
 ## 2. Pre-flight checklist
 
@@ -74,7 +80,8 @@ If the workspace version does not match, commit
 If the man page date or content changed, regenerate `bear.1` as
 `man/CLAUDE.md` describes.
 
-Commit any pre-flight fixups to `next` and let CI run again.
+Commit any pre-flight fixups to `next`, push, let CI run again, and repeat
+the workflow check from section 1 on the new head.
 
 ## 3. Merge to master
 
@@ -231,7 +238,8 @@ Alternatively, paste through the web UI.
 
 | Item | Convention |
 |---|---|
-| Release branch name | `next` |
+| Release candidate branch | `next` |
+| Release branch | `master` |
 | Tag name | `X.Y.Z` (no `v` prefix) |
 | Tag type | annotated, SSH-signed |
 | Tag message | `vX.Y.Z` |

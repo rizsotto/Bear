@@ -1,14 +1,12 @@
 name: platform CI
 
-# Platform jobs that rarely fail on their own. They run weekly and before
-# each release (the release skill starts them), not on every push.
-# A schedule runs on the default branch, so it checks out next by name.
+# Platform jobs that rarely fail on their own. They run on the release
+# candidate (next), the release (master) and pull requests, not on a
+# push to a feature branch.
 on:
   push:
-    branches: [master]
-  schedule:
-    - cron: '41 3 * * 1'
-  workflow_dispatch:
+    branches: [master, next]
+  pull_request:
 
 env:
   CARGO_TERM_COLOR: always
@@ -25,8 +23,6 @@ jobs:
       - name: Install build dependencies
         run: apk add --no-cache git build-base lld rust cargo ccache
       - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - name: Expose rust toolchain versions
         run: |
           cargo --version
@@ -47,8 +43,6 @@ jobs:
       NIXPKGS_REV: 4d32be5ef474bfdd57d7074c70e61e1f029b62af
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: sandbox = true
@@ -72,8 +66,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
@@ -98,8 +90,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable

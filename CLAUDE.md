@@ -86,7 +86,10 @@ Each rule lives in one file. Other files link to it and never restate it.
    model check the change (the `Agent` tool with a different `model`).
 8. **Commit.** If the change implements a requirement, set it to
    `implemented` first (`docs/requirements/CLAUDE.md`). See "Commit
-   messages" below.
+   messages" below. Commit on a feature branch (any name) and merge it
+   into `next`, the release candidate, by fast-forward, rebase or squash,
+   never a merge commit. Release commits, and how `master` moves, are in
+   the `release` skill.
 9. **Close the task** in the task tracker, citing the commit.
 
 ## Code guidelines

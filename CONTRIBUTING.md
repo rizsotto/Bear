@@ -52,7 +52,9 @@ running `cargo test`.
 
 ## Pull Requests
 
-- Open a new GitHub pull request with the patch.
+- Open a new GitHub pull request with the patch, against the `next` branch.
+  `next` collects the work for the next release; `master` only moves when a
+  release is made.
 
 - Ensure the PR description clearly describes the problem and solution. Include
   the relevant issue number if applicable.
@@ -62,6 +64,7 @@ running `cargo test`.
 
 **PR checklist:**
 
+- [ ] The base branch is `next`
 - [ ] `cargo fmt --check` passes
 - [ ] `cargo clippy --all-targets -- -D warnings` passes
 - [ ] `cargo test` passes (including integration tests)
