@@ -3,21 +3,24 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/build_rust.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'cachix/install-nix-action@v32.1.0'
-        - 'dtolnay/rust-toolchain@v1'
-        - 'taiki-e/install-action@v2.90.11'
-    '.github/workflows/codeql.yml':
+    '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'dtolnay/rust-toolchain@v1'
-        - 'github/codeql-action@v4.39.5'
         - 'taiki-e/install-action@v2.90.11'
     '.github/workflows/pages.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/deploy-pages@v5.0.1'
         - 'actions/upload-pages-artifact@v5.0.0'
         - 'dtolnay/rust-toolchain@v1'
+    '.github/workflows/platforms.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'cachix/install-nix-action@v32.1.0'
+        - 'dtolnay/rust-toolchain@v1'
+    '.github/workflows/security.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'dtolnay/rust-toolchain@v1'
+        - 'github/codeql-action@v4.39.5'
+        - 'taiki-e/install-action@v2.90.11'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'

@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [master, next]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep identical to the typos version the devcontainer installs.
+  TYPOS_VERSION: 1.51.1
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            toolchain: nightly
+          - os: ubuntu-latest
+            toolchain: stable
+          - os: ubuntu-26.04-arm
+            toolchain: stable
+          - os: windows-latest
+            toolchain: stable
+          - os: macos-latest
+            toolchain: stable
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: ${{ matrix.toolchain == 'stable' && 'clippy,rustfmt' || '' }}
+      - name: Install ccache on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+      - run: cargo fetch --locked
+      - run: cargo build --frozen
+      - run: cargo test --frozen
+        env:
+          RUST_LOG: debug
+          BEAR_TEST_REQUIRE_PTY: 1
+      - if: ${{ matrix.toolchain == 'stable' && runner.os == 'Linux' }}
+        run: cargo fmt -- --check
+      - if: ${{ matrix.toolchain == 'stable' }}
+        run: cargo clippy --all-targets --frozen -- -D warnings
+
+  doc-check:
+    name: Documentation check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - run: cargo doc --no-deps --locked
+
+  spell-check:
+    name: Spell Check Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: typos@${{ env.TYPOS_VERSION }}
+      - run: typos
+
+  coverage-check:
+    name: Requirements and crate-table coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: ./scripts/check-requirements-coverage.sh
+      - run: ./scripts/check-requirements-references.sh
+      - run: ./scripts/check-crate-table-coverage.sh

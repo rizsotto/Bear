@@ -14,7 +14,7 @@ ENV RUSTUP_HOME=/root/.rustup \
 # mdbook is pinned (--locked) to build the docs site under site/. Keep this
 # version identical to the one the Pages CI workflow installs.
 #
-# typos is pinned the same way; keep it identical to the version the rust CI
+# typos is pinned the same way; keep it identical to the version the CI
 # workflow installs. It runs as a pre-commit check.
 #
 # beads (bd) is pinned to a release tarball, checked against its sha256.

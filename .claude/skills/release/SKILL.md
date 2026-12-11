@@ -39,6 +39,15 @@ the release, posting the announcement).
   ```sh
   gh run list --branch next --limit 1
   ```
+- The platform jobs (`.github/workflows/platforms.yml`) are green on that
+  commit. They do not run on push, so start them and wait:
+  ```sh
+  gh workflow run platforms.yml --ref next
+  # the run takes a few seconds to show up; a run on the same commit counts
+  gh run list --workflow platforms.yml --commit "$(git rev-parse origin/next)" --limit 1
+  gh run watch <run-id> --exit-status
+  ```
+  A failure there blocks the release like any other CI failure.
 
 ## 2. Pre-flight checklist
 

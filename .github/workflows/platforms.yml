@@ -1,62 +1,22 @@
-name: rust CI
+name: platform CI
 
+# Platform jobs that rarely fail on their own. They run weekly and before
+# each release (the release skill starts them), not on every push.
+# A schedule runs on the default branch, so it checks out next by name.
 on:
   push:
-    branches: [master, next]
-  pull_request:
+    branches: [master]
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
-  # Keep identical to the typos version the devcontainer installs.
-  TYPOS_VERSION: 1.51.1
-  # Keep identical to the cargo-deny version in .deny.toml.
-  CARGO_DENY_VERSION: 0.20.2
-  # Bump by hand: Dependabot does not see versions in run steps.
-  GH_ACTIONS_LOCK_VERSION: v0.4.1
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            toolchain: nightly
-          - os: ubuntu-latest
-            toolchain: stable
-          - os: ubuntu-26.04-arm
-            toolchain: stable
-          - os: windows-latest
-            toolchain: stable
-          - os: macos-latest
-            toolchain: stable
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: ${{ matrix.toolchain }}
-          components: ${{ matrix.toolchain == 'stable' && 'clippy,rustfmt' || '' }}
-      - name: Install ccache on Ubuntu
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ccache
-      - run: cargo fetch --locked
-      - run: cargo build --frozen
-      - run: cargo test --frozen
-        env:
-          RUST_LOG: debug
-          BEAR_TEST_REQUIRE_PTY: 1
-      - if: ${{ matrix.toolchain == 'stable' && runner.os == 'Linux' }}
-        run: cargo fmt -- --check
-      - if: ${{ matrix.toolchain == 'stable' }}
-        run: cargo clippy --all-targets --frozen -- -D warnings
-
   test-musl:
     name: Test (alpine-latest, apk rust)
     runs-on: ubuntu-latest
@@ -65,6 +25,8 @@ jobs:
       - name: Install build dependencies
         run: apk add --no-cache git build-base lld rust cargo ccache
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - name: Expose rust toolchain versions
         run: |
           cargo --version
@@ -85,6 +47,8 @@ jobs:
       NIXPKGS_REV: 4d32be5ef474bfdd57d7074c70e61e1f029b62af
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: cachix/install-nix-action@v32.1.0
         with:
           extra_nix_config: sandbox = true
@@ -108,6 +72,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
@@ -132,6 +98,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
@@ -145,58 +113,3 @@ jobs:
           export "AR_${target_lower}=$ndk_bin/llvm-ar"
           export "CARGO_TARGET_${target_upper}_LINKER=$ndk_bin/${{ matrix.clang }}"
           cargo build --verbose --release --target ${{ matrix.target }} --locked
-
-  doc:
-    name: Generate Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-      - run: cargo doc --no-deps --locked
-
-  spell-check:
-    name: Spell Check Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: taiki-e/install-action@v2.90.11
-        with:
-          tool: typos@${{ env.TYPOS_VERSION }}
-      - run: typos
-
-  coverage-check:
-    name: Requirements and crate-table coverage
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - run: ./scripts/check-requirements-coverage.sh
-      - run: ./scripts/check-requirements-references.sh
-      - run: ./scripts/check-crate-table-coverage.sh
-
-  dependency-policy-check:
-    name: Dependency policy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-      - uses: taiki-e/install-action@v2.90.11
-        with:
-          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
-      - name: Run Cargo Deny
-        run: cargo deny check licenses bans sources
-
-  lockfile:
-    name: Actions lockfile
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - run: gh extension install github/gh-actions-lock --pin ${{ env.GH_ACTIONS_LOCK_VERSION }}
-      - run: gh actions-lock --verify

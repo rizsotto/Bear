@@ -1,4 +1,4 @@
-name: CodeQL
+name: security
 
 on:
   push:
@@ -11,6 +11,8 @@ env:
   CARGO_TERM_COLOR: always
   # Keep identical to the cargo-deny version in .deny.toml.
   CARGO_DENY_VERSION: 0.20.2
+  # Bump by hand: Dependabot does not see versions in run steps.
+  GH_ACTIONS_LOCK_VERSION: v0.4.1
 
 permissions:
   contents: read
@@ -62,3 +64,29 @@ jobs:
           tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
       - name: Run Cargo Deny
         run: cargo deny check advisories
+
+  dependency-policy-check:
+    name: Dependency policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
+      - name: Run Cargo Deny
+        run: cargo deny check licenses bans sources
+
+  lockfile:
+    name: Actions lockfile
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh extension install github/gh-actions-lock --pin ${{ env.GH_ACTIONS_LOCK_VERSION }}
+      - run: gh actions-lock --verify
