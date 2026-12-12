@@ -35,8 +35,18 @@ jobs:
           BEAR_TEST_REQUIRE_PTY: 1
 
   test-nix:
-    name: Test (nix sandbox)
-    runs-on: ubuntu-latest
+    name: Test (${{ matrix.system }}, nix sandbox)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            system: x86_64-linux
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+          - os: macos-latest
+            system: aarch64-darwin
+    runs-on: ${{ matrix.os }}
     env:
       # Bump by hand: the nixos-26.11 commit listed on https://status.nixos.org.
       # Not the -small channel: it moves on before all of its binaries are cached.
@@ -58,6 +68,7 @@ jobs:
               nativeBuildInputs = [ lld ];
               env.RUST_LOG = "info";
               dontUseCargoParallelTests = true;
+              __darwinAllowLocalNetworking = true;
               preCheck = "echo sandbox root mode: $(stat -c %a /)";
             }'
 
