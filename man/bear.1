@@ -489,13 +489,13 @@ compilers\f[B]:\f[R]
 .SS sources
 Filters entries by source file location and filename.
 .IP \(bu 2
-\f[B]only_existing_files\f[R]: Drop an entry whose source file is known
-to be missing from the file system.
+\f[B]only_existing_files\f[R]: Drop an entry whose source file is
+missing from the file system.
 The default is \f[CR]true\f[R].
 A relative \f[CR]file\f[R] is checked against the entry\(cqs
 \f[CR]directory\f[R].
 A file that cannot be checked (for example, access to a parent directory
-is denied) is kept.
+is denied) counts as missing.
 The check runs when each entry is written, so in combined mode a file
 the build deletes after compiling it is usually kept, while in semantic
 and parse\-sh mode it is dropped.

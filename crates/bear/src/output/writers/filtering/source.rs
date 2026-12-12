@@ -53,9 +53,9 @@
 //!
 //! The rules above never touch the file system. When `only_existing_files` is on, an entry
 //! that the rules accept is also checked against the file system, and dropped when its
-//! source file is known to be missing. A relative `file` is resolved against the entry's
+//! source file is missing. A relative `file` is resolved against the entry's
 //! `directory`. A file that cannot be checked (for example, access denied on a parent
-//! directory) is kept. The check runs last, so rejected entries cost no lookup.
+//! directory) counts as missing. The check runs last, so rejected entries cost no lookup.
 
 use crate::config::{DirectoryAction, SourceFilter};
 use crate::output::clang::Entry;
@@ -122,16 +122,16 @@ impl SourceEntryFilter {
         self.should_include_path(&entry.file) && self.source_not_missing(entry)
     }
 
-    /// Checks that the source file is not known to be missing.
+    /// Checks that the source file exists.
     ///
-    /// Only `Ok(false)` from the file system counts as missing; an error means the
-    /// file could not be checked, and the entry is kept.
+    /// An error from the file system counts as missing: a file that cannot be
+    /// checked cannot be read by the compiler or by clangd either.
     fn source_not_missing(&self, entry: &Entry) -> bool {
         if !self.config.only_existing_files {
             return true;
         }
         let path = entry.directory.join(&entry.file);
-        let present = path.try_exists().unwrap_or(true);
+        let present = path.try_exists().unwrap_or(false);
         if !present {
             log::info!("Dropping entry whose source file is missing: {}", path.display());
             if let Some(stats) = &self.stats {
@@ -584,6 +584,13 @@ mod tests {
                 expected: false,
             },
             Case {
+                name: "path through a regular file is dropped",
+                only_existing_files: true,
+                file: "src/existing.c/missing.c",
+                absolute: true,
+                expected: false,
+            },
+            Case {
                 name: "option off keeps a missing file",
                 only_existing_files: false,
                 file: "src/missing.c",
@@ -655,7 +662,7 @@ mod tests {
     // Requirements: output-missing-source-filter
     #[cfg(unix)]
     #[test]
-    fn test_unreadable_parent_keeps_the_entry() {
+    fn test_unreadable_parent_drops_the_entry() {
         use std::os::unix::fs::PermissionsExt;
         let dir = project();
         let locked = dir.path().join("src");
@@ -668,7 +675,7 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Root bypasses permissions: the file is found, so the check proves nothing.
         if denied {
-            assert!(result);
+            assert!(!result);
         }
     }
 }

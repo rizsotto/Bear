@@ -175,7 +175,7 @@ pub struct FileRule {
 /// format as configured in `format.paths.file`. This consistency is the user's responsibility.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SourceFilter {
-    /// Drop entries whose source file is known to be missing from the file system.
+    /// Drop entries whose source file is missing from the file system.
     /// Enabled by default.
     #[serde(default = "default_enabled")]
     pub only_existing_files: bool,

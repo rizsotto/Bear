@@ -445,10 +445,10 @@ compilers:
 
 Filters entries by source file location and filename.
 
-- **only_existing_files**: Drop an entry whose source file is known to be
-missing from the file system. The default is `true`. A relative `file` is
+- **only_existing_files**: Drop an entry whose source file is missing
+from the file system. The default is `true`. A relative `file` is
 checked against the entry's `directory`. A file that cannot be checked
-(for example, access to a parent directory is denied) is kept. The check
+(for example, access to a parent directory is denied) counts as missing. The check
 runs when each entry is written, so in combined mode a file the build
 deletes after compiling it is usually kept, while in semantic and parse-sh
 mode it is dropped.

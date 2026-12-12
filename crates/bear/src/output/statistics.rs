@@ -54,7 +54,7 @@ pub struct OutputStatistics {
     /// Number of entries filtered out based on source file location rules.
     pub entries_filtered_by_source: AtomicUsize,
 
-    /// Number of entries dropped because their source file is known to be missing.
+    /// Number of entries dropped because their source file is missing.
     /// These are also counted in `entries_filtered_by_source`.
     pub entries_dropped_missing_source: AtomicUsize,
 
