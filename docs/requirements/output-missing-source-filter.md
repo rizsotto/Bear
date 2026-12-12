@@ -1,6 +1,6 @@
 ---
 title: Dropping entries whose source file is missing
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -30,10 +30,9 @@ writes the database. This is on by default.
   that is no longer on disk, and a run that is appending with the option
   on, **when** Bear finishes, **then** the database holds no entry for
   `removed.c`. Existing entries are checked the same way as new ones.
-- **Given** an entry whose source file exists but cannot be checked (for
-  example, a parent directory denies access), **when** the option is on,
-  **then** the entry is kept. Only a file known to be missing is
-  dropped.
+- **Given** an entry whose source file cannot be checked (for example,
+  a parent directory denies access), **when** the option is on,
+  **then** the entry is dropped. Only a file Bear can find stays.
 - **Given** the option on and directory or pattern rules
   (`output-source-directory-filter`, `output-generated-file-filter`),
   **when** Bear writes the database, **then** an entry is written only
@@ -73,3 +72,4 @@ writes the database. This is on by default.
 ## Rationale
 
 - [Missing-source filter is on by default and checks once](../rationale/missing-source-filter-default-on.md)
+- [A source the filter cannot check counts as missing](../rationale/missing-source-filter-unchecked-is-missing.md)
