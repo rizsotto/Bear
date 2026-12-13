@@ -1,7 +1,7 @@
 ## bear-completions
 
 The reason this is a separate crate is in
-`docs/rationale/completions-own-crate.md`.
+`specs/rationale/completions-own-crate.md`.
 
 ## How it's invoked
 

@@ -60,7 +60,7 @@
 #      of that page's own rendered <title> (see get_page_title below); a
 #      title-cased path segment is only a fallback for the rare page
 #      with no <title> to read, or no index page for a directory
-#      segment. See docs/rationale/structured-data-scope.md for which
+#      segment. See specs/rationale/structured-data-scope.md for which
 #      other structured-data types were considered and rejected, and
 #      why. A single HTML comment marker guards the whole injected
 #      block, so re-running this script against already-processed

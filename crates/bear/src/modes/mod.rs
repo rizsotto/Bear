@@ -494,7 +494,7 @@ mod impls {
         /// Opens the event source (a file, or standard input when the path is
         /// `-`) and reads it through `ExecutionEventDatabase::read`, the
         /// single line-numbering, resilient JSON-Lines parser (see
-        /// `docs/requirements/input-events-format.md`): a malformed
+        /// `specs/requirements/input-events-format.md`): a malformed
         /// line does not stop parsing of the remaining lines, and its
         /// `Display` already carries its physical line number.
         ///

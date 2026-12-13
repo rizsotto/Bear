@@ -6,7 +6,7 @@
 //! default and named database destinations, stdout streaming, config,
 //! append, the `--directory` override, and the exit-code policy).
 //!
-//! See `docs/requirements/input-shell-text.md` for the
+//! See `specs/requirements/input-shell-text.md` for the
 //! contract; the crate-level unit tests in
 //! `crates/bear/src/parse_sh/interpreter.rs` cover the parsing rules
 //! themselves, so these tests focus on the mode's observable behavior.

@@ -20,7 +20,7 @@ const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
 /// (`-` names standard output explicitly). `intercept` has no event-file
 /// default at all: it cannot fall back to standard output (the build owns
 /// that stream), so its destination must be named explicitly (see
-/// `docs/rationale/event-file-defaults.md`).
+/// `specs/rationale/event-file-defaults.md`).
 const DEFAULT_STDIO: &str = "-";
 
 /// Returns true when `path` is the [`DEFAULT_STDIO`] sentinel meaning

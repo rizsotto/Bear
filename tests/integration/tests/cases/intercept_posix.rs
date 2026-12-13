@@ -885,7 +885,7 @@ int main() {
 /// The preload mechanism only works if the dynamic linker can see the
 /// interposer symbols. rustc adds its own version script to the cdylib
 /// link, so a linker or build-script change can silently stop exporting
-/// the C shim's wrappers (see docs/rationale/preload-linker-selection.md).
+/// the C shim's wrappers (see specs/rationale/preload-linker-selection.md).
 /// Inspect the built library's dynamic symbol table directly.
 // Requirements: interception-preload-mechanism
 #[test]

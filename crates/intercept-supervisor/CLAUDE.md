@@ -31,11 +31,11 @@ level. The terminal's job control works per process group, so a build
 in its own group cannot read the terminal and Ctrl-Z misses it. Bear
 relays to the direct child only (`relays` in `supervise.rs`). Governed
 by requirement `cli-signal-forwarding`; rationale in
-`docs/rationale/process-tree-teardown.md` and
-`docs/rationale/supervise-a-compiler-call.md`.
+`specs/rationale/process-tree-teardown.md` and
+`specs/rationale/supervise-a-compiler-call.md`.
 
 ## Wrapper directory
 
 The wrapper dir is the deterministic `.bear/` in the build cwd (not a
 temp dir) and is wiped at the start of each run (`wrapper.rs`).
-Rationale in `docs/rationale/wrapper-mode-design-decisions.md`.
+Rationale in `specs/rationale/wrapper-mode-design-decisions.md`.

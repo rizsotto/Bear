@@ -4,8 +4,7 @@
 # drives whichever compiler module the loaded programming environment
 # selects (CCE, GCC, or another vendor's compiler), so the basename alone
 # cannot say which compiler it is. It is classified by the ambiguous-name
-# version probe instead (see
-# docs/requirements/recognition-ambiguous-name-probe.md).
+# version probe instead.
 type: compiler
 compiler:
   id: cray_cc

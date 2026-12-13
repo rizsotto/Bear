@@ -2,8 +2,8 @@
 
 //! Streaming shell-text parsing for the `parse-sh` producer mode.
 //!
-//! See `docs/requirements/input-shell-text.md` for the
-//! contract, and `docs/rationale/parse-sh-single-tokenizer.md` for the
+//! See `specs/requirements/input-shell-text.md` for the
+//! contract, and `specs/rationale/parse-sh-single-tokenizer.md` for the
 //! internal shape: a single streaming tokenizer owns every lexical rule
 //! (quotes, comments, redirections, here-documents, continuations, make
 //! markers), and a parser folds its token stream into execution events

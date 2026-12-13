@@ -5,7 +5,7 @@ the `dogfood-*` contracts it satisfies, the rationale behind each check, and how
 to extend it. For running the harness, see `README.md`.
 
 These are contracts on the TEST HARNESS, not on Bear, so they live here and NOT
-under `docs/requirements/` (which is reserved for Bear's own contracts).
+under `specs/requirements/` (which is reserved for Bear's own contracts).
 
 Scope: non-automated, run by the maintainer at release time. Bear's installed
 release binaries are run against a real project inside a throwaway container, and

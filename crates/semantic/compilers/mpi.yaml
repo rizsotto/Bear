@@ -1,8 +1,7 @@
 # MPI compiler wrappers (Open MPI, MPICH): mpicc, mpicxx, mpic++, mpiCC,
 # mpifort, mpif77, mpif90. These wrap a gcc-compatible driver and pass
 # arguments through to it, so flag parsing extends the GCC table. The
-# wrapper itself is recorded as the compiler (see
-# docs/rationale/mpi-wrappers-as-compilers.md); Intel MPI wrappers
+# wrapper itself is recorded as the compiler. Intel MPI wrappers
 # (mpiicc, mpiifort, ...) are handled separately as extra basenames on
 # the Intel compiler families, not here.
 #

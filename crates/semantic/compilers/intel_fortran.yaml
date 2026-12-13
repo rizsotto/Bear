@@ -9,7 +9,7 @@ recognize:
     versioned: true
     cross_compilation: false
   # Intel MPI wrappers: mpiifort/mpiifx are ifort/ifx with MPI paths baked
-  # in (see docs/rationale/mpi-wrappers-as-compilers.md).
+  # in.
   - description: "Intel Fortran MPI wrapper"
     references:
       - "https://www.intel.com/content/www/us/en/developer/tools/oneapi/mpi-library.html"

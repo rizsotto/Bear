@@ -6,7 +6,7 @@
 //! redirections (consumed, never tokens), here-documents (the pending
 //! delimiter queue and body consumption are internal; bodies are discarded,
 //! not stored), and the recursive-make directory markers. See
-//! `docs/rationale/parse-sh-single-tokenizer.md` for why every lexical rule
+//! `specs/rationale/parse-sh-single-tokenizer.md` for why every lexical rule
 //! lives here and nowhere else.
 //!
 //! The iterator yields `Result<Token, TokenError>`: a [`TokenError::Skip`]

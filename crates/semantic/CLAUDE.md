@@ -9,7 +9,7 @@ May depend on `intercept`. Must NOT depend on `bear`, and must not grow a
 dependency on the application layer in any form: no configuration types,
 no `clap`, no command-line arguments, no serde. A caller's configuration
 reaches this crate as plain values: a path, an optional `as:` spelling, a
-boolean. Rationale in `docs/rationale/workspace-crate-layout.md`.
+boolean. Rationale in `specs/rationale/workspace-crate-layout.md`.
 
 Resolution of a configured `as:` spelling onto a `CompilerType` belongs
 here, next to the generated id data it validates against, not in the
@@ -30,7 +30,7 @@ the interpreter chain is a semantic concern and stays behind
 The `testing` module is gated on `any(test, feature = "testing")`, not on
 `cfg(test)`. Enable the feature from a dependent's `[dev-dependencies]`
 only. Do not copy a factory into the dependent. Rationale in
-`docs/rationale/workspace-crate-layout.md`.
+`specs/rationale/workspace-crate-layout.md`.
 
 ## Compiler definitions are data
 

@@ -1,12 +1,12 @@
 ---
 name: requirements
-description: Write, modify, or audit requirement files under docs/requirements. Pick the single owning file, keep the text contract-only, name IDs so they need no explanation, check for conflicts with other contracts and rejected options, and verify cross-references and test coverage. Use when the user asks to add, change, audit, or review a requirement, or when the workflow calls for writing one.
+description: Write, modify, or audit requirement files under specs/requirements. Pick the single owning file, keep the text contract-only, name IDs so they need no explanation, check for conflicts with other contracts and rejected options, and verify cross-references and test coverage. Use when the user asks to add, change, audit, or review a requirement, or when the workflow calls for writing one.
 ---
 
 # Write and maintain requirement files
 
-The rules are in `docs/requirements/CLAUDE.md`; read it first. A new file
-fills `docs/requirements/TEMPLATE.md`. This skill is the method.
+The rules are in `specs/requirements/CLAUDE.md`; read it first. A new file
+fills `specs/requirements/TEMPLATE.md`. This skill is the method.
 
 The checks are named rules below. Each action then lists which rules it
 applies and in what order. Pick the action first:
@@ -24,7 +24,7 @@ applies and in what order. Pick the action first:
 Every behavior has exactly one owning requirement file. Before adding
 any passage, find where it belongs:
 
-- `ls docs/requirements/` and grep the directory for the key nouns of
+- `ls specs/requirements/` and grep the directory for the key nouns of
   the behavior. Read every file that hits.
 - An owner exists: extend it. No owner: create a new file.
 - The new content is one instance of a contract other files also
@@ -53,13 +53,13 @@ never a re-narration. If a re-narration can drift, it will.
   the distinction. Disambiguation paragraphs are a naming bug.
 - Renaming or merging an ID is one atomic change: update every
   `Requirements:` tag in tests (the lookup grep is in
-  `tests/integration/CLAUDE.md`) and every cross-reference in `docs/`.
+  `tests/integration/CLAUDE.md`) and every cross-reference in `specs/`.
 
 ### Contract-only body
 
 For every sentence ask: is this what the user can expect (keep), why we
 chose it (rationale entry), or how it is built (code comment)? Beyond
-the list in `docs/requirements/CLAUDE.md`, strike:
+the list in `specs/requirements/CLAUDE.md`, strike:
 
 - Rust API and type names standing in for behavior
   (`Path::canonicalize`, crate names, function names). State the
@@ -91,8 +91,8 @@ checks a contract against everything it could contradict.
 - For each acceptance criterion, ask: does another file state an
   outcome for the same input or condition? If so, can both be true at
   once? If not, that is a conflict.
-- Grep `docs/rationale/` and the rejected requirement files
-  (`grep -l '^status: rejected' docs/requirements/*.md`) for the key
+- Grep `specs/rationale/` and the rejected requirement files
+  (`grep -l '^status: rejected' specs/requirements/*.md`) for the key
   nouns. A contract that brings back a rejected option is a conflict
   too.
 - List what you found in the decision log. For each overlap or
@@ -111,7 +111,7 @@ Each conflict is resolved one of three ways:
 
 A conflict is never resolved silently. A fix that changes another
 contract goes in the decision log for approval before you edit that
-file. Its status follows `docs/requirements/CLAUDE.md`.
+file. Its status follows `specs/requirements/CLAUDE.md`.
 
 ## Actions
 

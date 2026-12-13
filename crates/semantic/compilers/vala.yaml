@@ -10,7 +10,7 @@
 # wrongly swallow the next argument (e.g. the source file after a bare --profile).
 #
 # valac is a transpiler-driver: it emits C and, unless given -C/--ccode, spawns
-# a real C compiler on the generated C. See docs/rationale/vala-transpiler-database.
+# a real C compiler on the generated C.
 type: compiler
 compiler:
   id: vala

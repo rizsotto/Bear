@@ -3,8 +3,9 @@
 This directory is Bear's user-facing documentation site: an
 [mdBook](https://rust-lang.github.io/mdBook/) book published to GitHub
 Pages at `https://rizsotto.github.io/Bear/`. The deploy job runs from
-`master` only. The site is for users; `docs/` (requirements and
-rationale) is for contributors, and the two do not overlap.
+`master` only. The site is for users; `specs/` (requirements and
+rationale) is for contributors, and the two do not overlap. Site pages
+do not link into `specs/`.
 
 The site follows [Diataxis](https://diataxis.fr/): every page except the
 three landing pages is one of four types (tutorial, how-to, reference,
@@ -161,7 +162,7 @@ A new page goes in the `SUMMARY.md` section that matches its type:
 | Platform notes | How-to pages shelved by operating system. |
 
 Do not rename the sections. Why they are named this way is in
-[`../docs/rationale/docs-site-over-wiki.md`](../docs/rationale/docs-site-over-wiki.md).
+[`../specs/rationale/docs-site-over-wiki.md`](../specs/rationale/docs-site-over-wiki.md).
 
 ## Before committing
 

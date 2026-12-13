@@ -42,8 +42,8 @@ These files contain rules, context, and constraints specific to that area.
 | Edit the test-tooling comparator or normalization | `tests/tools/CLAUDE.md` (behavior in `tests/tools/SPEC.md`) |
 | Edit or regenerate the man page | `man/CLAUDE.md` |
 | Write or modify a docs site page | `site/CLAUDE.md` |
-| Add, modify, or review a requirement (contract) | `docs/requirements/CLAUDE.md` |
-| Record or look up a design decision, or a rejected option | `docs/rationale/CLAUDE.md` |
+| Add, modify, or review a requirement (contract) | `specs/requirements/CLAUDE.md` |
+| Record or look up a design decision, or a rejected option | `specs/rationale/CLAUDE.md` |
 | Run an operational procedure (release, ...) | invocable skills in `.claude/skills/` |
 
 Do not skip these reads. They contain constraints that prevent regressions.
@@ -64,10 +64,10 @@ Each rule lives in one file. Other files link to it and never restate it.
    performance, internal) skips step 3. Every change finds its governing
    requirement and keeps its acceptance criteria passing.
 3. **Requirement and approval.** Write or edit the requirement at status
-   `proposed` (`docs/requirements/CLAUDE.md`, `requirements` skill).
+   `proposed` (`specs/requirements/CLAUDE.md`, `requirements` skill).
    Present a short decision log (approach, alternatives considered,
    trade-offs) and wait for approval. Record the why in
-   `docs/rationale/` (`docs/rationale/CLAUDE.md`).
+   `specs/rationale/` (`specs/rationale/CLAUDE.md`).
 4. **Test first.** Write the failing test that cites the requirement
    (`.claude/rules/testing.md`, `tests/integration/CLAUDE.md`).
 5. **Implement.** Read the routing table above first. Rust conventions
@@ -85,7 +85,7 @@ Each rule lives in one file. Other files link to it and never restate it.
 7. **Different-model review.** Have a review subagent on a different
    model check the change (the `Agent` tool with a different `model`).
 8. **Commit.** If the change implements a requirement, set it to
-   `implemented` first (`docs/requirements/CLAUDE.md`). See "Commit
+   `implemented` first (`specs/requirements/CLAUDE.md`). See "Commit
    messages" below. Commit on a feature branch (any name) and merge it
    into `next`, the release candidate, by fast-forward, rebase or squash,
    never a merge commit. Release commits, and how `master` moves, are in
@@ -117,7 +117,7 @@ files. The per-crate `CLAUDE.md` files add only crate-specific constraints.
 ## Terms
 
 These apply to code, compiler definitions, configuration, and every
-document. Why: `docs/rationale/launchers-and-compiler-wrappers.md`.
+document. Why: `specs/rationale/launchers-and-compiler-wrappers.md`.
 
 - **Launcher**: a tool that takes the compiler command as its own
   arguments (ccache, distcc, sccache, icecc). Bear drops it from the

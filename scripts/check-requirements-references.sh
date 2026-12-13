@@ -30,8 +30,8 @@ set -eu
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
-req_dir="${repo_root}/docs/requirements"
-rat_dir="${repo_root}/docs/rationale"
+req_dir="${repo_root}/specs/requirements"
+rat_dir="${repo_root}/specs/rationale"
 
 if [ ! -d "${req_dir}" ]; then
     echo "error: requirements directory not found at ${req_dir}" >&2

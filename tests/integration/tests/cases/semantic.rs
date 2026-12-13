@@ -1875,7 +1875,7 @@ fn vala_transpile_mode_produces_single_entry() -> Result<()> {
 // The default (non-`-C`) driver mode still yields one entry for the `.vala`
 // source. The internal C-compiler invocation that valac spawns at build time
 // is a separate process and is not part of a `semantic`-mode events file, so it
-// is out of scope here (see docs/rationale/vala-transpiler-database).
+// is out of scope here (see specs/rationale/vala-transpiler-database).
 #[test]
 fn vala_default_mode_produces_single_entry() -> Result<()> {
     let env = TestEnvironment::new("vala_default_mode")?;

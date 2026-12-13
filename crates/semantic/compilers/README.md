@@ -17,8 +17,7 @@ and `type: assembler`, a nested `compiler:` block holding the family's
 identity. `type: assembler` files (nasm, yasm, fasm) have exactly the
 compiler schema; only the kind differs. An assembler never links, so its
 last pass is assembling: `nasm -f elf64 -o a.o a.asm` is one compile step
-and no link step. See
-[assemblers are a YAML kind](../../../docs/rationale/assemblers-are-a-yaml-kind.md).
+and no link step.
 `type: launcher` files (launchers such as ccache) are a different,
 simpler schema -- see "Launcher files" below.
 

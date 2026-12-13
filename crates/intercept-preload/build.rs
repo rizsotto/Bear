@@ -121,7 +121,7 @@ fn main() {
 /// the exports.map above; GNU ld refuses that combination outright. The
 /// preference order, the probe that confirms a candidate before it is
 /// used, and the reasoning behind both are recorded in
-/// docs/rationale/preload-linker-selection.md.
+/// specs/rationale/preload-linker-selection.md.
 fn emit_elf_linker_selection() {
     let candidates = elf_linker_candidates();
 

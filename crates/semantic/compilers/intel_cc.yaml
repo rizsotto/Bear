@@ -17,7 +17,7 @@ recognize:
     cross_compilation: false
   # Intel MPI wrappers: mpiicc/mpiicpc/mpiicx/mpiicpx are icc/icx with MPI
   # paths baked in, front-ending a gcc-compatible driver but accepting
-  # Intel's flag surface (see docs/rationale/mpi-wrappers-as-compilers.md).
+  # Intel's flag surface.
   # Not versioned/cross-compilation: those suffixes are not used for the
   # MPI wrapper names in practice.
   - description: "Intel MPI C/C++ wrapper"

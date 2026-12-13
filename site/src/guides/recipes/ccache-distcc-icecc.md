@@ -118,8 +118,7 @@ wants ccache's caching behavior for other invocations still gets it.
 Setting `CCACHE_COMPILER` or `CCACHE_PATH`, or stripping the masquerade
 directory from the build's own `PATH`, were all considered and rejected,
 because each changes the build's behaviour rather than only Bear's
-lookup; the reasoning is recorded with the source, under
-`docs/rationale/`.
+lookup.
 
 ## What does not work
 

@@ -150,7 +150,7 @@ impl CompilerRecognizer {
     /// flag through to the underlying compiler, so it is probed -- and
     /// cached -- under the invoked path. The canonical key would collapse
     /// `cc` and `c++` onto the launcher binary, whose answer depends on
-    /// argv[0]. See docs/rationale/ambiguous-cc-version-probe.md.
+    /// argv[0]. See specs/rationale/ambiguous-cc-version-probe.md.
     fn probe_canonical(&self, executable_path: &Path) -> Option<CompilerType> {
         let key = executable_path.canonicalize().unwrap_or_else(|_| executable_path.to_path_buf());
 

@@ -15,8 +15,8 @@ set -eu
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
 
-if [ ! -d "${repo_root}/docs/requirements" ]; then
-    echo "error: requirements directory not found at ${repo_root}/docs/requirements" >&2
+if [ ! -d "${repo_root}/specs/requirements" ]; then
+    echo "error: requirements directory not found at ${repo_root}/specs/requirements" >&2
     exit 2
 fi
 
@@ -27,7 +27,7 @@ search_roots="${repo_root}/crates ${repo_root}/tests"
 missing=0
 checked=0
 
-for file in "${repo_root}/docs/requirements"/*.md; do
+for file in "${repo_root}/specs/requirements"/*.md; do
     [ -e "${file}" ] || continue
     base="$(basename "${file}" .md)"
 

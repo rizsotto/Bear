@@ -5,7 +5,7 @@
 //! When enabled via configuration, this stage clones the compile flags of a
 //! compiled translation unit onto header files discovered on disk, so that
 //! editors and linters can resolve compile flags for headers as well as
-//! sources. See `docs/requirements/output-header-entries.md`.
+//! sources. See `specs/requirements/output-header-entries.md`.
 //!
 //! Two discovery strategies are implemented here:
 //!
