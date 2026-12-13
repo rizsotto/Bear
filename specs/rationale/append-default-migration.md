@@ -69,3 +69,4 @@ behaviour it selects.
 ## References
 
 - [output-append](../requirements/output-append.md), the requirement this supports
+- [cli-and-config-design](cli-and-config-design.md), the wider CLI and configuration rules

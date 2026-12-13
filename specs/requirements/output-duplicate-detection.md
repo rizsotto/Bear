@@ -63,3 +63,4 @@ fields that tell entries apart.
 ## Rationale
 
 - [Latest compilation wins for a rebuilt file](../rationale/duplicate-latest-flags-win.md)
+- [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)

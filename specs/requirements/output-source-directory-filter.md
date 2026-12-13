@@ -65,3 +65,4 @@ their source file.
 ## Rationale
 
 - [Source filter: last matching rule wins](../rationale/source-filter-last-match-wins.md)
+- [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)

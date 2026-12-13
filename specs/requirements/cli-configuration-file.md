@@ -60,3 +60,7 @@ the requirement of the behavior it configures.
 ## Known limitations
 
 - How Bear treats a key it does not know is not settled here.
+
+## Rationale
+
+- [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)

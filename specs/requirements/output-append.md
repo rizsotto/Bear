@@ -80,3 +80,4 @@ Bear run. When appending, Bear merges the new entries with the existing
 - [Naming the overwrite behaviour before it stops being the default](../rationale/append-default-migration.md)
 - [An interrupted build and the output mode](../rationale/interrupted-build-and-output-mode.md)
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
+- [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)

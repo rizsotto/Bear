@@ -30,7 +30,7 @@ These files contain rules, context, and constraints specific to that area.
 
 | When you are about to... | Read first |
 |---|---|
-| Modify CLI arguments, configuration, or output format | `crates/bear/CLAUDE.md` |
+| Modify CLI arguments, configuration, or output format | `crates/bear/CLAUDE.md`, then `specs/rationale/cli-and-config-design.md` (design and rejected options) |
 | Touch compiler recognition or flag parsing | `crates/semantic/CLAUDE.md` |
 | Edit or add compiler interpreter YAML | `crates/semantic/compilers/CLAUDE.md` |
 | Edit the YAML-to-Rust code generator | `build-support/compilers-codegen/CLAUDE.md` |

@@ -37,3 +37,4 @@ entries are written in
 
 - [output-source-directory-filter](../requirements/output-source-directory-filter.md), the requirement this supports
 - [#261](https://github.com/rizsotto/Bear/issues/261), the feature request
+- [cli-and-config-design](cli-and-config-design.md), the 5.0 design, which replaces this ordered rule

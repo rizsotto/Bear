@@ -1,0 +1,176 @@
+# One home per setting: the CLI and configuration design
+
+## Context
+
+Bear has grown flags, config keys and subcommands one request at a time.
+Several upcoming changes touch all three: appending by default, new
+verbs to read an existing database, a configuration file with a new
+layout, and a ruleset for what to drop. Without one rule, each change
+adds its own flag, its own default and its own file name. This entry
+holds the rule and the options that were turned down.
+
+This is the 5.0 design. The linked requirements and entries describe
+the current behavior until the change that moves each one lands.
+
+Forces:
+
+- A committed config file must mean the same thing on every machine.
+- A script must be able to say what it means, so a default can change.
+- Users read the file, the man page and `--help`. Each extra spelling is
+  one more thing to keep in sync.
+
+### Three homes for a setting
+
+- The command line holds this run: what to run, where data comes from
+  and goes to, intent that changes run to run.
+- The config file holds the project: compilers, filters, formats,
+  headers. A teammate on any OS would want the same value.
+- `--set KEY=VALUE` is a one-off override of any key in the file, for
+  a CI line or an experiment.
+
+Every file Bear writes is named on the command line, or it is
+`compile_commands.json`. Config never names an output path. This extends
+[event-file-defaults](event-file-defaults.md).
+
+### `--set` is the only override
+
+`--set` takes YAML, repeats, and a list value replaces the whole list.
+No flag mirrors a config key. Options turned down:
+
+- A per-stage flag for each key (`--duplicates`, `--exclude`). Rejected:
+  every key would have two spellings, and the docs and completions would
+  grow with the schema.
+- Scalar or list (`exclude: ./vendor`). Rejected: two spellings for one
+  thing.
+- A list-append form (`key+=[...]`). Rejected: a second list operator for
+  a rare need. Revisit if users ask.
+- Environment variable interpolation in the file (`to: ${HOST}`).
+  Rejected: the file would stop meaning one thing. The machine value
+  comes in with `--set`.
+- A `--remap` flag for the container case. Rejected for the same reason
+  as any key flag. The one-step recipe passes the host path with `--set`.
+
+### Files are never merged
+
+Bear reads one file: the one named with `-c`, else the first one found
+walking up from the current directory, else the user config directory,
+else the built-in defaults. Merging a user file under a project file (as
+clangd does) was rejected. It adds a second place to debug and needs
+`config show` to track where each value came from. Includes, profiles
+and per-path `If:` blocks were rejected for the same reason. Revisit if
+users ask for a machine-wide setting such as the socket.
+
+### Relative paths start at the config file
+
+Relative paths in the file start from the directory that holds the
+config file, as in `.gitignore` and `.clang-format`. They mean the same
+from any working directory, out-of-source builds included. An optional
+`base` overrides that directory and must be absolute. `--set` values
+start from the current directory. A working-directory anchor was
+rejected: a committed file would mean different things from `build/` and
+from the root.
+
+### A verb per product, and a flag never changes the product
+
+When the thing written to `-o` or to stdout changes, it is a new verb.
+A flag may add a separate file (`--link-steps`) or change the encoding.
+It may not pick the product. This is the reason
+[parse-sh-producer](parse-sh-producer.md) gave against a flag that picks
+events or database output, applied to every verb. So checking a database
+is its own verb, not a mode of the rewriting verb. Options turned down:
+
+- `rewrite --check`. Rejected: the product would become findings and an
+  exit code instead of a database.
+- `--fix` on the check verb. Rejected: the fix is the rewriting verb,
+  and the check prints the line to run. In-place rewrite needs no
+  overwrite flag, because the output is also an input.
+- `config check` and `config lint`. Rejected: `config show` already
+  validates the file, and lint-style notes need data, which the check
+  verb reads.
+
+Aliases for renamed verbs stay documented in `--help` and the man page.
+A hidden alias would make help, man page and completions disagree.
+
+### A filter drops only what a list names
+
+A filter drops only entries that an `include` or `exclude` list names.
+Leave the list out and it drops nothing. No such list has a default, so
+there is no "replace or extend the default" question: a list you write is
+the whole list. The two filters that are not lists, duplicates and
+missing sources, keep their defaults. They keep the database true to the
+build: one entry per file, no entry for a file that is gone. So a file
+with no filter section still drops stale and duplicate entries. The docs
+say it in terms of lists.
+
+One job, one home. Recognition hints say what a program is, filters say
+what to drop, and `intercept.wrap` only adds programs to the wrapped
+set. A filter never stops a program being wrapped, and a hint never
+drops an entry.
+
+Recognition is a separate job from filtering. An execution Bear does not
+recognize is not a compile, so it gives nothing. A database entry was a
+compile according to its producer, so when Bear reads one it keeps an
+unrecognized compiler's arguments as written. Only the tool exclude
+list drops it by name. The entry still passes the source lists, the
+missing-source check and duplicate removal. A `keep_as_is` or
+`verbatim` switch was rejected: it would be a second answer to a
+question the filter already answers.
+
+Source rules do not depend on order. Which rule decides follows from the
+paths: the deepest one wins. Ordered last-match is rejected because
+reordering changes the result and `--set` replaces a whole list, so a
+one-off rule has no place in the order. Fixed levels (include, exclude,
+exception) were rejected for their depth limit. Known limit: a name
+pattern cannot be re-included under an included path.
+
+Flag stripping and adding (`-march=*`, extra flags for a consumer) is not
+a config key. The database records what ran. A consumer fixes its own
+view, for example clangd `CompileFlags: Remove`. Dropping a tool's
+entries stays in scope, since that removes entries and changes none.
+
+### Schema 5
+
+The meaning changes above cannot fit the old schema: source rules lose
+their order, excluding a compiler no longer stops Bear wrapping it,
+and a recognition hint must say what the tool is. They ship as one
+break, with an integer `schema: 5`, together with the append default
+and the unknown-key error, so users take one break. An old-format file
+gets one error that points to the migration page. Every config error
+names the file it came from, or the `--set` key, because walk-up
+discovery can pick a file the user did not expect.
+
+A `config migrate` command was rejected: each user runs it once. Revisit
+if people get stuck. The rule that new keys do not bump the schema holds
+again after 5.
+
+## Decision
+
+A setting lives in one of three homes: the command line, the config file,
+or `--set`, which overrides any key in the file and is the only override.
+Each product has its own verb, and no flag changes which product is
+written. A filter drops only what a list names, source rules resolve by
+the deepest path, files are never merged, and the schema breaks once, at
+5.
+
+## Consequences
+
+- Adding a config key adds no flag. Docs, completions and `--help` stay
+  small.
+- A script that needs a value from the environment builds the `--set`
+  argument itself.
+- Users who relied on rule order or on a compiler `ignore` flag must
+  convert their file once.
+- A reader who asks "why no `--fix`, `--remap` or `config migrate`" finds
+  the answer here. Reopen one only with new evidence.
+
+## References
+
+- [cli-configuration-file](../requirements/cli-configuration-file.md), config discovery
+- [output-append](../requirements/output-append.md), the append default
+- [output-source-directory-filter](../requirements/output-source-directory-filter.md), the source filter
+- [output-duplicate-detection](../requirements/output-duplicate-detection.md), a default filter that is not a list
+- [output-missing-source-filter](../requirements/output-missing-source-filter.md), a default filter that is not a list
+- [event-file-defaults](event-file-defaults.md), the rule that files are named on the command line
+- [parse-sh-producer](parse-sh-producer.md), why a flag must not pick the product
+- [source-filter-last-match-wins](source-filter-last-match-wins.md), the ordered rule this replaces
+- [append-default-migration](append-default-migration.md), the flag that names the old default

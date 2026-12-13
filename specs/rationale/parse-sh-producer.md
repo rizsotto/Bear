@@ -105,3 +105,4 @@ persists.
 - [event-file-defaults](event-file-defaults.md), the event-file defaults for `intercept` and `semantic`
 - [#284](https://github.com/rizsotto/Bear/issues/284), the dry-run request; also [#287](https://github.com/rizsotto/Bear/issues/287), [#219](https://github.com/rizsotto/Bear/issues/219), [#644](https://github.com/rizsotto/Bear/issues/644), [#456](https://github.com/rizsotto/Bear/issues/456), [#404](https://github.com/rizsotto/Bear/issues/404)
 - [compiledb](https://github.com/nickdiego/compiledb), the prior art
+- [cli-and-config-design](cli-and-config-design.md), the wider CLI and configuration rules
