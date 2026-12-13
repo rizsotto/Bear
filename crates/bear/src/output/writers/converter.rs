@@ -17,8 +17,8 @@ pub(crate) struct ConverterClangOutputWriter<T: IteratorWriter<clang::Entry>> {
 }
 
 impl<T: IteratorWriter<clang::Entry>> ConverterClangOutputWriter<T> {
-    pub(crate) fn new(writer: T, format: &config::Format, stats: Arc<OutputStatistics>) -> Self {
-        Self { converter: clang::EntryConverter::new(format.clone()), writer, stats }
+    pub(crate) fn new(writer: T, entry: &config::Entry, stats: Arc<OutputStatistics>) -> Self {
+        Self { converter: clang::EntryConverter::new(entry.clone()), writer, stats }
     }
 }
 
@@ -99,7 +99,7 @@ mod tests {
     fn test_statistics_counting_compile_commands() {
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let format = config::Format::default();
+        let format = config::Entry::default();
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
 
         let commands =
@@ -120,7 +120,7 @@ mod tests {
     fn test_statistics_counting_preprocessing_and_link_only() {
         let stats = OutputStatistics::new();
         let (writer, _collected) = CollectingWriter::new();
-        let format = config::Format::default();
+        let format = config::Entry::default();
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
 
         let commands = vec![make_preprocessing_command(), make_link_only_command()];
@@ -135,12 +135,12 @@ mod tests {
     fn test_unresolvable_directory_counts_each_entry_as_dropped() {
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let format = config::Format {
-            paths: config::PathFormat {
+        let format = config::Entry {
+            paths: config::Paths {
                 directory: config::PathResolver::Canonical,
                 file: config::PathResolver::AsIs,
             },
-            ..config::Format::default()
+            ..config::Entry::default()
         };
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
         let command = Recognized::from_strings(
@@ -165,7 +165,7 @@ mod tests {
     fn test_statistics_counting_empty_input() {
         let stats = OutputStatistics::new();
         let (writer, _collected) = CollectingWriter::new();
-        let format = config::Format::default();
+        let format = config::Entry::default();
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
 
         sut.write(std::iter::empty()).unwrap();

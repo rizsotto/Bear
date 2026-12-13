@@ -969,20 +969,21 @@ fn clang_cl_inherits_msvc_per_warning_options() -> Result<()> {
     Ok(())
 }
 
-/// The `format:` config that turns on the optional per-entry `output` field
+/// The `entry:` config that turns on the optional per-entry `output` field
 /// and keeps every path exactly as the build spelled it, so an MSVC-style
 /// Windows path survives a Unix test host unchanged.
 fn output_field_config() -> &'static str {
     r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-  entries:
-    use_array_format: true
-    include_output_field: true
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#
 }
 
@@ -1025,7 +1026,7 @@ fn msvc_glued_output_flags_survive_and_set_output_field() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string())])?;
     let config_path = env.test_dir().join("config.yaml");
     // The source is a Windows path that cannot exist on this host.
-    let config = format!("{}\nsources:\n  only_existing_files: false\n", output_field_config());
+    let config = format!("{}\nfilter:\n  missing_sources: keep\n", output_field_config());
     std::fs::write(&config_path, config)?;
 
     // act
@@ -1494,15 +1495,16 @@ fn glued_output_path_is_rewritten_inside_the_token() -> Result<()> {
     });
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: absolute
     file: absolute
-  entries:
-    use_array_format: true
-    include_output_field: true
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#;
     env.create_source_files(&[("events.json", &event.to_string()), ("glued.c", "int main() { return 0; }")])?;
     let config_path = env.test_dir().join("config.yaml");
@@ -1561,15 +1563,16 @@ fn configured_file_format_reaches_the_argument_paths_but_not_flag_payloads() -> 
     });
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: absolute
     file: absolute
-  entries:
-    use_array_format: true
-    include_output_field: true
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#;
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -1635,13 +1638,12 @@ fn synthesized_header_entry_follows_a_symlink_to_a_header() -> Result<()> {
     });
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 headers:
-  enabled: true
-  strategy: siblings
+  from: siblings
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
@@ -1698,13 +1700,12 @@ fn synthesized_header_entry_drops_a_glued_output_flag() -> Result<()> {
     });
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 headers:
-  enabled: true
-  strategy: siblings
+  from: siblings
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
@@ -2482,7 +2483,7 @@ fn semantic_unread_response_file_stays_in_msvc_entry() -> Result<()> {
         "working_dir": temp_dir,
         "environment": {}
     });
-    let config = "schema: \"4.2\"\nformat:\n  arguments:\n    from_response_files: false\n";
+    let config = "schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: false\n";
 
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -3391,15 +3392,16 @@ fn msvc_entry_output_is_the_object_not_the_program() -> Result<()> {
         (&["cl", "/Feapp.exe", "a.c"], "app.exe"),
     ];
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-  entries:
-    use_array_format: true
-    include_output_field: true
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#;
 
     for (index, (argv, expected)) in cases.iter().enumerate() {

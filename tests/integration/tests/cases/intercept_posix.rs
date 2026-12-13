@@ -16,16 +16,7 @@ use anyhow::Result;
 ///
 /// This might be the default mode on many platform, but that's not always the case.
 /// The preload might work on MacOS, but not set to default. Here we can enforce it.
-const CONFIG: &str = concat!(
-    r#"schema: '4.2'
-
-intercept:
-  mode: preload
-  path: "#,
-    env!("PRELOAD_LIBRARY_PATH"),
-    r#"
-"#
-);
+const CONFIG: &str = "schema: 5\n\nintercept:\n  mode: preload\n";
 
 /// PATH payload for the empty-environment phases of the PATH-searching
 /// (`*p`) tests below. With PATH unset, the real exec falls back to libc's

@@ -347,7 +347,7 @@ $CC -c test.c -o test.o
     // them via the CC env var and PATH scan (masquerade-aware, see
     // `interception-wrapper-masquerade`).
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -403,7 +403,7 @@ $CC -c test.c -o test.o
     let script = env.create_shell_script("build.sh", build)?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -455,7 +455,7 @@ fn wrapper_mode_leaves_cargo_variables_alone() -> Result<()> {
     // the wrapper path.
     let value = filename_of(COMPILER_C_PATH);
     let script = env.create_shell_script("build.sh", "printf '%s' \"$RUSTC\" > rustc_seen.txt\n")?;
-    let config = "schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n";
+    let config = "schema: 5\n\nintercept:\n  mode: wrapper\n";
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -492,7 +492,7 @@ fn wrapper_mode_leaves_cargo_variables_alone() -> Result<()> {
 ///
 /// One run cannot show this. "Nothing was intercepted" also holds when the
 /// build script is broken, so the test runs the SAME build script twice and
-/// varies only the configuration: with no `compilers:` entry the PATH scan
+/// varies only the configuration: with no `recognize:` entry the PATH scan
 /// wraps the compiler and the source appears in the database; with one entry
 /// naming an unrelated executable the scan is skipped and the source does not
 /// appear. A failure on the first case means discovery broke; a failure on
@@ -549,14 +549,13 @@ fn wrapper_mode_configured_compilers_replace_path_discovery() -> Result<()> {
     let build = format!("{} -c test.c -o test.o\n", filename_of(COMPILER_C_PATH));
     let script = env.create_shell_script("build.sh", &build)?;
 
-    // A configured entry only has to exist on disk: the validator checks the
-    // path, and configured executables are registered without asking whether
-    // they are compilers. The build never invokes this one; its only job is
-    // to make the configured list non-empty.
+    // A configured path is registered without asking whether it is a
+    // compiler. The build never invokes this one; its only job is to make
+    // the configured list non-empty.
     let decoy = env.create_shell_script("decoy-cc", "exit 1")?;
 
     let control_config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -564,13 +563,14 @@ intercept:
     .to_string();
     let configured_config = format!(
         r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
 
-compilers:
-  - path: '{decoy}'
+recognize:
+  - match: '{decoy}'
+    as: gcc
 "#,
         decoy = decoy.display()
     );
@@ -625,6 +625,36 @@ compilers:
         );
     }
 
+    Ok(())
+}
+
+/// A hint path that does not exist is not wrapped, and does not break the
+/// build: the PATH scan still runs.
+// Requirements: recognition-compiler-names, interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn wrapper_mode_missing_hint_path_does_not_break_the_build() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_missing_hint_path")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    let build = format!("{} -c test.c -o test.o\n", filename_of(COMPILER_C_PATH));
+    let script = env.create_shell_script("build.sh", &build)?;
+    let config = env.create_config(
+        "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: /nonexistent/sdk/bin/cc\n    as: gcc\n",
+    )?;
+
+    let result = env.run_bear(&[
+        "--config",
+        config.to_str().unwrap(),
+        "--output",
+        "db.json",
+        "--",
+        SHELL_PATH,
+        script.to_str().unwrap(),
+    ])?;
+
+    result.assert_success()?;
+    env.load_compilation_database("db.json")?.assert_count(1)?;
     Ok(())
 }
 
@@ -859,10 +889,10 @@ fn wrapper_mode_resolves_cc_bare_name_via_path() -> Result<()> {
     let build_commands = "$CC -c test.c".to_string();
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    // Config forces wrapper mode. No `compilers:` entry -- Bear discovers the
+    // Config forces wrapper mode. No `recognize:` entry -- Bear discovers the
     // compiler via CC (masquerade-aware resolution).
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -942,7 +972,7 @@ $CC -c test.c -o test.o
     let script = env.create_shell_script("build.sh", build)?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -1002,7 +1032,7 @@ fn wrapper_mode_handles_cc_with_trailing_flags() -> Result<()> {
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -1067,7 +1097,7 @@ fn wrapper_mode_warns_on_empty_or_whitespace_only_cc() -> Result<()> {
         let script_path = env.create_shell_script("build.sh", "true")?;
 
         let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -1128,7 +1158,7 @@ fn wrapper_mode_survives_masquerade_wrapper_in_path() -> Result<()> {
     let script = env.create_shell_script("build.sh", &build)?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper
@@ -1220,7 +1250,7 @@ fn wrapper_mode_resolves_cc_without_exe_extension_on_windows() -> Result<()> {
     std::fs::write(&script_path, &build_commands)?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: wrapper

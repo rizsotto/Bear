@@ -13,35 +13,44 @@ pub(super) trait Validator<T> {
 /// Validation errors for configuration
 #[derive(Debug, Error)]
 pub enum ValidationError {
-    #[error("Empty string value for field '{field}'")]
+    #[error("empty string value for field '{field}'")]
     EmptyString { field: String },
-    #[error("Path does not exist: '{path}'")]
-    PathNotFound { path: String },
-    #[error("Duplicate {field} entry at: {idx}")]
+    #[error("duplicate {field} entry at: {idx}")]
     DuplicateEntry { field: &'static str, idx: usize },
-    #[error("Setting {key} needs files on this machine; it cannot be used with --no-local-lookups")]
+    #[error("recognize[{idx}]: '{item}' needs an `as` family")]
+    HintWithoutFamily { idx: usize, item: String },
+    #[error("recognize[{idx}]: '{item}' is listed twice")]
+    DuplicateHint { idx: usize, item: String },
+    #[error("{key}[{idx}]: '{item}' is a path, it cannot hold glob characters")]
+    GlobInPath { key: &'static str, idx: usize, item: String },
+    #[error("{what} is not supported yet")]
+    NotSupportedYet { what: String },
+    #[error("base must be an absolute path: '{path}'")]
+    BaseNotAbsolute { path: String },
+    #[error("filter.duplicates is empty; list at least one field")]
+    EmptyDuplicates,
+    #[error("filter.duplicates cannot hold both command and arguments")]
+    CommandAndArguments,
+    #[error("headers needs `from`: one of siblings, dependency-files")]
+    HeadersWithoutFrom,
+    #[error("setting {key} needs files on this machine; it cannot be used with --no-local-lookups")]
     NeedsLocalFiles { key: &'static str },
-    #[error("Setting intercept.socket is not supported on this platform")]
+    #[error("setting intercept.socket is not supported on this platform")]
     SocketUnsupported,
-    #[error("Setting intercept.socket.dir must be an absolute path: '{path}'")]
+    #[error("setting intercept.socket.dir must be an absolute path: '{path}'")]
     SocketDirNotAbsolute { path: String },
-    #[error("Path format error: {message}")]
+    #[error("path format error: {message}")]
     PathFormatError { message: &'static str },
-    #[error("Invalid glob pattern for field '{field}': {message}")]
-    InvalidPattern { field: String, message: String },
     #[error("{}", errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
     Multiple { errors: Vec<ValidationError> },
 }
 
 /// Validates a loaded configuration. With `local_lookups` off (the input
-/// comes from another machine) the compiler paths need not exist, and the
-/// settings that read this machine's files are rejected instead. All
-/// problems are reported together.
+/// comes from another machine) the settings that read this machine's files
+/// are rejected. All problems are reported together.
 pub(super) fn validate_loaded(config: &Main, local_lookups: bool) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
-    if local_lookups {
-        extend_with(&mut errors, check_compiler_paths(config));
-    } else {
+    if !local_lookups {
         extend_with(&mut errors, reject_local_file_settings(config));
     }
     extend_with(&mut errors, Main::validate(config));
@@ -76,18 +85,18 @@ impl Validator<Main> for Main {
     fn validate(config: &Main) -> Result<(), Self::Error> {
         let mut errors = Vec::new();
 
-        // Check for duplicate compiler paths
-        let mut seen_paths = std::collections::HashSet::new();
-        for (idx, compiler) in config.compilers.iter().enumerate() {
-            if !seen_paths.insert(&compiler.path) {
-                errors.push(ValidationError::DuplicateEntry { field: "compiler", idx });
-            }
+        if let Some(base) = config.base.as_ref().filter(|base| !base.is_absolute()) {
+            errors.push(ValidationError::BaseNotAbsolute { path: base.display().to_string() });
         }
-
+        extend_with(&mut errors, check_hints(&config.recognize));
+        extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
+        extend_with(&mut errors, check_not_supported_yet(config));
         extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
-        extend_with(&mut errors, SourceFilter::validate(&config.sources));
-        extend_with(&mut errors, DuplicateFilter::validate(&config.duplicates));
-        extend_with(&mut errors, PathFormat::validate(&config.format.paths));
+        extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
+        extend_with(&mut errors, Paths::validate(&config.entry.paths));
+        if matches!(config.headers, Some(Headers { from: None })) {
+            errors.push(ValidationError::HeadersWithoutFrom);
+        }
 
         collapse(errors)
     }
@@ -109,15 +118,84 @@ fn check_socket(intercept: &Intercept, unix: bool) -> Result<(), ValidationError
     }
 }
 
-/// Every configured compiler path must exist on this machine. Skipped when
-/// the input comes from another machine.
-fn check_compiler_paths(config: &Main) -> Result<(), ValidationError> {
-    let errors = config
-        .compilers
+fn has_glob_characters(item: &str) -> bool {
+    item.contains(['*', '?', '['])
+}
+
+/// A name or a path, as `recognize.match` and `filter.tools.exclude` take.
+/// A path need not exist. Name patterns wait for bear-7lb.14.
+fn check_name_or_path(key: &'static str, idx: usize, item: &str) -> Result<(), ValidationError> {
+    if item.is_empty() {
+        return Err(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
+    }
+    match (is_path(item), has_glob_characters(item)) {
+        (true, true) => Err(ValidationError::GlobInPath { key, idx, item: item.to_string() }),
+        (false, true) => {
+            Err(ValidationError::NotSupportedYet { what: format!("{key}[{idx}]: the name pattern '{item}'") })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Every hint has a match and an `as`, and no match is listed twice.
+fn check_hints(hints: &[Hint]) -> Result<(), ValidationError> {
+    let mut seen = std::collections::HashSet::new();
+    let mut errors = Vec::new();
+    for (idx, hint) in hints.iter().enumerate() {
+        extend_with(&mut errors, check_name_or_path("recognize", idx, &hint.match_));
+        if hint.as_.is_none() {
+            errors.push(ValidationError::HintWithoutFamily { idx, item: hint.match_.clone() });
+        }
+        if !seen.insert(hint.match_.as_str()) {
+            errors.push(ValidationError::DuplicateHint { idx, item: hint.match_.clone() });
+        }
+    }
+    collapse(errors)
+}
+
+fn check_tool_names(items: &[String]) -> Result<(), ValidationError> {
+    let errors = items
         .iter()
-        .filter(|compiler| !compiler.path.exists())
-        .map(|compiler| ValidationError::PathNotFound { path: compiler.path.display().to_string() })
+        .enumerate()
+        .filter_map(|(idx, item)| check_name_or_path("filter.tools.exclude", idx, item).err())
         .collect();
+    collapse(errors)
+}
+
+/// The keys that are read for their shape only, until the stages behind them land.
+fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
+    let lists = [
+        ("filter.sources.include", &config.filter.sources.include),
+        ("filter.sources.exclude", &config.filter.sources.exclude),
+        ("intercept.wrap", &config.intercept.wrap),
+    ];
+    let mut errors = Vec::new();
+    for (key, items) in lists {
+        if let Some(idx) = items.iter().position(String::is_empty) {
+            errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
+        } else if !items.is_empty() {
+            errors.push(ValidationError::NotSupportedYet { what: key.to_string() });
+        }
+    }
+    collapse(errors)
+}
+
+fn check_duplicates(fields: &[OutputFields]) -> Result<(), ValidationError> {
+    // The closure mutates `seen_fields`, which is intentional: `collect` drives
+    // the iterator to completion in order, so each entry is visited exactly once.
+    let mut seen_fields = std::collections::HashSet::new();
+    let mut errors: Vec<ValidationError> = fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| !seen_fields.insert(**field))
+        .map(|(idx, _)| ValidationError::DuplicateEntry { field: "filter.duplicates", idx })
+        .collect();
+    if fields.is_empty() {
+        errors.push(ValidationError::EmptyDuplicates);
+    }
+    if seen_fields.contains(&OutputFields::Command) && seen_fields.contains(&OutputFields::Arguments) {
+        errors.push(ValidationError::CommandAndArguments);
+    }
     collapse(errors)
 }
 
@@ -125,12 +203,12 @@ fn check_compiler_paths(config: &Main) -> Result<(), ValidationError> {
 /// Used when the input comes from another machine.
 fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
     let settings = [
-        ("format.paths.directory: canonical", config.format.paths.directory == PathResolver::Canonical),
-        ("format.paths.file: canonical", config.format.paths.file == PathResolver::Canonical),
-        ("headers.enabled: true", config.headers.enabled),
+        ("entry.paths.directory: canonical", config.entry.paths.directory == PathResolver::Canonical),
+        ("entry.paths.file: canonical", config.entry.paths.file == PathResolver::Canonical),
+        ("headers.from", config.headers.is_some()),
         (
-            "format.arguments.from_response_files: true",
-            config.format.arguments.from_response_files == Some(true),
+            "entry.fields.arguments.from_response_files: true",
+            config.entry.fields.arguments.from_response_files == Some(true),
         ),
     ];
     let errors = settings
@@ -141,57 +219,7 @@ fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
     collapse(errors)
 }
 
-impl Validator<SourceFilter> for SourceFilter {
-    type Error = ValidationError;
-
-    fn validate(config: &SourceFilter) -> Result<(), Self::Error> {
-        let mut errors: Vec<ValidationError> = config
-            .directories
-            .iter()
-            .enumerate()
-            .filter(|(_, rule)| rule.path.as_os_str().is_empty())
-            .map(|(idx, _)| ValidationError::EmptyString {
-                field: format!("sources.directories[{}].path", idx),
-            })
-            .collect();
-
-        for (idx, rule) in config.files.iter().enumerate() {
-            if rule.pattern.is_empty() {
-                errors
-                    .push(ValidationError::EmptyString { field: format!("sources.files[{}].pattern", idx) });
-                continue;
-            }
-            if let Err(source) = glob::Pattern::new(&rule.pattern) {
-                errors.push(ValidationError::InvalidPattern {
-                    field: format!("sources.files[{}].pattern", idx),
-                    message: source.to_string(),
-                });
-            }
-        }
-
-        collapse(errors)
-    }
-}
-
-impl Validator<DuplicateFilter> for DuplicateFilter {
-    type Error = ValidationError;
-
-    fn validate(config: &DuplicateFilter) -> Result<(), Self::Error> {
-        // The closure mutates `seen_fields`, which is intentional: `collect` drives
-        // the iterator to completion in order, so each entry is visited exactly once.
-        let mut seen_fields = std::collections::HashSet::new();
-        let errors = config
-            .match_on
-            .iter()
-            .enumerate()
-            .filter(|(_, field)| !seen_fields.insert(*field))
-            .map(|(idx, _)| ValidationError::DuplicateEntry { field: "duplicates.match_on", idx })
-            .collect();
-        collapse(errors)
-    }
-}
-
-impl Validator<PathFormat> for PathFormat {
+impl Validator<Paths> for Paths {
     type Error = ValidationError;
 
     /// Validates the path format configuration according to the rules:
@@ -199,12 +227,12 @@ impl Validator<PathFormat> for PathFormat {
     /// - When directory is canonical, file can't be absolute
     /// - When directory is absolute, file can't be canonical
     /// - When directory is as-is, file must be as-is too
-    fn validate(config: &PathFormat) -> Result<(), Self::Error> {
+    fn validate(config: &Paths) -> Result<(), Self::Error> {
         use PathResolver::*;
 
         match (&config.directory, &config.file) {
             (Relative, _) => Err(ValidationError::PathFormatError {
-                message: "The relative format is not supported for format.paths.directory; use absolute",
+                message: "The relative format is not supported for entry.paths.directory; use absolute",
             }),
             (Canonical, Absolute) => Err(ValidationError::PathFormatError {
                 message: "When directory is canonical, file can't be absolute",
@@ -225,48 +253,69 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn main_with_compiler(path: &str, ignore: bool) -> Main {
-        let compiler = Compiler { path: PathBuf::from(path), as_: Some("gcc".to_string()), ignore };
-        Main { compilers: vec![compiler], ..Main::default() }
+    fn hint(item: &str, family: Option<&str>) -> Hint {
+        Hint { match_: item.to_string(), as_: family.map(String::from) }
     }
 
     // Requirements: recognition-compiler-names
     #[test]
-    fn test_check_compiler_paths_rejects_missing_path() {
-        let config = main_with_compiler("/nonexistent/compiler", false);
+    fn test_check_hints() {
+        let cases: Vec<(&str, Vec<Hint>, Option<&str>)> = vec![
+            ("none", vec![], None),
+            (
+                "a name and a missing path",
+                vec![hint("my-gcc.sh", Some("gcc")), hint("/nonexistent/cc", Some("clang"))],
+                None,
+            ),
+            ("no family", vec![hint("my-gcc.sh", None)], Some("needs an `as`")),
+            (
+                "same match twice",
+                vec![hint("my-gcc.sh", Some("gcc")), hint("my-gcc.sh", Some("clang"))],
+                Some("listed twice"),
+            ),
+            ("glob in a path", vec![hint("/opt/*/cc", Some("gcc"))], Some("glob characters")),
+            ("name pattern", vec![hint("arm-*-gcc", Some("gcc"))], Some("not supported yet")),
+            ("empty match", vec![hint("", Some("gcc"))], Some("empty string")),
+        ];
 
-        let result = check_compiler_paths(&config);
+        for (case, hints, expected) in cases {
+            let result = check_hints(&hints);
 
-        match result {
-            Err(ValidationError::PathNotFound { path }) => assert_eq!(path, "/nonexistent/compiler"),
-            other => panic!("Expected PathNotFound validation error, got: {other:?}"),
+            match (result, expected) {
+                (Ok(()), None) => {}
+                (Err(error), Some(text)) => {
+                    let message = error.to_string();
+                    assert!(message.contains(text), "{case}: {message}");
+                }
+                (other, _) => panic!("{case}: unexpected {other:?}"),
+            }
         }
     }
 
-    // Requirements: recognition-compiler-names
+    // Requirements: output-header-entries
     #[test]
-    fn test_validate_rejects_a_duplicate_compiler_path() {
-        let mut config = main_with_compiler("/opt/toolchain/cc", false);
-        config.compilers.extend(main_with_compiler("/opt/toolchain/cc", true).compilers);
+    fn test_validate_rejects_headers_without_from() {
+        let config = Main { headers: Some(Headers { from: None }), ..Main::default() };
 
         let result = Main::validate(&config);
 
         match result {
-            Err(ValidationError::DuplicateEntry { field: "compiler", idx: 1 }) => {}
-            other => panic!("Expected a duplicate compiler entry at 1, got: {other:?}"),
+            Err(ValidationError::HeadersWithoutFrom) => {}
+            other => panic!("Expected HeadersWithoutFrom, got: {other:?}"),
         }
     }
 
+    // Requirements: cli-configuration-file
     #[test]
-    fn test_validate_does_not_check_compiler_paths() {
-        let cases = [("an active entry", false), ("an ignored entry", true)];
+    fn test_validate_base_must_be_absolute() {
+        let cases = [("/home/me/project", true), ("project", false)];
 
-        for (case, ignore) in cases {
-            let config = main_with_compiler("/nonexistent/compiler", ignore);
+        for (base, ok) in cases {
+            let config = Main { base: Some(PathBuf::from(base)), ..Main::default() };
 
             let result = Main::validate(&config);
 
-            assert!(result.is_ok(), "{case}: {result:?}");
+            assert_eq!(result.is_ok(), ok, "case: {base}");
         }
     }
 
@@ -315,29 +364,37 @@ mod tests {
             ("defaults", Main::default(), vec![]),
             (
                 "canonical directory",
-                with(|c| c.format.paths.directory = PathResolver::Canonical),
-                vec!["format.paths.directory"],
+                with(|c| c.entry.paths.directory = PathResolver::Canonical),
+                vec!["entry.paths.directory"],
             ),
             (
                 "canonical file",
-                with(|c| c.format.paths.file = PathResolver::Canonical),
-                vec!["format.paths.file"],
+                with(|c| c.entry.paths.file = PathResolver::Canonical),
+                vec!["entry.paths.file"],
             ),
-            ("headers", with(|c| c.headers.enabled = true), vec!["headers.enabled"]),
+            (
+                "headers",
+                with(|c| c.headers = Some(Headers { from: Some(HeaderStrategy::Siblings) })),
+                vec!["headers"],
+            ),
             (
                 "response files",
-                with(|c| c.format.arguments.from_response_files = Some(true)),
-                vec!["format.arguments.from_response_files"],
+                with(|c| c.entry.fields.arguments.from_response_files = Some(true)),
+                vec!["entry.fields.arguments.from_response_files"],
             ),
-            ("response files unset", with(|c| c.format.arguments.from_response_files = None), vec![]),
-            ("response files off", with(|c| c.format.arguments.from_response_files = Some(false)), vec![]),
+            ("response files unset", with(|c| c.entry.fields.arguments.from_response_files = None), vec![]),
+            (
+                "response files off",
+                with(|c| c.entry.fields.arguments.from_response_files = Some(false)),
+                vec![],
+            ),
             (
                 "several",
                 with(|c| {
-                    c.headers.enabled = true;
-                    c.format.arguments.from_response_files = Some(true);
+                    c.headers = Some(Headers { from: Some(HeaderStrategy::Siblings) });
+                    c.entry.fields.arguments.from_response_files = Some(true);
                 }),
-                vec!["headers.enabled", "format.arguments.from_response_files"],
+                vec!["headers", "entry.fields.arguments.from_response_files"],
             ),
         ];
 
@@ -359,172 +416,76 @@ mod tests {
 
     // Requirements: output-source-filter
     #[test]
-    fn test_validate_source_filter_empty_paths() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![
-                DirectoryRule { path: PathBuf::from("valid/path"), action: DirectoryAction::Include },
-                DirectoryRule { path: PathBuf::from(""), action: DirectoryAction::Exclude },
-            ],
-            files: vec![],
-        };
+    fn test_source_lists_are_not_supported_yet() {
+        let cases = ["filter.sources.include", "filter.sources.exclude", "intercept.wrap"];
 
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_err());
-
-        match result.unwrap_err() {
-            ValidationError::EmptyString { field } => {
-                assert_eq!(field, "sources.directories[1].path");
+        for key in cases {
+            let mut config = Main::default();
+            match key {
+                "filter.sources.include" => config.filter.sources.include = vec!["./src".to_string()],
+                "filter.sources.exclude" => config.filter.sources.exclude = vec!["./src".to_string()],
+                _ => config.intercept.wrap = vec!["arm-none-eabi-gcc".to_string()],
             }
-            _ => panic!("Expected empty string validation error"),
+
+            let result = Main::validate(&config);
+
+            let message = result.expect_err(key).to_string();
+            assert!(message.contains(key) && message.contains("not supported yet"), "{key}: {message}");
         }
     }
 
     #[test]
-    fn test_validate_source_filter_multiple_empty_paths() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![
-                DirectoryRule { path: PathBuf::from(""), action: DirectoryAction::Include },
-                DirectoryRule { path: PathBuf::from("valid/path"), action: DirectoryAction::Exclude },
-                DirectoryRule { path: PathBuf::from(""), action: DirectoryAction::Include },
-            ],
-            files: vec![],
-        };
+    fn test_validate_duplicates_no_duplicates() {
+        let fields = [OutputFields::File, OutputFields::Arguments, OutputFields::Directory];
 
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_err());
+        let result = check_duplicates(&fields);
 
-        match result.unwrap_err() {
-            ValidationError::Multiple { errors } => {
-                assert_eq!(errors.len(), 2);
-            }
-            _ => panic!("Expected multiple validation errors"),
-        }
-    }
-
-    #[test]
-    fn test_validate_source_filter_valid_config() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![
-                DirectoryRule { path: PathBuf::from("/usr/include"), action: DirectoryAction::Exclude },
-                DirectoryRule { path: PathBuf::from("src"), action: DirectoryAction::Include },
-            ],
-            files: vec![],
-        };
-
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_ok());
-    }
-
-    // Requirements: output-source-filter
-    #[test]
-    fn test_validate_source_filter_valid_file_rules() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![],
-            files: vec![
-                FileRule { pattern: "moc_*.cpp".to_string(), action: DirectoryAction::Exclude },
-                FileRule { pattern: "generated/*.pb.cc".to_string(), action: DirectoryAction::Exclude },
-            ],
-        };
-
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_ok());
-    }
-
-    // Requirements: output-source-filter
-    #[test]
-    fn test_validate_source_filter_empty_pattern() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![],
-            files: vec![FileRule { pattern: String::new(), action: DirectoryAction::Exclude }],
-        };
-
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_err());
-
-        match result.unwrap_err() {
-            ValidationError::EmptyString { field } => {
-                assert_eq!(field, "sources.files[0].pattern");
-            }
-            other => panic!("Expected EmptyString validation error, got: {:?}", other),
-        }
-    }
-
-    // Requirements: output-source-filter
-    #[test]
-    fn test_validate_source_filter_invalid_pattern() {
-        let config = SourceFilter {
-            only_existing_files: true,
-            directories: vec![],
-            files: vec![FileRule { pattern: "moc_[.cpp".to_string(), action: DirectoryAction::Exclude }],
-        };
-
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_err());
-
-        match result.unwrap_err() {
-            ValidationError::InvalidPattern { field, .. } => {
-                assert_eq!(field, "sources.files[0].pattern");
-            }
-            other => panic!("Expected InvalidPattern validation error, got: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn test_validate_source_filter_empty_directories() {
-        let config = SourceFilter { only_existing_files: true, directories: vec![], files: vec![] };
-
-        let result = SourceFilter::validate(&config);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_validate_duplicate_filter_no_duplicates() {
-        let config = DuplicateFilter {
-            match_on: vec![OutputFields::File, OutputFields::Arguments, OutputFields::Directory],
-        };
-
-        let result = DuplicateFilter::validate(&config);
         assert!(result.is_ok());
     }
 
     // Requirements: output-duplicate-detection
     #[test]
-    fn test_validate_duplicate_filter_with_duplicates() {
-        let config = DuplicateFilter {
-            match_on: vec![OutputFields::File, OutputFields::Arguments, OutputFields::File],
-        };
+    fn test_validate_duplicates_with_duplicates() {
+        let fields = [OutputFields::File, OutputFields::Arguments, OutputFields::File];
 
-        let result = DuplicateFilter::validate(&config);
-        assert!(result.is_err());
+        let result = check_duplicates(&fields);
 
         match result.unwrap_err() {
             ValidationError::DuplicateEntry { field, idx } => {
-                assert_eq!(field, "duplicates.match_on");
+                assert_eq!(field, "filter.duplicates");
                 assert_eq!(idx, 2);
             }
             _ => panic!("Expected DuplicateEntry validation error"),
         }
     }
 
+    // Requirements: cli-configuration-file, output-duplicate-detection
     #[test]
-    fn test_validate_duplicate_filter_multiple_duplicates() {
-        let config = DuplicateFilter {
-            match_on: vec![
-                OutputFields::File,
-                OutputFields::Arguments,
-                OutputFields::File,
-                OutputFields::Directory,
-                OutputFields::Arguments,
-            ],
-        };
+    fn test_validate_duplicates_rejects_empty_and_command_with_arguments() {
+        let cases: [(&str, Vec<OutputFields>, &str); 2] = [
+            ("empty", vec![], "is empty"),
+            ("both", vec![OutputFields::Command, OutputFields::Arguments], "both command and arguments"),
+        ];
 
-        let result = DuplicateFilter::validate(&config);
-        assert!(result.is_err());
+        for (case, fields, text) in cases {
+            let result = check_duplicates(&fields);
+
+            let message = result.expect_err(case).to_string();
+            assert!(message.contains(text), "{case}: {message}");
+        }
+    }
+
+    #[test]
+    fn test_validate_duplicates_multiple_duplicates() {
+        let fields = [
+            OutputFields::File,
+            OutputFields::Arguments,
+            OutputFields::File,
+            OutputFields::Directory,
+            OutputFields::Arguments,
+        ];
+
+        let result = check_duplicates(&fields);
 
         match result.unwrap_err() {
             ValidationError::Multiple { errors } => {
@@ -535,63 +496,47 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_duplicate_filter_empty_match_on() {
-        let config = DuplicateFilter { match_on: vec![] };
-
-        let result = DuplicateFilter::validate(&config);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_validate_path_format_success() {
+    fn test_validate_paths_success() {
         let valid_configs = vec![
-            PathFormat { directory: PathResolver::AsIs, file: PathResolver::AsIs },
-            PathFormat { directory: PathResolver::Canonical, file: PathResolver::Relative },
-            PathFormat { directory: PathResolver::Absolute, file: PathResolver::Relative },
-            PathFormat { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+            Paths { directory: PathResolver::AsIs, file: PathResolver::AsIs },
+            Paths { directory: PathResolver::Canonical, file: PathResolver::Relative },
+            Paths { directory: PathResolver::Absolute, file: PathResolver::Relative },
+            Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
         ];
 
         for config in valid_configs {
-            assert!(PathFormat::validate(&config).is_ok(), "Config should be valid: {:?}", config);
+            assert!(Paths::validate(&config).is_ok(), "Config should be valid: {:?}", config);
         }
     }
 
     // Requirements: output-path-format
     #[test]
-    fn test_validate_path_format_failures() {
+    fn test_validate_paths_failures() {
         let invalid_configs = vec![
             (
-                PathFormat { directory: PathResolver::Relative, file: PathResolver::AsIs },
-                "The relative format is not supported for format.paths.directory; use absolute",
+                Paths { directory: PathResolver::Relative, file: PathResolver::AsIs },
+                "The relative format is not supported for entry.paths.directory; use absolute",
             ),
             (
-                PathFormat { directory: PathResolver::Relative, file: PathResolver::Relative },
-                "The relative format is not supported for format.paths.directory; use absolute",
+                Paths { directory: PathResolver::Relative, file: PathResolver::Relative },
+                "The relative format is not supported for entry.paths.directory; use absolute",
             ),
             (
-                PathFormat { directory: PathResolver::Relative, file: PathResolver::Absolute },
-                "The relative format is not supported for format.paths.directory; use absolute",
-            ),
-            (
-                PathFormat { directory: PathResolver::Relative, file: PathResolver::Canonical },
-                "The relative format is not supported for format.paths.directory; use absolute",
-            ),
-            (
-                PathFormat { directory: PathResolver::Canonical, file: PathResolver::Absolute },
+                Paths { directory: PathResolver::Canonical, file: PathResolver::Absolute },
                 "When directory is canonical, file can't be absolute",
             ),
             (
-                PathFormat { directory: PathResolver::Absolute, file: PathResolver::Canonical },
+                Paths { directory: PathResolver::Absolute, file: PathResolver::Canonical },
                 "When directory is absolute, file can't be canonical",
             ),
             (
-                PathFormat { directory: PathResolver::AsIs, file: PathResolver::Canonical },
+                Paths { directory: PathResolver::AsIs, file: PathResolver::Canonical },
                 "When directory as-is, file should be the same",
             ),
         ];
 
         for (config, expected_error) in invalid_configs {
-            let result = PathFormat::validate(&config);
+            let result = Paths::validate(&config);
             assert!(result.is_err(), "Config should be invalid: {:?}", config);
             if let Err(ValidationError::PathFormatError { message }) = result {
                 assert_eq!(message, expected_error);

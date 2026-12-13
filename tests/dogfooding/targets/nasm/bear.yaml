@@ -9,16 +9,16 @@
 # to a single entry and drop the 10-bit compile - leaving a tool like clangd
 # blind to the high-bit-depth translation unit.
 #
-# Adding `arguments` to the duplicate match key keeps both compiles: they share a
+# Adding `arguments` to `filter.duplicates` keeps both compiles: they share a
 # directory and file but differ in arguments, so they are no longer duplicates.
 # The captured database then holds every real compile (both depths, C and asm),
 # which is what an x264 developer actually wants AND makes the invariants
 # entry-count cross-check a true "did Bear capture every compile?" gate against
 # the on-disk object count. This is the one target that exercises Bear's
 # duplicate-detection config surface in a real build.
-schema: "4.2"
-duplicates:
-  match_on:
+schema: 5
+filter:
+  duplicates:
     - directory
     - file
     - arguments

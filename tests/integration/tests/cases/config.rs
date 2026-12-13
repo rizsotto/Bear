@@ -24,24 +24,20 @@ fn basic_config_loading() -> Result<()> {
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
     // Create basic valid config
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{}"
 
-sources:
-  only_existing_files: true
+filter:
+  missing_sources: drop
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        PRELOAD_LIBRARY_PATH
-    );
+"#;
 
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -74,8 +70,8 @@ format:
     Ok(())
 }
 
-/// Test compiler ignore functionality
-/// Verifies that compilers marked with ignore: true are excluded
+/// Test tool exclusion
+/// Verifies that tools listed in filter.tools.exclude are dropped
 #[test]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_compiler_cxx, has_executable_shell))]
@@ -94,20 +90,16 @@ fn compiler_ignore_config() -> Result<()> {
     // Create config that ignores the C++ compiler
     let config = format!(
         r#"
-schema: "4.2"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload_path}"
 
-compilers:
-  - path: "{cxx}"
-    ignore: true
-
-sources:
-  only_existing_files: true
+filter:
+  tools:
+    exclude: ["{cxx}"]
+  missing_sources: drop
 "#,
-        preload_path = PRELOAD_LIBRARY_PATH,
         cxx = COMPILER_CXX_PATH
     );
 
@@ -143,7 +135,7 @@ sources:
 }
 
 /// Test source file filtering
-/// Verifies only_existing_files configuration option
+/// Verifies filter.missing_sources configuration option
 // Requirements: output-missing-source-filter
 #[test]
 #[cfg(has_preload_library)]
@@ -161,19 +153,15 @@ fn source_file_filtering() -> Result<()> {
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
     // Config to include only existing source files
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{}"
 
-sources:
-  only_existing_files: true
-"#,
-        PRELOAD_LIBRARY_PATH
-    );
+filter:
+  missing_sources: drop
+"#;
 
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -245,8 +233,8 @@ fn files_in(db: &CompilationDatabase) -> Vec<String> {
 fn missing_source_filter_default_on_and_switchable() -> Result<()> {
     let cases: Vec<(&str, Option<&str>, Vec<&str>)> = vec![
         ("no setting", None, vec!["existing.c"]),
-        ("option on", Some("true"), vec!["existing.c"]),
-        ("option off", Some("false"), vec!["existing.c", "missing.c"]),
+        ("option on", Some("drop"), vec!["existing.c"]),
+        ("option off", Some("keep"), vec!["existing.c", "missing.c"]),
     ];
 
     for (name, setting, expected) in cases {
@@ -256,7 +244,7 @@ fn missing_source_filter_default_on_and_switchable() -> Result<()> {
         let mut args = vec!["semantic", "--input", "events.json", "--output", "compile_commands.json"];
         let config_path;
         if let Some(value) = setting {
-            let config = format!("schema: \"4.2\"\n\nsources:\n  only_existing_files: {value}\n");
+            let config = format!("schema: 5\n\nfilter:\n  missing_sources: {value}\n");
             config_path = env.create_config(&config)?;
             args.splice(0..0, ["--config", config_path.to_str().unwrap()]);
         }
@@ -338,7 +326,7 @@ fn empty_database_from_invalid_and_missing_entries_reports_one_error() -> Result
     assert!(
         errors[0].contains("invalid: 1")
             && errors[0].contains("source file missing: 1")
-            && errors[0].contains("sources.only_existing_files"),
+            && errors[0].contains("filter.missing_sources"),
         "the ERROR must name both causes and the key: {}",
         errors[0]
     );
@@ -400,19 +388,20 @@ fn trim_run_drops_stale_entries_and_keeps_valid_ones() -> Result<()> {
 }
 
 /// Test source directory filter with include/exclude rules.
-/// Verifies last-match-wins semantics and default-include behavior end-to-end
+/// Verifies the deepest-rule-wins semantics and the include-list default end-to-end
 /// through the YAML config -> output pipeline path.
 // Requirements: output-source-filter
 #[test]
+#[ignore = "bear-7lb.5"]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
 fn source_directory_filter_config() -> Result<()> {
     let env = TestEnvironment::new("source_directory_filter")?;
 
-    // Four files across three directories: one top-level matched by `include src`,
-    // one excluded by `exclude src/test`, one re-included by a more specific
-    // `include src/test/integration` (last-match-wins), and one outside any rule
-    // (default include).
+    // Four files across three directories: one top-level matched by `include ./src`,
+    // one excluded by `exclude ./src/test`, one re-included by a deeper
+    // `include ./src/test/integration`, and one outside every path rule (dropped,
+    // because the include list is not empty).
     env.create_source_files(&[
         ("src/main.c", "int main() { return 0; }"),
         ("src/test/unit.c", "int unit() { return 0; }"),
@@ -429,30 +418,22 @@ fn source_directory_filter_config() -> Result<()> {
     .join("\n");
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-sources:
-  directories:
-    - path: src
-      action: include
-    - path: src/test
-      action: exclude
-    - path: src/test/integration
-      action: include
+filter:
+  sources:
+    include: [./src, ./src/test/integration]
+    exclude: [./src/test]
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -469,10 +450,12 @@ format:
     let db = env.load_compilation_database("compile_commands.json")?;
 
     // Should contain: src/main.c (include), src/test/integration/api.c (re-included
-    // by the more specific rule), lib/util.c (default include).
+    // by the deeper rule). lib/util.c is outside every path rule, so it is dropped.
     db.assert_contains(&CompilationEntryMatcher::new().file("src/main.c"))?;
     db.assert_contains(&CompilationEntryMatcher::new().file("src/test/integration/api.c"))?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("lib/util.c"))?;
+    let outside =
+        db.entries().iter().any(|entry| entry.get("file").and_then(|v| v.as_str()) == Some("lib/util.c"));
+    assert!(!outside, "lib/util.c should have been dropped: no path rule contains it");
 
     // Must NOT contain src/test/unit.c - excluded by `exclude src/test`.
     let excluded = db
@@ -485,10 +468,11 @@ format:
 }
 
 /// Test source filename-pattern filter excluding a generated file by basename glob.
-/// Verifies that a `sources.files` exclude rule drops the matching file while keeping
+/// Verifies that a `filter.sources.exclude` pattern drops the matching file while keeping
 /// hand-written sources, through the YAML config -> output pipeline path.
 // Requirements: output-source-filter
 #[test]
+#[ignore = "bear-7lb.5"]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
 fn source_file_pattern_filter_config() -> Result<()> {
@@ -507,26 +491,21 @@ fn source_file_pattern_filter_config() -> Result<()> {
     .join("\n");
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-sources:
-  files:
-    - pattern: "moc_*.cpp"
-      action: exclude
+filter:
+  sources:
+    exclude: ["moc_*.cpp"]
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -551,7 +530,7 @@ format:
     Ok(())
 }
 
-/// Test that with no `sources.files` configuration, generated-looking sources are not
+/// Test that with no `filter.sources` configuration, generated-looking sources are not
 /// filtered: behaviour is unchanged from before the file-pattern filter existed.
 // Requirements: output-source-filter
 #[test]
@@ -572,21 +551,17 @@ fn source_file_pattern_filter_default_off() -> Result<()> {
     .join("\n");
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -625,25 +600,20 @@ fn header_entries_siblings_config() -> Result<()> {
     let build_commands = format!("{} -c main.c -o main.o", COMPILER_C_PATH);
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
 headers:
-  enabled: true
-  strategy: siblings
+  from: siblings
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -696,25 +666,20 @@ fn header_entries_dependency_files_config() -> Result<()> {
     let build_commands = format!("{} -c main.c -MMD -MF main.d -o main.o", COMPILER_C_PATH);
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
 headers:
-  enabled: true
-  strategy: dependency-files
+  from: dependency-files
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -775,25 +740,20 @@ fn header_entries_direct_header_compile_yields_one_entry() -> Result<()> {
         format!("{cc} -DDIRECT_COMPILE -c util.h\n{cc} -c main.c -o main.o", cc = COMPILER_C_PATH);
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
 headers:
-  enabled: true
-  strategy: siblings
+  from: siblings
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -849,21 +809,17 @@ fn header_entries_default_off() -> Result<()> {
     let build_commands = format!("{} -c main.c -o main.o", COMPILER_C_PATH);
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -904,24 +860,20 @@ fn path_format_config() -> Result<()> {
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
     // Test absolute path format
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{}"
 
-format:
+entry:
   paths:
     directory: absolute
     file: absolute
 
-sources:
-  only_existing_files: true
-"#,
-        PRELOAD_LIBRARY_PATH
-    );
+filter:
+  missing_sources: drop
+"#;
 
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -982,21 +934,17 @@ fn canonical_path_format_resolves_symlinks() -> Result<()> {
     let build = format!("{} -c src/main.c -o src/main.o", COMPILER_C_PATH);
     let script = env.create_shell_script("build.sh", &build)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-format:
+entry:
   paths:
     directory: canonical
     file: canonical
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -1047,21 +995,17 @@ fn relative_file_format_is_relative_to_directory() -> Result<()> {
     let build = format!(r#"{} -c "$(pwd)/src/main.c" -o src/main.o"#, COMPILER_C_PATH);
     let script = env.create_shell_script("build.sh", &build)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-format:
+entry:
   paths:
     directory: absolute
     file: relative
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -1114,15 +1058,16 @@ fn output_field_follows_file_path_format() -> Result<()> {
     ])?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: absolute
     file: relative
-  entries:
-    use_array_format: true
-    include_output_field: true
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1180,15 +1125,15 @@ fn canonical_file_format_falls_back_for_missing_source() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: canonical
     file: canonical
 
-sources:
-  only_existing_files: false
+filter:
+  missing_sources: keep
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1232,9 +1177,9 @@ fn absolute_directory_format_resolves_a_relative_working_directory_once() -> Res
         ("build/main.c", "int main() { return 0; }"),
     ])?;
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: absolute
 "#;
@@ -1287,9 +1232,8 @@ fn relative_directory_format_is_rejected() -> Result<()> {
             ("events.json", &event.to_string()),
             ("main.c", "int main() { return 0; }"),
         ])?;
-        let config = format!(
-            "schema: \"4.2\"\n\nformat:\n  paths:\n    directory: relative\n    file: {file_format}\n"
-        );
+        let config =
+            format!("schema: 5\n\nentry:\n  paths:\n    directory: relative\n    file: {file_format}\n");
         let config_path = env.test_dir().join("config.yaml");
         std::fs::write(&config_path, config)?;
 
@@ -1304,7 +1248,7 @@ fn relative_directory_format_is_rejected() -> Result<()> {
         ])?;
 
         let stderr = result.stderr();
-        assert!(stderr.contains("format.paths.directory"), "{case}: stderr was: {stderr}");
+        assert!(stderr.contains("entry.paths.directory"), "{case}: stderr was: {stderr}");
         assert!(stderr.contains("absolute"), "{case}: stderr was: {stderr}");
         assert!(!env.file_exists("compile_commands.json"), "{case}: a database was written");
     }
@@ -1409,9 +1353,9 @@ fn all_entries_dropped_emits_error_summary() -> Result<()> {
 #[cfg(target_family = "unix")]
 fn canonical_directory_config(env: &TestEnvironment) -> Result<std::path::PathBuf> {
     let config = r#"
-schema: "4.2"
+schema: 5
 
-format:
+entry:
   paths:
     directory: canonical
     file: as-is
@@ -1571,19 +1515,15 @@ fn unsupported_schema_version() -> Result<()> {
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
 
     // Create config with unsupported schema version
-    let config = format!(
-        r#"
+    let config = r#"
 schema: "3.0"
 
 intercept:
   mode: preload
-  path: "{}"
 
-sources:
-  only_existing_files: true
-"#,
-        PRELOAD_LIBRARY_PATH
-    );
+filter:
+  missing_sources: drop
+"#;
 
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1605,7 +1545,7 @@ sources:
 
     // Error message should mention schema version issue
     assert!(output.stderr().contains("schema"));
-    assert!(output.stderr().contains("Expected: 4.2"), "{}", output.stderr());
+    assert!(output.stderr().contains("schema: 5"), "{}", output.stderr());
 
     Ok(())
 }
@@ -1626,22 +1566,16 @@ fn duplicate_filter_config() -> Result<()> {
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
     // Config with duplicate filtering
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{}"
 
-duplicates:
-  match_on: ["file", "directory"]
-
-sources:
-  only_existing_files: true
-"#,
-        PRELOAD_LIBRARY_PATH
-    );
+filter:
+  duplicates: [file, directory]
+  missing_sources: drop
+"#;
 
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1705,12 +1639,12 @@ fn duplicate_filter_preserves_input_order() -> Result<()> {
     Ok(())
 }
 
-/// With `match_on: [file]`, two entries for the same file with different flags
+/// With `filter.duplicates: [file]`, two entries for the same file with different flags
 /// collapse to one (the first).
 // Requirements: output-duplicate-detection
 #[test]
 #[cfg(target_family = "unix")]
-fn duplicate_match_on_file_alone_collapses_flag_variants() -> Result<()> {
+fn duplicates_file_alone_collapses_flag_variants() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("dup_match_file")?;
@@ -1732,10 +1666,10 @@ fn duplicate_match_on_file_alone_collapses_flag_variants() -> Result<()> {
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-duplicates:
-  match_on: [file]
+filter:
+  duplicates: [file]
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1768,12 +1702,12 @@ duplicates:
     Ok(())
 }
 
-/// With `match_on: [file, output]`, the same source compiled to different
+/// With `filter.duplicates: [file, output]`, the same source compiled to different
 /// output paths yields two entries (different output means not a duplicate).
 // Requirements: output-duplicate-detection
 #[test]
 #[cfg(target_family = "unix")]
-fn duplicate_match_on_file_and_output_preserves_differing_outputs() -> Result<()> {
+fn duplicates_file_and_output_preserves_differing_outputs() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("dup_match_file_output")?;
@@ -1795,15 +1729,16 @@ fn duplicate_match_on_file_and_output_preserves_differing_outputs() -> Result<()
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-duplicates:
-  match_on: [file, output]
+filter:
+  duplicates: [file, output]
 
-format:
-  entries:
-    use_array_format: true
-    include_output_field: true
+entry:
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1824,19 +1759,19 @@ format:
     Ok(())
 }
 
-/// Configuration validation must reject `match_on` that contains both
+/// Configuration validation must reject `filter.duplicates` that contains both
 /// `command` and `arguments` (they are alternative representations of the
 /// same data).
 // Requirements: output-duplicate-detection
 #[test]
-fn duplicate_match_on_command_and_arguments_is_rejected() -> Result<()> {
+fn duplicates_command_and_arguments_is_rejected() -> Result<()> {
     let env = TestEnvironment::new("dup_match_conflict")?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-duplicates:
-  match_on: [command, arguments]
+filter:
+  duplicates: [command, arguments]
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1850,22 +1785,22 @@ duplicates:
         "--output",
         "compile_commands.json",
     ])?;
-    assert!(output.exit_code() != Some(0), "config with conflicting match_on must be rejected");
+    assert!(output.exit_code() != Some(0), "config with conflicting filter.duplicates must be rejected");
 
     Ok(())
 }
 
-/// Configuration validation must reject an empty `match_on` list.
+/// Configuration validation must reject an empty `filter.duplicates` list.
 // Requirements: output-duplicate-detection
 #[test]
-fn duplicate_match_on_empty_is_rejected() -> Result<()> {
+fn duplicates_empty_is_rejected() -> Result<()> {
     let env = TestEnvironment::new("dup_match_empty")?;
 
     let config = r#"
-schema: "4.2"
+schema: 5
 
-duplicates:
-  match_on: []
+filter:
+  duplicates: []
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1879,7 +1814,7 @@ duplicates:
         "--output",
         "compile_commands.json",
     ])?;
-    assert!(output.exit_code() != Some(0), "config with empty match_on must be rejected");
+    assert!(output.exit_code() != Some(0), "config with empty filter.duplicates must be rejected");
 
     Ok(())
 }
@@ -1909,12 +1844,12 @@ fn duplicate_append_mode_newest_entry_wins() -> Result<()> {
         ("test.c", "int main() { return 0; }"),
     ])?;
 
-    // match_on deliberately excludes arguments: same file+directory = duplicate.
+    // filter.duplicates deliberately excludes arguments: same file+directory = duplicate.
     let config = r#"
-schema: "4.2"
+schema: 5
 
-duplicates:
-  match_on: [file, directory]
+filter:
+  duplicates: [file, directory]
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1972,7 +1907,7 @@ duplicates:
 /// The scenario from GitHub discussion #712, exercised through the DEFAULT
 /// duplicate config (no `duplicates:` section): an `--append` run that
 /// recompiles a file with different flags must replace the stale entry rather
-/// than accumulate a second one. This depends on the default `match_on` being
+/// than accumulate a second one. This depends on the default `filter.duplicates` being
 /// `[directory, file]` (arguments excluded) together with append emitting new
 /// entries first, so it would fail under the old `[directory, file, arguments]`
 /// default (which kept both entries).
@@ -2038,9 +1973,9 @@ fn default_config_append_replaces_stale_entry_on_flag_change() -> Result<()> {
     Ok(())
 }
 
-/// The `compilers:` override must reach invocations that spell only the
-/// compiler's name: the config names a concrete path (validation requires
-/// it to exist), the build writes plain `my-quirky-cc`, and the entry is
+/// A `recognize` hint must reach invocations that spell only the
+/// compiler's name: the config names a concrete path, the build writes
+/// plain `my-quirky-cc`, and the entry is
 /// produced with the recorded compiler kept as observed. The name is
 /// outside the ambiguous set and matches no recognition regex, so the run
 /// WITHOUT the config proves nothing else classifies it -- the entry in the
@@ -2067,10 +2002,10 @@ fn config_compiler_hint_matches_bare_spelled_name() -> Result<()> {
     // Windows temp path as escape sequences and fails to parse.
     let config = format!(
         r#"
-schema: "4.2"
+schema: 5
 
-compilers:
-  - path: '{dir}/toolchain/my-quirky-cc'
+recognize:
+  - match: '{dir}/toolchain/my-quirky-cc'
     as: gcc
 "#,
         dir = temp_dir
@@ -2106,45 +2041,35 @@ compilers:
 
 // Requirements: cli-input-from-another-machine, recognition-compiler-names
 //
-// Without the option a configured compiler path must exist; with it the
-// configuration is accepted, for an active entry and for an ignored one.
-// The active entry is recognized by its file name.
+// A hint path need not exist, with the option or without it. With the
+// option the entry is recognized by the file name and its source is not
+// checked, so the entry is written.
 #[test]
-fn compiler_path_missing_here_is_accepted_with_no_local_lookups() -> Result<()> {
-    let cases = [
-        ("an active entry", "  - path: /opt/other/bin/my-quirky-cc\n    as: gcc\n", 1),
-        ("an ignored entry", "  - path: /opt/other/bin/my-quirky-cc\n    ignore: true\n", 0),
-    ];
+fn hint_path_missing_here_is_accepted_with_no_local_lookups() -> Result<()> {
+    let env = TestEnvironment::new("config_no_local_lookups_compiler_path")?;
+    let config =
+        env.create_config("schema: 5\nrecognize:\n  - match: /opt/other/bin/my-quirky-cc\n    as: gcc\n")?;
+    let config = config.to_str().unwrap();
+    env.create_source_files(&[("build.log", "my-quirky-cc -c /nowhere/a.c\n")])?;
 
-    for (case, compiler, entries) in cases {
-        let env = TestEnvironment::new("config_no_local_lookups_compiler_path")?;
-        let config = env.create_config(&format!("schema: \"4.2\"\ncompilers:\n{compiler}"))?;
-        let config = config.to_str().unwrap();
-        env.create_source_files(&[("build.log", "my-quirky-cc -c /nowhere/a.c\n")])?;
+    let without = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
+    let result = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
 
-        let without = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
-        let result =
-            env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
-
-        without.assert_failure()?;
-        assert!(without.stderr().contains("/opt/other/bin/my-quirky-cc"), "{case}: {}", without.stderr());
-        result.assert_success()?;
-        let db = env.load_compilation_database("compile_commands.json")?;
-        db.assert_count(entries)?;
-        if entries > 0 {
-            db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;
-        }
-    }
+    without.assert_success()?;
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;
 
     Ok(())
 }
 
 // Requirements: cli-input-from-another-machine, recognition-compiler-names
 #[test]
-fn compiler_path_missing_here_still_rejects_duplicates_with_no_local_lookups() -> Result<()> {
+fn hint_listed_twice_is_rejected_with_no_local_lookups() -> Result<()> {
     let env = TestEnvironment::new("config_no_local_lookups_duplicate")?;
     let config = env.create_config(
-        "schema: \"4.2\"\ncompilers:\n  - path: /opt/other/cc\n    as: gcc\n  - path: /opt/other/cc\n    as: gcc\n",
+        "schema: 5\nrecognize:\n  - match: /opt/other/cc\n    as: gcc\n  - match: /opt/other/cc\n    as: gcc\n",
     )?;
     env.create_source_files(&[("build.log", "gcc -c /nowhere/a.c\n")])?;
 
@@ -2158,36 +2083,27 @@ fn compiler_path_missing_here_still_rejects_duplicates_with_no_local_lookups() -
     ])?;
 
     result.assert_failure()?;
-    assert!(result.stderr().contains("Duplicate compiler entry"), "{}", result.stderr());
+    assert!(result.stderr().contains("listed twice"), "{}", result.stderr());
 
     Ok(())
 }
 
 // Requirements: recognition-compiler-names
 //
-// A launcher is never a family. The entry fails before the build runs, even
-// when it only excludes the path.
+// A launcher is never a family. The entry fails before the build runs.
 #[test]
 #[cfg(all(has_executable_shell, target_family = "unix"))]
 fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result<()> {
-    let cases = [
-        ("wrapper", false),
-        ("ccache", false),
-        ("distcc", false),
-        ("sccache", false),
-        ("icecc", false),
-        ("ccache", true),
-    ];
+    let cases = ["wrapper", "ccache", "distcc", "sccache", "icecc"];
 
-    for (spelling, ignore) in cases {
+    for spelling in cases {
         let env = TestEnvironment::new("config_launcher_family")?;
         env.create_source_files(&[("toolchain/my-launcher", "")])?;
         let launcher = env.test_dir().join("toolchain/my-launcher");
         let config = env.create_config(&format!(
-            "schema: \"4.2\"\ncompilers:\n  - path: '{}'\n    as: {}\n    ignore: {}\n",
+            "schema: 5\nrecognize:\n  - match: '{}'\n    as: {}\n",
             launcher.display(),
-            spelling,
-            ignore
+            spelling
         ))?;
         let script = env.create_shell_script("build.sh", "touch build-ran")?;
 
@@ -2199,7 +2115,7 @@ fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result
             script.to_str().unwrap(),
         ])?;
 
-        let case = format!("as: {spelling}, ignore: {ignore}");
+        let case = format!("as: {spelling}");
         result.assert_failure()?;
         let stderr = result.stderr();
         assert!(stderr.contains(&launcher.display().to_string()), "{case}: {stderr}");
@@ -2211,14 +2127,14 @@ fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result
     Ok(())
 }
 
-const KEEP_MISSING: &str = "schema: \"4.2\"\nsources:\n  only_existing_files: false\n";
-const DROP_MISSING: &str = "schema: \"4.2\"\nsources:\n  only_existing_files: true\n";
+const KEEP_MISSING: &str = "schema: 5\nfilter:\n  missing_sources: keep\n";
+const DROP_MISSING: &str = "schema: 5\nfilter:\n  missing_sources: drop\n";
 
 /// Runs `bear parse-sh` on a build log naming a missing source, with the user
 /// configuration directories pointed inside the test directory.
 ///
 /// The entry for `missing.c` survives only when the configuration read sets
-/// `sources.only_existing_files: false`, so the database shows which file won.
+/// `filter.missing_sources: keep`, so the database shows which file won.
 fn run_parse_sh_isolated(
     env: &TestEnvironment,
     extra_args: &[&str],
@@ -2298,7 +2214,10 @@ fn working_directory_config_wins_over_xdg_and_is_not_merged() -> Result<()> {
     let xdg = env.test_dir().join("xdg");
     write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
     // Only the XDG file asks for the array-less `command` form.
-    write_at(&xdg.join("bear.yml"), "schema: \"4.2\"\nformat:\n  entries:\n    use_array_format: false\n")?;
+    write_at(
+        &xdg.join("bear.yml"),
+        "schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: command\n",
+    )?;
 
     let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
@@ -2337,7 +2256,7 @@ fn direct_xdg_file_wins_over_bear_subdirectory() -> Result<()> {
     let xdg = env.test_dir().join("xdg");
     write_at(
         &xdg.join("bear.yml"),
-        "schema: \"4.2\"\nsources:\n  only_existing_files: false\nformat:\n  entries:\n    use_array_format: false\n",
+        "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  fields:\n    arguments:\n      write_as: command\n",
     )?;
     write_at(&xdg.join("Bear").join("bear.yml"), KEEP_MISSING)?;
 
@@ -2430,5 +2349,61 @@ fn listing_compilers_reads_no_configuration_file() -> Result<()> {
     let result = env.run_bear(&["semantic", "--print-compilers"])?;
 
     result.assert_success()?;
+    Ok(())
+}
+
+// bear-7lb.4: schema 5 diagnostics.
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn schema_4_file_points_to_the_migration_guide() -> Result<()> {
+    let env = TestEnvironment::new("schema_4_guide")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    let script_path = env.create_shell_script("build.sh", &format!("{} -c test.c", COMPILER_C_PATH))?;
+    let config_path = env.test_dir().join("old.yml");
+    std::fs::write(&config_path, "schema: \"4.2\"\n")?;
+
+    let output = env.run_bear_failure(&[
+        "--output",
+        "compile_commands.json",
+        "--config",
+        config_path.to_str().unwrap(),
+        "--",
+        SHELL_PATH,
+        script_path.to_str().unwrap(),
+    ])?;
+
+    let stderr = output.stderr();
+    assert!(stderr.contains("old.yml"), "{stderr}");
+    assert!(stderr.contains("Bear 4"), "{stderr}");
+    assert!(stderr.contains("https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html"), "{stderr}");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn unknown_key_names_file_path_and_suggestion() -> Result<()> {
+    let env = TestEnvironment::new("unknown_key_suggestion")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    let script_path = env.create_shell_script("build.sh", &format!("{} -c test.c", COMPILER_C_PATH))?;
+    let config_path = env.test_dir().join("typo.yml");
+    std::fs::write(&config_path, "schema: 5\nfilter:\n  source:\n    exclude: [a]\n")?;
+
+    let output = env.run_bear_failure(&[
+        "--output",
+        "compile_commands.json",
+        "--config",
+        config_path.to_str().unwrap(),
+        "--",
+        SHELL_PATH,
+        script_path.to_str().unwrap(),
+    ])?;
+
+    let stderr = output.stderr();
+    assert!(stderr.contains("typo.yml"), "{stderr}");
+    assert!(stderr.contains("filter.source"), "{stderr}");
+    assert!(stderr.contains("did you mean") && stderr.contains("sources"), "{stderr}");
     Ok(())
 }

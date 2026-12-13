@@ -116,16 +116,20 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
     stats: Arc<OutputStatistics>,
 ) -> Result<FilteredStack<Base>, WriterCreationError> {
     let validating_writer = ValidatingOutputWriter::new(base_writer, Arc::clone(&stats));
-    let duplicate_filter = DuplicateEntryFilter::try_from(config.duplicates.clone())
+    let duplicate_filter = DuplicateEntryFilter::try_from(config.filter.duplicates.clone())
         .map_err(|err| WriterCreationError::Configuration(err.to_string()))?;
     let unique_writer =
         FilteredOutputWriter::new(validating_writer, duplicate_filter, Arc::clone(&stats), |s| {
             &s.duplicates_detected
         });
-    let synthesizer = HeaderEntrySynthesizer::new(unique_writer, config.headers.clone(), Arc::clone(&stats));
+    let synthesizer = HeaderEntrySynthesizer::new(
+        unique_writer,
+        config.headers.as_ref().and_then(|headers| headers.from),
+        Arc::clone(&stats),
+    );
     let source_filter_writer = FilteredOutputWriter::new(
         synthesizer,
-        SourceEntryFilter::from(config.sources.clone()).with_statistics(Arc::clone(&stats)),
+        SourceEntryFilter::from(config.filter.missing_sources).with_statistics(Arc::clone(&stats)),
         Arc::clone(&stats),
         |s| &s.entries_filtered_by_source,
     );
@@ -145,7 +149,7 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
 /// stages:
 /// 1. Convert semantic commands to compilation database entries
 /// 2. Append entries from an existing database (if configured)
-/// 3. Source file path filtering
+/// 3. Missing source filtering
 /// 4. Header entry synthesis (if configured; clones a donor translation
 ///    unit's arguments onto sibling header files)
 /// 5. Duplicate entry filtering
@@ -166,7 +170,7 @@ pub(crate) fn create_pipeline(
         let base_writer = ClangStdoutOutputWriter::new(Arc::clone(&stats));
         let source_filter_writer = build_filtered_stack(base_writer, config, Arc::clone(&stats))?;
         let formatted_writer =
-            ConverterClangOutputWriter::new(source_filter_writer, &config.format, Arc::clone(&stats));
+            ConverterClangOutputWriter::new(source_filter_writer, &config.entry, Arc::clone(&stats));
 
         return Ok(SemanticCommandWriter {
             inner: Pipeline::Stdout(formatted_writer),
@@ -182,7 +186,7 @@ pub(crate) fn create_pipeline(
     let source_filter_writer = build_filtered_stack(base_writer, config, Arc::clone(&stats))?;
     let append_writer =
         AppendClangOutputWriter::new(source_filter_writer, final_path, args.append, Arc::clone(&stats))?;
-    let formatted_writer = ConverterClangOutputWriter::new(append_writer, &config.format, Arc::clone(&stats));
+    let formatted_writer = ConverterClangOutputWriter::new(append_writer, &config.entry, Arc::clone(&stats));
 
     Ok(SemanticCommandWriter { inner: Pipeline::File(formatted_writer), path: final_path.clone(), output })
 }
@@ -239,14 +243,18 @@ mod tests {
         )
     }
 
+    fn keep_missing_sources() -> config::Main {
+        config::Main {
+            filter: config::Filter { missing_sources: config::MissingSources::Keep, ..Default::default() },
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn test_create_pipeline_writes_entries() {
         let dir = tempfile::tempdir().unwrap();
         let output_path = dir.path().join("compile_commands.json");
-        let config = config::Main {
-            sources: config::SourceFilter { only_existing_files: false, ..Default::default() },
-            ..Default::default()
-        };
+        let config = keep_missing_sources();
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
@@ -271,10 +279,7 @@ mod tests {
     fn test_create_pipeline_deduplicates_entries() {
         let dir = tempfile::tempdir().unwrap();
         let output_path = dir.path().join("compile_commands.json");
-        let config = config::Main {
-            sources: config::SourceFilter { only_existing_files: false, ..Default::default() },
-            ..Default::default()
-        };
+        let config = keep_missing_sources();
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
@@ -293,24 +298,16 @@ mod tests {
     #[test]
     fn test_create_pipeline_filters_by_source() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("present.c"), "").unwrap();
         let output_path = dir.path().join("compile_commands.json");
-        let config = config::Main {
-            sources: config::SourceFilter {
-                only_existing_files: false,
-                directories: vec![config::DirectoryRule {
-                    path: std::path::PathBuf::from("/usr/include"),
-                    action: config::DirectoryAction::Exclude,
-                }],
-                files: vec![],
-            },
-            ..config::Main::default()
-        };
+        let config = config::Main::default();
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
         let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
 
-        let commands = vec![make_recognized("src/main.c"), make_recognized("/usr/include/stdio.h")];
+        let present = dir.path().join("present.c");
+        let commands = vec![make_recognized(present.to_str().unwrap()), make_recognized("/gone/gone.c")];
 
         pipeline.write(commands.into_iter()).unwrap().commit().unwrap();
 
@@ -318,8 +315,8 @@ mod tests {
         assert_eq!(stats.entries_written.load(Ordering::Relaxed), 1);
 
         let content = std::fs::read_to_string(&output_path).unwrap();
-        assert!(content.contains("src/main.c"));
-        assert!(!content.contains("stdio.h"));
+        assert!(content.contains("present.c"));
+        assert!(!content.contains("gone.c"));
     }
 
     #[test]

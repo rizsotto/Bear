@@ -406,7 +406,7 @@ fn wrapper_ends_by_the_signal_that_killed_the_compiler() -> Result<()> {
     let env = TestEnvironment::new("wrapper_exit_by_signal")?;
     let compiler = env.create_shell_script("fake-cc", "kill -TERM $$\n")?;
     let script = env.create_shell_script("build.sh", "\"$CC\" -c test.c\necho $? > code.txt\n")?;
-    let config = env.create_config("schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n")?;
+    let config = env.create_config("schema: 5\n\nintercept:\n  mode: wrapper\n")?;
 
     let result = env
         .command_bear()

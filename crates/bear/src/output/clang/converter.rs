@@ -30,18 +30,18 @@ pub struct UnresolvedDirectory {
 /// The format configuration is given at construction and applies to every
 /// entry.
 pub struct EntryConverter {
-    format: config::EntryFormat,
+    fields: config::Fields,
     directory_resolver: ResolveFn,
     file_resolver: ResolveFn,
 }
 
 impl EntryConverter {
-    /// Creates a new EntryConverter with the specified format configuration.
-    pub fn new(format: config::Format) -> Self {
+    /// Creates a new EntryConverter with the specified entry configuration.
+    pub fn new(entry: config::Entry) -> Self {
         Self::from_resolvers(
-            format.entries,
-            resolver_for(format.paths.directory),
-            resolver_for(format.paths.file),
+            entry.fields,
+            resolver_for(entry.paths.directory),
+            resolver_for(entry.paths.file),
         )
     }
 
@@ -49,11 +49,11 @@ impl EntryConverter {
     /// goes through `new`; tests use this directly to inject deterministic
     /// resolvers without touching the filesystem.
     fn from_resolvers(
-        format: config::EntryFormat,
+        fields: config::Fields,
         directory_resolver: ResolveFn,
         file_resolver: ResolveFn,
     ) -> Self {
-        Self { format, directory_resolver, file_resolver }
+        Self { fields, directory_resolver, file_resolver }
     }
 
     /// Converts a recognized call into compilation database entries.
@@ -113,7 +113,7 @@ impl EntryConverter {
         let formatted_source_file = self.format_file(formatted_directory, source);
         let command_args = self.build_command_args(arguments, formatted_directory);
 
-        if self.format.use_array_format {
+        if self.fields.arguments.write_as == config::WriteAs::Arguments {
             Entry::with_arguments(
                 formatted_source_file,
                 command_args,
@@ -135,7 +135,7 @@ impl EntryConverter {
     /// Returns the step's output, or `None` when the output field is off or
     /// the step has no output.
     fn format_output_file(&self, formatted_directory: &Path, output: Option<&Path>) -> Option<PathBuf> {
-        if !self.format.include_output_field {
+        if !self.fields.output {
             return None;
         }
 
@@ -195,7 +195,7 @@ mod argv_regression;
 mod tests {
     use super::super::path_format::FormatError;
     use super::*;
-    use crate::config::{ArgumentsFormat, EntryFormat, Format, PathFormat, PathResolver};
+    use crate::config::{ArgumentsFields, Fields, PathResolver, Paths, WriteAs};
     use semantic::testing::Item;
     use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::ffi::OsStr;
@@ -217,8 +217,13 @@ mod tests {
         }
     }
 
-    fn format_with(entries: EntryFormat) -> Format {
-        Format { paths: PathFormat::default(), entries, arguments: ArgumentsFormat::default() }
+    fn fields(array: bool, output: bool) -> Fields {
+        let write_as = if array { WriteAs::Arguments } else { WriteAs::Command };
+        Fields { arguments: ArgumentsFields { write_as, ..ArgumentsFields::default() }, output }
+    }
+
+    fn format_with(fields: Fields) -> config::Entry {
+        config::Entry { paths: Paths::default(), fields }
     }
 
     #[test]
@@ -236,7 +241,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat::default());
+            let format = format_with(Fields::default());
             EntryConverter::new(format)
         };
 
@@ -265,7 +270,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat::default());
+            let format = format_with(Fields::default());
             EntryConverter::new(format)
         };
 
@@ -297,7 +302,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat::default());
+            let format = format_with(Fields::default());
             EntryConverter::new(format)
         };
 
@@ -321,7 +326,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat { include_output_field: true, use_array_format: false });
+            let format = format_with(fields(false, true));
             EntryConverter::new(format)
         };
 
@@ -350,7 +355,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -381,7 +386,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: true });
+            let format = format_with(fields(true, true));
             EntryConverter::new(format)
         };
 
@@ -395,7 +400,7 @@ mod tests {
     fn test_converted_entry_passes_validation() {
         // An entry from the converter passes `Entry::validate`.
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -416,8 +421,7 @@ mod tests {
 
     #[test]
     fn test_directory_format_failure_yields_no_entries() {
-        let sut =
-            EntryConverter::from_resolvers(EntryFormat::default(), resolver_always_fails, resolver_identity);
+        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_always_fails, resolver_identity);
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -430,8 +434,7 @@ mod tests {
 
     #[test]
     fn test_file_format_failure_falls_back_to_original_path() {
-        let sut =
-            EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_always_fails);
+        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_identity, resolver_always_fails);
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -447,7 +450,7 @@ mod tests {
     #[test]
     fn test_output_format_failure_falls_back_only_for_output() {
         let sut = EntryConverter::from_resolvers(
-            EntryFormat { include_output_field: true, use_array_format: true },
+            fields(true, true),
             resolver_identity,
             resolver_fail_for_object_files,
         );
@@ -467,7 +470,7 @@ mod tests {
     #[test]
     fn test_preprocessing_only_command_no_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -504,7 +507,7 @@ mod tests {
         let RecognizeResult::Recognized(recognized) = interpreter.recognize(execution) else {
             panic!("{executable} invocation must be recognized as a compiler command");
         };
-        EntryConverter::new(Format::default()).convert(&recognized)
+        EntryConverter::new(config::Entry::default()).convert(&recognized)
     }
 
     // Requirements: output-compilation-entries
@@ -559,7 +562,7 @@ mod tests {
     #[test]
     fn test_linking_only_command_no_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -582,7 +585,7 @@ mod tests {
     #[test]
     fn test_compile_only_command_generates_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -604,7 +607,7 @@ mod tests {
     #[test]
     fn test_compile_and_link_filters_linking_flags() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -635,7 +638,7 @@ mod tests {
     #[test]
     fn test_info_command_no_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -652,7 +655,7 @@ mod tests {
     #[test]
     fn test_realistic_source_file_detection() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -688,7 +691,7 @@ mod tests {
     #[test]
     fn test_semantic_classification_vs_raw_flags() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -766,7 +769,7 @@ mod tests {
     #[test]
     fn test_directory_source_and_output_paths_are_formatted() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: true });
+            let format = format_with(fields(true, true));
             EntryConverter::new(format)
         };
 
@@ -807,7 +810,7 @@ mod tests {
     #[test]
     fn test_preprocessing_and_compilation_flags_generates_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -842,7 +845,7 @@ mod tests {
     #[test]
     fn test_preprocessing_only_with_defines_no_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -864,7 +867,7 @@ mod tests {
         assert_eq!(result.len(), 0);
     }
 
-    // --- Tests for non-trivial PathFormat configurations (end-to-end through EntryConverter::new) ---
+    // --- Tests for non-trivial Paths configurations (end-to-end through EntryConverter::new) ---
 
     #[test]
     fn test_absolute_path_format_makes_paths_absolute() {
@@ -876,10 +879,9 @@ mod tests {
         std::fs::write(temp_path.join("main.c"), "").unwrap();
 
         let sut = {
-            let format = Format {
-                paths: PathFormat { directory: PathResolver::Absolute, file: PathResolver::Absolute },
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
+            let format = config::Entry {
+                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+                fields: Fields::default(),
             };
             EntryConverter::new(format)
         };
@@ -921,10 +923,9 @@ mod tests {
         let working_dir_str = working_dir_with_dotdot.to_str().unwrap();
 
         let sut = {
-            let format = Format {
-                paths: PathFormat { directory: PathResolver::Canonical, file: PathResolver::Canonical },
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
+            let format = config::Entry {
+                paths: Paths { directory: PathResolver::Canonical, file: PathResolver::Canonical },
+                fields: Fields::default(),
             };
             EntryConverter::new(format)
         };
@@ -959,10 +960,9 @@ mod tests {
         std::fs::write(temp_path.join("main.c"), "").unwrap();
 
         let sut = {
-            let format = Format {
-                paths: PathFormat { directory: PathResolver::Absolute, file: PathResolver::Relative },
-                entries: EntryFormat::default(),
-                arguments: ArgumentsFormat::default(),
+            let format = config::Entry {
+                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Relative },
+                fields: Fields::default(),
             };
             EntryConverter::new(format)
         };
@@ -1005,7 +1005,7 @@ mod tests {
     #[test]
     fn test_combined_sources_produce_single_entry() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -1043,9 +1043,9 @@ mod tests {
     fn test_combined_sources_emit_command_string_form() {
         // vala-language-server reads only the command-string form, so guard that
         // a combined entry serializes its single command (with every source) when
-        // use_array_format is false.
+        // write_as is command.
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: false, include_output_field: false });
+            let format = format_with(fields(false, false));
             EntryConverter::new(format)
         };
 
@@ -1076,7 +1076,7 @@ mod tests {
     #[test]
     fn test_combined_sources_strip_link_only_flags() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -1105,7 +1105,7 @@ mod tests {
     fn test_separable_sources_remain_one_entry_per_source() {
         // Regression guard: the default separable path still fans out.
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -1130,7 +1130,7 @@ mod tests {
     #[test]
     fn test_combined_sources_skip_leading_binary_input() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -1166,7 +1166,7 @@ mod tests {
     #[test]
     fn test_combined_sources_with_no_compilable_source_produce_no_entry() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -1190,7 +1190,7 @@ mod tests {
     #[test]
     fn test_per_source_full_produces_one_entry_per_source_with_full_arguments() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -1241,7 +1241,7 @@ mod tests {
     #[test]
     fn test_per_source_full_strips_link_only_flags() {
         let sut = {
-            let format = format_with(EntryFormat { use_array_format: true, include_output_field: false });
+            let format = format_with(fields(true, false));
             EntryConverter::new(format)
         };
 
@@ -1269,7 +1269,7 @@ mod tests {
     #[test]
     fn test_per_source_full_with_no_compilable_source_produces_no_entries() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -1286,7 +1286,7 @@ mod tests {
     #[test]
     fn test_driver_option_does_not_affect_entry_generation() {
         let sut = {
-            let format = Format::default();
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 

@@ -1,44 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use super::Main;
 use super::validation::validate_loaded;
-use std::fs::OpenOptions;
+use super::{Main, SUPPORTED_SCHEMA_VERSION, keys};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub struct Loader {}
+
+/// The migration guide a schema 4 file is pointed to.
+const MIGRATION_GUIDE: &str = "https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html";
 
 impl Loader {
     /// Loads the configuration from the specified file or the default locations.
     ///
     /// If the configuration file is specified, it will be used. Otherwise, the default locations
     /// will be searched for the configuration file. If the configuration file is not found, the
-    /// default configuration will be returned.
+    /// default configuration will be returned. The path of the file that was read comes back
+    /// with the configuration, so later errors can name it.
     ///
     /// With `local_lookups` off (the input comes from another machine) the
-    /// configured compiler paths need not exist, and the settings that read
-    /// this machine's files are rejected.
+    /// settings that read this machine's files are rejected.
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
     pub fn load(
         context: &intercept_supervisor::context::Context,
         filename: &Option<String>,
         local_lookups: bool,
-    ) -> Result<Main, ConfigError> {
+    ) -> Result<(Main, Option<PathBuf>), ConfigError> {
         if let Some(path) = filename {
             // If the configuration file is specified, use it.
-            Self::from_file(Path::new(path), local_lookups)
+            let path = PathBuf::from(path);
+            Ok((Self::from_file(&path, local_lookups)?, Some(path)))
         } else {
             // Otherwise, try to find the configuration file in the default locations.
             let locations = Self::file_locations(context);
             for location in locations {
                 log::debug!("Checking configuration file: {}", location.display());
                 if location.exists() {
-                    return Self::from_file(location.as_path(), local_lookups);
+                    return Ok((Self::from_file(location.as_path(), local_lookups)?, Some(location)));
                 }
             }
             // If the configuration file is not found, return the default configuration.
             log::debug!("Configuration file not found. Using the default configuration.");
-            Ok(Main::default())
+            Ok((Main::default(), None))
         }
     }
 
@@ -99,28 +102,81 @@ impl Loader {
     pub fn from_file(path: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
         log::info!("Loading configuration file: {}", path.display());
 
-        let reader = OpenOptions::new()
-            .read(true)
-            .open(path)
+        let content = std::fs::read_to_string(path)
             .map_err(|source| ConfigError::FileAccess { path: path.to_path_buf(), source })?;
 
-        let content: Main = Self::from_reader(reader)
-            .map_err(|source| ConfigError::ParseError { path: path.to_path_buf(), source })?;
+        Self::from_text(&content, path, local_lookups)
+    }
 
-        // Validate the loaded configuration
+    /// Reads the file in three passes: the YAML, then the schema (so an old
+    /// file gets the migration error, not an unknown key), then the keys
+    /// and the typed structs.
+    #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
+    fn from_text(content: &str, path: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
+        let file = || path.to_path_buf();
+
+        let mut tree: serde_json::Value = serde_saphyr::from_str(content)
+            .map_err(|source| ConfigError::ParseError { path: file(), source })?;
+
+        check_schema(&tree, path)?;
+        keys::check(&tree).map_err(|error| match error {
+            keys::KeyError::Unknown { key, suggestion } => {
+                ConfigError::UnknownKey { path: file(), key, suggestion }
+            }
+            keys::KeyError::Value { key, allowed } => {
+                ConfigError::InvalidValue { path: file(), key, allowed }
+            }
+            keys::KeyError::Type { key, expected } => {
+                ConfigError::InvalidType { path: file(), key, expected }
+            }
+            keys::KeyError::Missing { key } => ConfigError::MissingKey { path: file(), key },
+        })?;
+        // A section with nothing under it is the same as an empty one.
+        if let Some(headers) = tree.get_mut("headers").filter(|headers| headers.is_null()) {
+            *headers = serde_json::Value::Object(Default::default());
+        }
+        // `5` and `"5"` both pass the check; the typed struct wants the number.
+        tree["schema"] = serde_json::Value::from(SUPPORTED_SCHEMA_VERSION);
+
+        let content: Main = serde_json::from_value(tree)
+            .map_err(|source| ConfigError::InvalidStructure { path: file(), source })?;
+
         validate_loaded(&content, local_lookups)
-            .map_err(|source| ConfigError::ValidationError { path: path.to_path_buf(), source })?;
+            .map_err(|source| ConfigError::ValidationError { path: file(), source })?;
 
         Ok(content)
     }
+}
 
-    /// Define the deserialization format of the config file.
-    pub(crate) fn from_reader<R, T>(rdr: R) -> Result<T, serde_saphyr::Error>
-    where
-        R: std::io::Read,
-        T: serde::de::DeserializeOwned,
-    {
-        serde_saphyr::from_reader(rdr)
+/// Checks the `schema` key before anything else is read from the file.
+/// Only the integer 5 or the string "5" is accepted.
+#[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
+fn check_schema(tree: &serde_json::Value, path: &Path) -> Result<(), ConfigError> {
+    use serde_json::Value;
+
+    let file = || path.to_path_buf();
+    let found = match tree {
+        Value::Object(map) => map.get("schema").ok_or_else(|| ConfigError::SchemaMissing { path: file() })?,
+        Value::Null => return Err(ConfigError::SchemaMissing { path: file() }),
+        _ => return Err(ConfigError::NotAMapping { path: file() }),
+    };
+    // The text of a number is how the file wrote it: an unquoted `4.2` is a float.
+    let text = match found {
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.clone(),
+        _ => return Err(ConfigError::SchemaInvalid { path: file() }),
+    };
+    let supported = SUPPORTED_SCHEMA_VERSION.to_string();
+    let plain_number =
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) && !text.starts_with('0');
+    if text == supported {
+        Ok(())
+    } else if text == "4" || text.starts_with("4.") {
+        Err(ConfigError::SchemaFromBear4 { path: file() })
+    } else if plain_number && (text.len() > supported.len() || text > supported) {
+        Err(ConfigError::SchemaTooNew { path: file(), found: text })
+    } else {
+        Err(ConfigError::SchemaInvalid { path: file() })
     }
 }
 
@@ -132,7 +188,7 @@ fn one_line(error: &serde_saphyr::Error) -> String {
     error.render_with_options(options)
 }
 
-/// Represents all possible configuration-related errors.
+/// Represents all possible configuration-related errors. Each one names the file.
 #[derive(Debug, Error)]
 pub enum ConfigError {
     /// Error when opening or reading a configuration file.
@@ -149,11 +205,43 @@ pub enum ConfigError {
         #[source]
         source: serde_saphyr::Error,
     },
-    /// Error when the schema version is not supported.
-    #[error("Unsupported schema version: {found}. Expected: {expected}")]
-    UnsupportedSchema { found: String, expected: String },
+    #[error("{path}: the file has no `schema` key; write `schema: 5`", path = path.display())]
+    SchemaMissing { path: PathBuf },
+    #[error("{path}: the file is not a mapping of keys; it starts with `schema: 5`", path = path.display())]
+    NotAMapping { path: PathBuf },
+    #[error(
+        "{path}: this file is from Bear 4 (schema 4.x); Bear 5 reads schema 5. Migrate it: {MIGRATION_GUIDE}",
+        path = path.display()
+    )]
+    SchemaFromBear4 { path: PathBuf },
+    #[error(
+        "{path}: schema {found} needs a newer Bear; this Bear reads schema {SUPPORTED_SCHEMA_VERSION}",
+        path = path.display()
+    )]
+    SchemaTooNew { path: PathBuf, found: String },
+    #[error("{path}: the schema is not valid; write `schema: 5`", path = path.display())]
+    SchemaInvalid { path: PathBuf },
+    #[error(
+        "{path}: unknown key `{key}`{}",
+        suggestion.as_ref().map(|name| format!(", did you mean `{name}`?")).unwrap_or_default(),
+        path = path.display()
+    )]
+    UnknownKey { path: PathBuf, key: String, suggestion: Option<String> },
+    #[error("{path}: invalid value for `{key}`, expected one of: {}", allowed.join(", "), path = path.display())]
+    InvalidValue { path: PathBuf, key: String, allowed: &'static [&'static str] },
+    #[error("{path}: invalid value for `{key}`, expected {expected}", path = path.display())]
+    InvalidType { path: PathBuf, key: String, expected: &'static str },
+    #[error("{path}: missing required key `{key}`", path = path.display())]
+    MissingKey { path: PathBuf, key: String },
+    /// A key has the wrong kind of value, or a required key is missing.
+    #[error("{path}: {source}", path = path.display())]
+    InvalidStructure {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
     /// Error when configuration validation fails.
-    #[error("invalid configuration in {path}: {source}", path = path.display())]
+    #[error("{path}: {source}", path = path.display())]
     ValidationError {
         path: PathBuf,
         #[source]
@@ -165,439 +253,561 @@ pub enum ConfigError {
 mod test {
 
     use super::super::*;
-    use super::*;
     use std::fs;
 
-    // Requirements: output-source-filter
+    fn load(yaml: &str) -> Main {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bear.yml");
+        fs::write(&path, yaml).unwrap();
+        Loader::from_file(&path, true).unwrap()
+    }
+
+    // Requirements: output-source-filter, output-tool-filter, recognition-compiler-names
     #[test]
     fn test_wrapper_config() {
-        let content: &[u8] = br#"
-            schema: 4.2
+        let content = r#"
+            schema: 5
 
             intercept:
                 mode: wrapper
 
-            compilers:
-              - path: /usr/local/bin/cc
+            recognize:
+              - match: /usr/local/bin/cc
                 as: gcc
-              - path: /usr/bin/cc
-                ignore: true
-              - path: /usr/bin/clang++
-                flags:
-                    add: ["-I/opt/MPI/include"]
-                    remove: ["-Wall"]
+              - match: my-clang.sh
+                as: clang
 
-            sources:
-                directories:
-                  - path: "/opt/project/sources"
-                    action: include
-                  - path: "/opt/project/tests"
-                    action: exclude
-                files:
-                  - pattern: "moc_*.cpp"
-                    action: exclude
+            filter:
+                tools:
+                    exclude: [nvcc]
+                duplicates: [file, directory]
 
-            duplicates:
-                match_on: [file, directory]
-
-            format:
+            entry:
                 paths:
                     directory: canonical
                     file: canonical
-                entries:
-                    use_array_format: true
-                    include_output_field: true
+                fields:
+                    arguments:
+                        write_as: arguments
+                    output: true
             "#;
 
-        let result = Loader::from_reader(content).unwrap();
+        let result = load(content);
 
         let expected = Main {
-            schema: String::from("4.2"),
-            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None },
-            compilers: vec![
-                Compiler {
-                    path: PathBuf::from("/usr/local/bin/cc"),
-                    as_: Some(String::from("gcc")),
-                    ignore: false,
-                },
-                Compiler { path: PathBuf::from("/usr/bin/cc"), as_: None, ignore: true },
-                Compiler { path: PathBuf::from("/usr/bin/clang++"), as_: None, ignore: false },
+            schema: 5,
+            base: None,
+            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None, wrap: vec![] },
+            recognize: vec![
+                Hint { match_: String::from("/usr/local/bin/cc"), as_: Some(String::from("gcc")) },
+                Hint { match_: String::from("my-clang.sh"), as_: Some(String::from("clang")) },
             ],
-            sources: SourceFilter {
-                only_existing_files: true,
-                directories: vec![
-                    DirectoryRule {
-                        path: PathBuf::from("/opt/project/sources"),
-                        action: DirectoryAction::Include,
-                    },
-                    DirectoryRule {
-                        path: PathBuf::from("/opt/project/tests"),
-                        action: DirectoryAction::Exclude,
-                    },
-                ],
-                files: vec![FileRule {
-                    pattern: String::from("moc_*.cpp"),
-                    action: DirectoryAction::Exclude,
-                }],
+            filter: Filter {
+                tools: ToolFilter { exclude: vec![String::from("nvcc")] },
+                sources: SourceFilter::default(),
+                duplicates: vec![OutputFields::File, OutputFields::Directory],
+                missing_sources: MissingSources::Drop,
             },
-            duplicates: DuplicateFilter { match_on: vec![OutputFields::File, OutputFields::Directory] },
-            format: Format {
-                paths: PathFormat { directory: PathResolver::Canonical, file: PathResolver::Canonical },
-                entries: EntryFormat { use_array_format: true, include_output_field: true },
-                arguments: ArgumentsFormat::default(),
+            entry: Entry {
+                paths: Paths { directory: PathResolver::Canonical, file: PathResolver::Canonical },
+                fields: Fields { arguments: ArgumentsFields::default(), output: true },
             },
-            headers: Headers::default(),
+            headers: None,
         };
-
         assert_eq!(expected, result);
     }
 
     // Requirements: output-duplicate-detection
     #[test]
-    fn test_incomplete_wrapper_config() {
-        let content: &[u8] = br#"
-            schema: 4.2
-
-            intercept:
-              mode: wrapper
-
-            format:
-              paths:
-                directory: as-is
-                file: as-is
-            "#;
-
-        let result = Loader::from_reader(content).unwrap();
-
-        let expected = Main {
-            schema: String::from("4.2"),
-            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None },
-            compilers: vec![],
-            sources: SourceFilter { only_existing_files: true, directories: vec![], files: vec![] },
-            duplicates: DuplicateFilter { match_on: vec![OutputFields::Directory, OutputFields::File] },
-            format: Format {
-                paths: PathFormat { directory: PathResolver::AsIs, file: PathResolver::AsIs },
-                entries: EntryFormat { use_array_format: true, include_output_field: true },
-                arguments: ArgumentsFormat::default(),
-            },
-            headers: Headers::default(),
-        };
-
-        assert_eq!(expected, result);
-    }
-
-    // Requirements: output-duplicate-detection
-    #[test]
-    fn test_incomplete_preload_config() {
-        let content: &[u8] = br#"
-            schema: 4.2
+    fn test_incomplete_config_keeps_the_defaults() {
+        let content = r#"
+            schema: 5
 
             intercept:
               mode: preload
-            format:
+            entry:
               paths:
                 directory: absolute
                 file: absolute
             "#;
 
-        let result = Loader::from_reader(content).unwrap();
+        let result = load(content);
 
         let expected = Main {
-            schema: String::from("4.2"),
-            intercept: Intercept { mode: InterceptMode::Preload, socket: None },
-            compilers: vec![],
-            sources: SourceFilter { only_existing_files: true, directories: vec![], files: vec![] },
-            duplicates: DuplicateFilter { match_on: vec![OutputFields::Directory, OutputFields::File] },
-            format: Format {
-                paths: PathFormat { directory: PathResolver::Absolute, file: PathResolver::Absolute },
-                entries: EntryFormat { use_array_format: true, include_output_field: true },
-                arguments: ArgumentsFormat::default(),
+            intercept: Intercept { mode: InterceptMode::Preload, socket: None, wrap: vec![] },
+            entry: Entry {
+                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+                fields: Fields::default(),
             },
-            headers: Headers::default(),
+            ..Main::default()
         };
-
         assert_eq!(expected, result);
     }
 
     // Requirements: output-header-entries
     #[test]
     fn test_header_entries_config_round_trips_through_loader() {
-        let content: &[u8] = br#"
-            schema: 4.2
+        let content = "schema: 5\nheaders:\n  from: dependency-files\n";
 
-            intercept:
-                mode: wrapper
-
-            headers:
-                enabled: true
-                strategy: dependency-files
-            "#;
-
-        let result = Loader::from_reader(content).unwrap();
+        let result = load(content);
 
         let expected = Main {
-            schema: String::from("4.2"),
-            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None },
-            compilers: vec![],
-            sources: SourceFilter::default(),
-            duplicates: DuplicateFilter::default(),
-            format: Format::default(),
-            headers: Headers { enabled: true, strategy: HeaderStrategy::DependencyFiles },
+            headers: Some(Headers { from: Some(HeaderStrategy::DependencyFiles) }),
+            ..Main::default()
         };
-
         assert_eq!(expected, result);
     }
 
     // Requirements: output-missing-source-filter
     #[test]
-    fn test_only_existing_files_key() {
-        let cases: Vec<(&str, bool)> = vec![
-            ("schema: 4.2\n", true),
-            ("schema: 4.2\nsources:\n  directories: []\n", true),
-            ("schema: 4.2\nsources:\n  only_existing_files: true\n", true),
-            ("schema: 4.2\nsources:\n  only_existing_files: false\n", false),
+    fn test_missing_sources_key() {
+        let cases = [
+            ("schema: 5\n", MissingSources::Drop),
+            ("schema: 5\nfilter:\n  tools: {}\n", MissingSources::Drop),
+            ("schema: 5\nfilter:\n  missing_sources: drop\n", MissingSources::Drop),
+            ("schema: 5\nfilter:\n  missing_sources: keep\n", MissingSources::Keep),
         ];
 
         for (content, expected) in cases {
-            let result: Main = Loader::from_reader(content.as_bytes()).unwrap();
+            let result = load(content);
 
-            assert_eq!(result.sources.only_existing_files, expected, "content: {content:?}");
+            assert_eq!(result.filter.missing_sources, expected, "content: {content:?}");
         }
     }
 
     #[test]
     fn test_response_file_inlining_parses_unset_false_and_true() {
         let cases = [
-            ("schema: \"4.2\"\n", None),
-            ("schema: \"4.2\"\nformat:\n  arguments:\n    from_response_files: false\n", Some(false)),
-            ("schema: \"4.2\"\nformat:\n  arguments:\n    from_response_files: true\n", Some(true)),
+            ("schema: 5\n", None),
+            ("schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: false\n", Some(false)),
+            ("schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: true\n", Some(true)),
         ];
 
         for (yaml, expected) in cases {
-            let result: Main = Loader::from_reader(yaml.as_bytes()).unwrap();
+            let result = load(yaml);
 
-            assert_eq!(result.format.arguments.from_response_files, expected, "yaml: {yaml:?}");
+            assert_eq!(result.entry.fields.arguments.from_response_files, expected, "yaml: {yaml:?}");
         }
-        assert_eq!(Main::default().format.arguments.from_response_files, None);
+        assert_eq!(Main::default().entry.fields.arguments.from_response_files, None);
     }
 
     #[test]
     fn test_default_config() {
         let result = Main::default();
 
-        let expected = Main {
-            schema: String::from("4.2"),
-            intercept: Intercept::default(),
-            compilers: vec![],
-            sources: SourceFilter::default(),
-            duplicates: DuplicateFilter::default(),
-            format: Format::default(),
-            headers: Headers::default(),
-        };
-
+        let expected = load("schema: 5\n");
         assert_eq!(expected, result);
+        assert_eq!(result.schema, 5);
     }
 
     // Requirements: output-duplicate-detection
     #[test]
-    fn test_default_duplicate_filter_matches_directory_and_file_only() {
-        let result = DuplicateFilter::default();
+    fn test_default_duplicates_match_directory_and_file_only() {
+        let result = Filter::default();
 
-        assert_eq!(result.match_on, vec![OutputFields::Directory, OutputFields::File]);
+        assert_eq!(result.duplicates, vec![OutputFields::Directory, OutputFields::File]);
+    }
+}
+
+/// Schema 5 loader tests (bear-7lb.4, written before the implementation).
+/// They go through `Loader::from_file` and look at the outcome and the
+/// message only, so they do not depend on the new types.
+#[cfg(test)]
+mod schema5_tests {
+    use super::*;
+
+    const GUIDE: &str = "https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html";
+
+    fn load(yaml: &str, local_lookups: bool) -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bear.yml");
+        std::fs::write(&path, yaml).unwrap();
+        let result = Loader::from_file(&path, local_lookups).map(|_| ()).map_err(|e| e.to_string());
+        result.map_err(|message| {
+            assert!(message.contains("bear.yml"), "error does not name the file: {message}");
+            message
+        })
     }
 
-    #[test]
-    fn test_invalid_schema_version() {
-        let content: &[u8] = br#"
-            schema: 3.0
-
-            intercept:
-              mode: wrapper
-              directory: /tmp
-            "#;
-
-        let result: Result<Main, serde_saphyr::Error> = Loader::from_reader(content);
-
-        assert!(result.is_err());
-
-        let message = result.unwrap_err().to_string();
-        assert!(
-            message.contains("Unsupported schema version: 3.0. Expected: 4.2"),
-            "unexpected error message: {message}"
-        );
-    }
-
-    #[test]
-    fn test_failing_config() {
-        let content: &[u8] = br#"{
-                "output": {
-                    "format": {
-                        "command_as_array": false
-                    },
-                    "content": {
-                        "duplicates": "files"
-                    }
-                }
-            }"#;
-
-        let result: Result<Main, serde_saphyr::Error> = Loader::from_reader(content);
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_validation_error_on_invalid_config() {
-        use tempfile;
-
-        let temp_dir = tempfile::tempdir().unwrap();
-        let config_file = temp_dir.path().join("bear.yml");
-
-        let invalid_config = r#"
-            schema: "4.2"
-
-            intercept:
-                mode: wrapper
-                path: /nonexistent/wrapper/path
-                directory: /nonexistent/directory
-
-            compilers:
-              - path: /nonexistent/compiler
-                as: "invalid_compiler_type"
-            "#;
-
-        fs::write(&config_file, invalid_config).unwrap();
-
-        // The `as:` spelling is not the schema layer's business: this config
-        // fails because the compiler path does not exist. The unknown
-        // spelling is caught later, in `Mode::configure` (see
-        // `configure_rejects_an_unknown_compiler_as_spelling`).
-        let result = Loader::from_file(&config_file, true);
-        assert!(result.is_err());
-
-        match result.unwrap_err() {
-            ConfigError::ValidationError { source, .. } => {
-                let error_msg = source.to_string();
-                assert!(error_msg.contains("/nonexistent/compiler"), "message: {error_msg}");
-            }
-            other => panic!("Expected ValidationError for the missing compiler path, got: {:?}", other),
+    fn rejected(yaml: &str, local_lookups: bool) -> String {
+        match load(yaml, local_lookups) {
+            Ok(()) => panic!("expected an error for:\n{yaml}"),
+            Err(message) => message,
         }
     }
 
-    #[test]
-    fn test_compiler_config_with_type_hints() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let config_file = temp_dir.path().join("bear.yml");
-
-        // Create temporary compiler files for validation
-        let gcc_wrapper = temp_dir.path().join("custom-gcc-wrapper");
-        let clang_wrapper = temp_dir.path().join("custom-clang");
-        let fortran_wrapper = temp_dir.path().join("my-fortran");
-        let intel_wrapper = temp_dir.path().join("ifort-wrapper");
-        let cray_wrapper = temp_dir.path().join("ftn-wrapper");
-
-        fs::write(&gcc_wrapper, "#!/bin/sh\necho gcc wrapper").unwrap();
-        fs::write(&clang_wrapper, "#!/bin/sh\necho clang wrapper").unwrap();
-        fs::write(&fortran_wrapper, "#!/bin/sh\necho fortran wrapper").unwrap();
-        fs::write(&intel_wrapper, "#!/bin/sh\necho intel wrapper").unwrap();
-        fs::write(&cray_wrapper, "#!/bin/sh\necho cray wrapper").unwrap();
-
-        // Create wrapper executable and directory for validation
-        let wrapper_dir = temp_dir.path().join("wrapper");
-        std::fs::create_dir(&wrapper_dir).unwrap();
-        let wrapper_exe = wrapper_dir.join("wrapper");
-        fs::write(&wrapper_exe, "#!/bin/sh\necho wrapper").unwrap();
-
-        let config_with_hints = format!(
-            r#"
-                schema: "4.2"
-
-                intercept:
-                    mode: wrapper
-                    path: {}
-                    directory: {}
-
-                compilers:
-                  - path: {}
-                    as: "gcc"
-                  - path: {}
-                    as: "clang"
-                  - path: {}
-                    as: "flang"
-                  - path: {}
-                    as: "intel_fortran"
-                  - path: {}
-                    as: "cray_fortran"
-                "#,
-            wrapper_exe.display(),
-            wrapper_dir.display(),
-            gcc_wrapper.display(),
-            clang_wrapper.display(),
-            fortran_wrapper.display(),
-            intel_wrapper.display(),
-            cray_wrapper.display()
-        );
-
-        fs::write(&config_file, config_with_hints).unwrap();
-
-        let result = Loader::from_file(&config_file, true);
-
-        assert!(result.is_ok());
-
-        let config = result.unwrap();
-        assert_eq!(config.compilers.len(), 5);
-
-        // Verify compiler type hints are kept verbatim
-        assert_eq!(config.compilers[0].as_.as_deref(), Some("gcc"));
-        assert_eq!(config.compilers[1].as_.as_deref(), Some("clang"));
-        assert_eq!(config.compilers[2].as_.as_deref(), Some("flang"));
-        assert_eq!(config.compilers[3].as_.as_deref(), Some("intel_fortran"));
-        assert_eq!(config.compilers[4].as_.as_deref(), Some("cray_fortran"));
+    fn accepted(yaml: &str) {
+        if let Err(message) = load(yaml, true) {
+            panic!("expected success for:\n{yaml}\ngot: {message}");
+        }
     }
 
-    // Requirements: cli-input-from-another-machine
+    // Requirements: cli-configuration-file
     #[test]
-    fn test_local_lookups_off_skips_compiler_path_check() {
+    fn schema_5_accepted_as_number_and_string() {
+        for text in ["schema: 5\n", "schema: \"5\"\n"] {
+            accepted(text);
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn schema_4_points_to_the_migration_guide() {
+        for text in ["schema: 4.2\n", "schema: \"4.2\"\n", "schema: \"4.0\"\n"] {
+            let message = rejected(text, true);
+            assert!(message.contains("Bear 4"), "{text}: {message}");
+            assert!(message.contains(GUIDE), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn schema_4_file_reports_the_schema_not_the_unknown_key() {
+        let message = rejected("schema: 4.2\ncompilers:\n  - path: /usr/bin/gcc\n", true);
+
+        assert!(message.contains(GUIDE), "{message}");
+        assert!(!message.contains("unknown key"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn schema_newer_names_the_version_this_bear_reads() {
+        for text in ["schema: 6\n", "schema: \"6\"\n", "schema: 17\n"] {
+            let message = rejected(text, true);
+            assert!(message.contains("newer Bear"), "{text}: {message}");
+            assert!(message.contains("schema 5"), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn schema_other_values_say_what_to_write() {
         let cases = [
-            ("an active entry", "- path: /nonexistent/cc\n    as: gcc\n"),
-            ("an ignored entry", "- path: /nonexistent/cc\n    ignore: true\n"),
+            "schema: abc\n",
+            "schema: [5]\n",
+            "schema: 5.5\n",
+            "schema: -1\n",
+            "schema: \"05\"\n",
+            "schema: 5.0\n",
         ];
-
-        for (case, compiler) in cases {
-            let temp_dir = tempfile::tempdir().unwrap();
-            let config_file = temp_dir.path().join("bear.yml");
-            fs::write(&config_file, format!("schema: \"4.2\"\ncompilers:\n  {compiler}")).unwrap();
-
-            let with_lookups = Loader::from_file(&config_file, true);
-            let result = Loader::from_file(&config_file, false);
-
-            assert!(with_lookups.is_err(), "{case}");
-            assert!(result.is_ok(), "{case}: {result:?}");
+        for text in cases {
+            let message = rejected(text, true);
+            assert!(message.contains("schema: 5"), "{text}: {message}");
         }
     }
 
-    // Requirements: cli-input-from-another-machine
+    // Requirements: cli-configuration-file
     #[test]
-    fn test_local_lookups_off_rejects_settings_naming_key_and_file() {
+    fn schema_missing_is_an_error() {
+        let message = rejected("intercept:\n  mode: wrapper\n", true);
+
+        assert!(message.contains("schema"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn unknown_key_names_the_full_path() {
         let cases = [
-            ("format.paths.directory", "format:\n  paths:\n    directory: canonical\n"),
-            ("format.paths.file", "format:\n  paths:\n    file: canonical\n"),
-            ("headers.enabled", "headers:\n  enabled: true\n"),
+            ("schema: 5\nfoo: 1\n", "foo"),
+            ("schema: 5\nfilter:\n  sources:\n    includes: [./src]\n", "filter.sources.includes"),
             (
-                "format.arguments.from_response_files",
-                "format:\n  arguments:\n    from_response_files: true\n",
+                "schema: 5\nentry:\n  fields:\n    arguments:\n      bogus: true\n",
+                "entry.fields.arguments.bogus",
+            ),
+            (
+                "schema: 5\nrecognize:\n  - match: a\n    as: gcc\n  - match: b\n    as: gcc\n    mach: c\n",
+                "recognize[1].mach",
             ),
         ];
-
-        for (key, yaml) in cases {
-            let temp_dir = tempfile::tempdir().unwrap();
-            let config_file = temp_dir.path().join("bear.yml");
-            fs::write(&config_file, format!("schema: \"4.2\"\n{yaml}")).unwrap();
-
-            let result = Loader::from_file(&config_file, false);
-
-            let message = result.expect_err(key).to_string();
-            assert!(message.contains(key), "{key}: {message}");
-            assert!(message.contains(&config_file.display().to_string()), "{key}: {message}");
+        for (text, key) in cases {
+            let message = rejected(text, true);
+            assert!(message.contains(key), "{text}: {message}");
         }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn unknown_key_suggests_the_closest_sibling() {
+        let cases = [
+            ("schema: 5\nfilter:\n  source:\n    exclude: [a]\n", "filter.source", "sources"),
+            ("schema: 5\nrecognize:\n  - mach: a\n    as: gcc\n", "recognize[0].mach", "match"),
+            ("schema: 5\nentry:\n  path:\n    file: as-is\n", "entry.path", "paths"),
+        ];
+        for (text, key, hint) in cases {
+            let message = rejected(text, true);
+            assert!(message.contains(key), "{text}: {message}");
+            assert!(message.contains("did you mean") && message.contains(hint), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn unknown_key_without_a_close_sibling_makes_no_suggestion() {
+        let message = rejected("schema: 5\nzzzzqqq: 1\n", true);
+
+        assert!(message.contains("zzzzqqq"), "{message}");
+        assert!(!message.contains("did you mean"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn schema_4_keys_in_a_5_file_are_unknown() {
+        let cases = [
+            ("schema: 5\ncompilers:\n  - path: /usr/bin/gcc\n", "compilers"),
+            ("schema: 5\nsources:\n  only_existing_files: true\n", "sources"),
+            ("schema: 5\nformat:\n  paths:\n    file: as-is\n", "format"),
+            ("schema: 5\nduplicates:\n  match_on: [file]\n", "duplicates"),
+            ("schema: 5\nheaders:\n  enabled: true\n", "headers.enabled"),
+        ];
+        for (text, key) in cases {
+            let message = rejected(text, true);
+            assert!(message.contains(key), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn bad_enum_value_lists_the_allowed_values() {
+        let cases = [
+            ("schema: 5\nintercept:\n  mode: magic\n", "intercept.mode", vec!["preload", "wrapper"]),
+            (
+                "schema: 5\nentry:\n  paths:\n    file: nowhere\n",
+                "entry.paths.file",
+                vec!["as-is", "absolute", "canonical", "relative"],
+            ),
+            (
+                "schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: text\n",
+                "write_as",
+                vec!["arguments", "command"],
+            ),
+            (
+                "schema: 5\nfilter:\n  missing_sources: maybe\n",
+                "filter.missing_sources",
+                vec!["drop", "keep"],
+            ),
+            (
+                "schema: 5\nfilter:\n  duplicates: [directory, nope]\n",
+                "filter.duplicates",
+                vec!["directory", "file", "arguments", "command", "output"],
+            ),
+        ];
+        for (text, key, allowed) in cases {
+            let message = rejected(text, true);
+            assert!(message.contains(key), "{text}: {message}");
+            for value in allowed {
+                assert!(message.contains(value), "{text} lacks {value}: {message}");
+            }
+        }
+    }
+
+    // Requirements: cli-configuration-file, output-duplicate-detection, output-missing-source-filter
+    #[test]
+    fn file_with_only_the_schema_uses_defaults() {
+        accepted("schema: 5\n");
+    }
+
+    // Requirements: output-duplicate-detection
+    #[test]
+    fn duplicates_accepts_a_field_list() {
+        accepted("schema: 5\nfilter:\n  duplicates: [directory, file, arguments]\n");
+    }
+
+    // Requirements: output-missing-source-filter
+    #[test]
+    fn missing_sources_accepts_drop_and_keep() {
+        for value in ["drop", "keep"] {
+            accepted(&format!("schema: 5\nfilter:\n  missing_sources: {value}\n"));
+        }
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_requires_as() {
+        let message = rejected("schema: 5\nrecognize:\n  - match: my-gcc.sh\n", true);
+
+        assert!(message.contains("my-gcc.sh"), "{message}");
+        assert!(message.contains("as"), "{message}");
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_accepts_a_name_and_a_path_that_does_not_exist() {
+        accepted(
+            "schema: 5\nrecognize:\n  - match: my-gcc.sh\n    as: gcc\n  - match: /nonexistent/sdk/bin/cc\n    as: clang\n",
+        );
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_with_the_same_match_twice_is_an_error() {
+        let message = rejected(
+            "schema: 5\nrecognize:\n  - match: my-gcc.sh\n    as: gcc\n  - match: my-gcc.sh\n    as: clang\n",
+            true,
+        );
+
+        assert!(message.contains("my-gcc.sh"), "{message}");
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_path_with_glob_characters_is_an_error() {
+        let message = rejected("schema: 5\nrecognize:\n  - match: /opt/*/bin/cc\n    as: gcc\n", true);
+
+        assert!(message.contains("/opt/*/bin/cc"), "{message}");
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_name_glob_is_not_supported_yet() {
+        let message = rejected("schema: 5\nrecognize:\n  - match: \"xtensa-*-elf-gcc\"\n    as: gcc\n", true);
+
+        assert!(message.contains("not supported yet"), "{message}");
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn tool_exclude_accepts_a_masquerade_and_a_missing_path() {
+        accepted(
+            "schema: 5\nfilter:\n  tools:\n    exclude: [/usr/lib/ccache/gcc, nvcc, /nonexistent/bin/icc]\n",
+        );
+    }
+
+    // Requirements: output-header-entries
+    #[test]
+    fn empty_headers_section_lists_both_choices() {
+        let message = rejected("schema: 5\nheaders: {}\n", true);
+
+        assert!(message.contains("siblings"), "{message}");
+        assert!(message.contains("dependency-files"), "{message}");
+    }
+
+    // Requirements: output-header-entries
+    #[test]
+    fn headers_with_nothing_under_it_is_the_same_error_as_empty() {
+        for text in ["schema: 5\nheaders:\n", "schema: 5\nheaders: null\n"] {
+            let message = rejected(text, true);
+
+            assert!(
+                message.contains("siblings") && message.contains("dependency-files"),
+                "{text}: {message}"
+            );
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn wrong_types_and_missing_match_name_the_key() {
+        let cases = [
+            ("schema: 5\nfilter:\n  tools:\n    exclude: nvcc\n", "filter.tools.exclude", "list of strings"),
+            (
+                "schema: 5\nentry:\n  fields:\n    output: yes please\n",
+                "entry.fields.output",
+                "true or false",
+            ),
+            ("schema: 5\nintercept:\n  mode:\n", "intercept.mode", "preload"),
+            ("schema: 5\nrecognize:\n  - as: gcc\n", "recognize[0].match", "missing"),
+        ];
+        for (text, key, expected) in cases {
+            let message = rejected(text, true);
+
+            assert!(message.contains(key) && message.contains(expected), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file, output-duplicate-detection
+    #[test]
+    fn duplicates_list_errors_name_the_file() {
+        for text in [
+            "schema: 5\nfilter:\n  duplicates: []\n",
+            "schema: 5\nfilter:\n  duplicates: [command, arguments]\n",
+        ] {
+            let message = rejected(text, true);
+
+            assert!(message.contains("filter.duplicates"), "{text}: {message}");
+        }
+    }
+
+    // Requirements: output-header-entries
+    #[test]
+    fn headers_from_accepts_both_choices() {
+        for value in ["siblings", "dependency-files"] {
+            accepted(&format!("schema: 5\nheaders:\n  from: {value}\n"));
+        }
+    }
+
+    // Requirements: cli-input-from-another-machine
+    #[test]
+    fn settings_that_read_this_machine_are_rejected_without_local_lookups() {
+        let cases = [
+            ("schema: 5\nentry:\n  paths:\n    directory: canonical\n", "entry.paths.directory"),
+            ("schema: 5\nentry:\n  paths:\n    file: canonical\n", "entry.paths.file"),
+            ("schema: 5\nheaders:\n  from: siblings\n", "headers"),
+            (
+                "schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: true\n",
+                "from_response_files",
+            ),
+        ];
+        for (text, key) in cases {
+            let message = rejected(text, false);
+            assert!(message.contains(key), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-input-from-another-machine
+    #[test]
+    fn hint_path_is_not_probed_without_local_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bear.yml");
+        std::fs::write(&path, "schema: 5\nrecognize:\n  - match: /nonexistent/bin/cc\n    as: gcc\n")
+            .unwrap();
+
+        let result = Loader::from_file(&path, false);
+
+        assert!(result.is_ok(), "{:?}", result.err());
+    }
+
+    // The full example of ux/config-design.md 2.1, minus `entry.paths.remap`
+    // (bear-b1k.2) and with source lists left out (bear-7lb.5, "not supported
+    // yet" until then), so a drift in key names shows up here.
+    // Requirements: cli-configuration-file
+    #[test]
+    fn the_design_example_loads() {
+        accepted(
+            r#"
+schema: 5
+base: /home/me/project
+
+intercept:
+  mode: wrapper
+  socket:
+    dir: /tmp
+    access: all
+recognize:
+  - match: my-gcc.sh
+    as: gcc
+  - match: /opt/sdk/bin/cc
+    as: clang
+
+filter:
+  tools:
+    exclude: [nvcc]
+  duplicates: [directory, file]
+  missing_sources: drop
+
+entry:
+  paths:
+    directory: canonical
+    file: relative
+  fields:
+    arguments:
+      write_as: arguments
+      from_response_files: true
+      from_environment: true
+    output: true
+
+headers:
+  from: dependency-files
+"#,
+        );
     }
 }

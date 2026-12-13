@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 /// The captured build trees in these tests do not exist on the test host, so
 /// the missing-source filter is turned off.
-const KEEP_MISSING_SOURCES_CONFIG: &str = "schema: '4.2'\n\nsources:\n  only_existing_files: false\n";
+const KEEP_MISSING_SOURCES_CONFIG: &str = "schema: 5\n\nfilter:\n  missing_sources: keep\n";
 
 /// A real `make -n` capture of zlib 1.3.1's build (77 lines; 34 compile
 /// commands among the gcc/ar/mv/mkdir/ln/subshell/redirect noise). See
@@ -156,16 +156,14 @@ fn parse_sh_append_merges_databases() -> Result<()> {
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn parse_sh_config_widens_duplicate_detection() -> Result<()> {
-    const CONFIG: &str = r#"schema: '4.2'
+    const CONFIG: &str = r#"schema: 5
 
-duplicates:
-  match_on:
+filter:
+  duplicates:
     - directory
     - file
     - arguments
-
-sources:
-  only_existing_files: false
+  missing_sources: keep
 "#;
 
     let env = TestEnvironment::new("parse_sh_config_dedup")?;
@@ -191,7 +189,7 @@ sources:
 fn parse_sh_malformed_default_location_config_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_malformed_default_config")?;
     // An unclosed flow sequence is a hard YAML parse error.
-    std::fs::write(env.test_dir().join("bear.yml"), "format:\n  paths: [unclosed\n")?;
+    std::fs::write(env.test_dir().join("bear.yml"), "entry:\n  paths: [unclosed\n")?;
 
     let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c foo.c\n")?;
 
@@ -512,7 +510,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
     let stderr = result.stderr();
     assert!(
-        stderr.contains("source file missing: 1") && stderr.contains("sources.only_existing_files"),
+        stderr.contains("source file missing: 1") && stderr.contains("filter.missing_sources"),
         "expected the ERROR line naming the key; got:\n{stderr}"
     );
 
@@ -528,7 +526,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
 fn parse_sh_log_from_another_machine_with_filter_off() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_another_machine")?;
     env.create_source_files(&[("build.log", "gcc -c a.c\n")])?;
-    let config = env.create_config("schema: \"4.2\"\nsources:\n  only_existing_files: false\n")?;
+    let config = env.create_config("schema: 5\nfilter:\n  missing_sources: keep\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
     let result = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
@@ -722,13 +720,13 @@ fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
 
 // Requirements: cli-input-from-another-machine
 //
-// An explicit `only_existing_files: true` does not bring the filter back,
+// An explicit `missing_sources: drop` does not bring the filter back,
 // and nothing in the output names it.
 #[test]
 fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups_explicit")?;
     env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
-    let config = env.create_config("schema: '4.2'\nsources:\n  only_existing_files: true\n")?;
+    let config = env.create_config("schema: 5\nfilter:\n  missing_sources: drop\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
     let result = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
@@ -745,16 +743,19 @@ fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
 #[test]
 fn parse_sh_no_local_lookups_rejects_settings_that_need_local_files() -> Result<()> {
     let cases = [
-        ("format.paths.directory", "format:\n  paths:\n    directory: canonical\n"),
-        ("format.paths.file", "format:\n  paths:\n    file: canonical\n"),
-        ("headers.enabled", "headers:\n  enabled: true\n"),
-        ("format.arguments.from_response_files", "format:\n  arguments:\n    from_response_files: true\n"),
+        ("entry.paths.directory", "entry:\n  paths:\n    directory: canonical\n"),
+        ("entry.paths.file", "entry:\n  paths:\n    file: canonical\n"),
+        ("headers", "headers:\n  from: siblings\n"),
+        (
+            "entry.fields.arguments.from_response_files",
+            "entry:\n  fields:\n    arguments:\n      from_response_files: true\n",
+        ),
     ];
 
     for (key, yaml) in cases {
         let env = TestEnvironment::new("parse_sh_no_local_lookups_rejects")?;
         env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
-        let config = env.create_config(&format!("schema: '4.2'\n{yaml}"))?;
+        let config = env.create_config(&format!("schema: 5\n{yaml}"))?;
         let config = config.to_str().context("config path is not valid UTF-8")?;
 
         let result =

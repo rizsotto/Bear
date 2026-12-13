@@ -60,17 +60,18 @@ impl Mode {
             return Ok(Self::PrintCompilers);
         }
 
-        let mut config = config::Loader::load(&context, &config_path, local_lookups)
+        let (mut config, config_file) = config::Loader::load(&context, &config_path, local_lookups)
             .map_err(|error| ConfigurationError::ConfigLoad(Box::new(error)))?;
         // Input from another machine: its sources are not here, so the
         // missing-source filter cannot apply, whatever the config says.
         if !local_lookups {
-            config.sources.only_existing_files = false;
+            config.filter.missing_sources = config::MissingSources::Keep;
         }
         log::info!("{config}");
 
         // Unset inlines response files, unless their files are on another machine.
-        let inline_response_files = config.format.arguments.from_response_files.unwrap_or(local_lookups);
+        let inline_response_files =
+            config.entry.fields.arguments.from_response_files.unwrap_or(local_lookups);
         // The config dump above omits the key when it is unset; say what applies.
         log::info!("response-file inlining: {}", if inline_response_files { "on" } else { "off" });
 
@@ -78,7 +79,9 @@ impl Mode {
         // at startup in every mode that reads configuration, before a build
         // starts. This is also the only place that sees both the config types
         // and the semantic types, so it owns the conversion between them.
-        let hints = compiler_hints(&config.compilers, local_lookups)?;
+        let file = file_name(&config_file);
+        let hints = compiler_hints(&config.recognize, local_lookups, &file)?;
+        check_excluded_tools(&config.filter.tools.exclude, &file)?;
 
         match mode {
             args::Mode::Intercept { input, output } => {
@@ -243,39 +246,51 @@ pub enum ConfigurationError {
     InvalidConfiguration(String),
     #[error(transparent)]
     ConfigLoad(Box<config::ConfigError>),
-    /// Names the offending entry by its path, because the schema layer does
-    /// not resolve the spelling and so cannot point at a file and line.
-    #[error("Invalid compiler configuration for '{path}': {source}")]
+    /// Names the file and the offending item, because the schema layer does
+    /// not resolve the spelling and so cannot point at a line.
+    #[error("{file}: recognize item '{item}': {source}")]
     CompilerSpelling {
-        path: String,
+        file: String,
+        item: String,
         #[source]
         source: SpellingError,
     },
+    #[error("{file}: filter.tools.exclude item '{item}' is a launcher; list the compiler it runs instead")]
+    ExcludedLauncher { file: String, item: String },
 }
 
-/// Converts the configured compilers into the semantic hint table.
+/// How an error names the configuration it came from.
+fn file_name(config_file: &Option<std::path::PathBuf>) -> String {
+    config_file.as_ref().map_or_else(|| String::from("configuration"), |path| path.display().to_string())
+}
+
+/// Converts the `recognize` items into the semantic hint table.
 ///
-/// Every entry has its `as:` spelling resolved, including the ones marked
-/// `ignore: true`: they contribute no hint, but a typo in one still fails the
-/// run. An entry without `as:` is classified by the builder.
+/// Every item has its `as:` spelling resolved, so a typo fails the run.
 fn compiler_hints(
-    compilers: &[config::Compiler],
+    items: &[config::Hint],
     local_lookups: bool,
+    file: &str,
 ) -> Result<CompilerHints, ConfigurationError> {
     let mut hints = if local_lookups { CompilerHints::new() } else { CompilerHints::without_local_lookups() };
-    for compiler in compilers {
-        let spelling = compiler.as_.as_deref();
-        let resolved = if compiler.ignore {
-            CompilerHints::check(spelling)
-        } else {
-            hints.add(&compiler.path, spelling)
-        };
-        resolved.map_err(|source| ConfigurationError::CompilerSpelling {
-            path: compiler.path.display().to_string(),
-            source,
+    for item in items {
+        hints.add(Path::new(&item.match_), item.as_.as_deref()).map_err(|source| {
+            ConfigurationError::CompilerSpelling { file: file.to_string(), item: item.match_.clone(), source }
         })?;
     }
     Ok(hints)
+}
+
+/// A launcher is dropped from every entry, so excluding one would drop nothing.
+/// A masquerade path (`/usr/lib/ccache/gcc`) is a compiler by its file name and is valid.
+fn check_excluded_tools(items: &[String], file: &str) -> Result<(), ConfigurationError> {
+    for item in items {
+        let name = Path::new(item).file_name().and_then(|name| name.to_str()).unwrap_or(item);
+        if semantic::is_launcher_name(name) {
+            return Err(ConfigurationError::ExcludedLauncher { file: file.to_string(), item: item.clone() });
+        }
+    }
+    Ok(())
 }
 
 /// Opens the collector, then builds the environment the build runs in.
@@ -292,7 +307,7 @@ fn prepare_build(
     let build = environment::BuildEnvironment::create(
         context,
         &config.intercept,
-        &config.compilers,
+        &config.recognize,
         address,
         |path| recognizer.recognize(path).is_some(),
     )
@@ -728,18 +743,13 @@ mod impls {
             suggest_no_local_lookups: bool,
             inline_response_files: bool,
         ) -> Result<Self, WriterCreationError> {
-            let ignored: Vec<PathBuf> = config
-                .compilers
-                .iter()
-                .filter(|compiler| compiler.ignore)
-                .map(|compiler| compiler.path.clone())
-                .collect();
+            let ignored: Vec<PathBuf> = config.filter.tools.exclude.iter().map(PathBuf::from).collect();
 
             let interpreter = semantic::interpreters::create(
                 hints,
                 ignored,
                 inline_response_files,
-                config.format.arguments.from_environment,
+                config.entry.fields.arguments.from_environment,
             );
             let writer = output::OutputWriter::try_from((&output, config))?
                 .suggesting_no_local_lookups(suggest_no_local_lookups);
@@ -853,9 +863,8 @@ mod tests {
         use super::*;
         use tempfile::TempDir;
 
-        /// A configuration file on disk, plus the executable it names, so the
-        /// compiler-path validation the loader performs passes and the run
-        /// reaches the `as:` resolution.
+        /// A configuration file on disk, so the run reaches the `as:`
+        /// resolution and the tool checks.
         pub(super) struct ConfiguredRun {
             _root: TempDir,
             config_file: PathBuf,
@@ -864,27 +873,37 @@ mod tests {
         }
 
         impl ConfiguredRun {
-            /// Writes a config whose single compiler entry carries `spelling`
-            /// and the given `ignore` flag.
-            pub(super) fn with_compiler(spelling: &str, ignore: bool) -> Self {
+            /// Writes a config whose single `recognize` item carries `spelling`.
+            pub(super) fn with_hint(spelling: &str) -> Self {
                 let root = tempfile::tempdir().expect("tempdir");
                 let compiler = root.path().join("my-compiler");
-                std::fs::write(&compiler, "#!/bin/sh\n").expect("write compiler");
+                let yaml = format!(
+                    "schema: 5\nrecognize:\n  - match: {}\n    as: \"{}\"\n",
+                    compiler.display(),
+                    spelling
+                );
+                Self::with_yaml(root, compiler, &yaml)
+            }
 
+            /// Writes a config whose `filter.tools.exclude` holds `item`.
+            pub(super) fn with_excluded_tool(item: &str) -> Self {
+                let root = tempfile::tempdir().expect("tempdir");
+                let compiler = root.path().join("my-compiler");
+                let yaml = format!("schema: 5\nfilter:\n  tools:\n    exclude: [\"{item}\"]\n");
+                Self::with_yaml(root, compiler, &yaml)
+            }
+
+            fn with_yaml(root: TempDir, compiler: PathBuf, yaml: &str) -> Self {
                 let config_file = root.path().join("bear.yml");
-                std::fs::write(
-                    &config_file,
-                    format!(
-                        "schema: \"4.2\"\ncompilers:\n  - path: {}\n    as: \"{}\"\n    ignore: {}\n",
-                        compiler.display(),
-                        spelling,
-                        ignore
-                    ),
-                )
-                .expect("write config");
+                std::fs::write(&config_file, yaml).expect("write config");
 
                 let current_directory = root.path().to_path_buf();
                 Self { _root: root, config_file, compiler, current_directory }
+            }
+
+            /// The config file's path, as the diagnostic should name it.
+            pub(super) fn config_path(&self) -> String {
+                self.config_file.display().to_string()
             }
 
             /// The configured compiler's path, as the diagnostic should name it.
@@ -919,65 +938,79 @@ mod tests {
     }
 
     /// A misspelled `as:` fails at startup, before any input is read. The
-    /// message names the offending entry and still lists every accepted
-    /// spelling. Ignored entries are held to the same standard: they
-    /// contribute no hint, but a typo in one is still a configuration error.
+    /// message names the file and the item, and still lists every accepted
+    /// spelling.
+    // Requirements: recognition-compiler-names
     #[test]
     fn configure_rejects_an_unknown_compiler_as_spelling() {
-        let cases = [("an active entry", false), ("an ignored entry", true)];
+        let fixture = fixture::ConfiguredRun::with_hint("invalid_compiler_type");
 
-        for (case, ignore) in cases {
-            let fixture = fixture::ConfiguredRun::with_compiler("invalid_compiler_type", ignore);
+        let result =
+            Mode::configure(fixture.context(), fixture.arguments()).err().map(|error| error.to_string());
+
+        let Some(message) = result else {
+            panic!("expected the configuration to be rejected");
+        };
+        assert!(message.contains(&fixture.config_path()), "message: {message}");
+        assert!(message.contains(&fixture.compiler_path()), "message: {message}");
+        assert!(message.contains("unknown compiler id"), "message: {message}");
+        assert!(message.contains("invalid_compiler_type"), "message: {message}");
+        assert!(!message.contains("wrapper"), "message: {message}");
+        assert!(message.contains("gcc"), "message: {message}");
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn configure_rejects_a_launcher_as_the_family() {
+        let fixture = fixture::ConfiguredRun::with_hint("ccache");
+
+        let result =
+            Mode::configure(fixture.context(), fixture.arguments()).err().map(|error| error.to_string());
+
+        let Some(message) = result else {
+            panic!("expected the configuration to be rejected");
+        };
+        assert!(message.contains(&fixture.config_path()), "message: {message}");
+        assert!(message.contains("ccache"), "message: {message}");
+    }
+
+    #[test]
+    fn configure_accepts_a_known_compiler_as_spelling() {
+        let fixture = fixture::ConfiguredRun::with_hint("gcc");
+
+        let result = Mode::configure(fixture.context(), fixture.arguments());
+
+        assert!(result.is_ok(), "expected the configuration to be accepted");
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn configure_rejects_a_launcher_in_the_tool_filter() {
+        for item in ["ccache", "/usr/bin/ccache", "distcc"] {
+            let fixture = fixture::ConfiguredRun::with_excluded_tool(item);
 
             let result =
                 Mode::configure(fixture.context(), fixture.arguments()).err().map(|error| error.to_string());
 
             let Some(message) = result else {
-                panic!("case: {case}, expected the configuration to be rejected");
+                panic!("{item}: expected the configuration to be rejected");
             };
-            assert!(message.contains(&fixture.compiler_path()), "case: {case}, message: {message}");
-            assert!(message.contains("unknown compiler id"), "case: {case}, message: {message}");
-            assert!(message.contains("invalid_compiler_type"), "case: {case}, message: {message}");
-            assert!(!message.contains("wrapper"), "case: {case}, message: {message}");
-            assert!(message.contains("gcc"), "case: {case}, message: {message}");
+            assert!(message.contains(&fixture.config_path()), "{item}: {message}");
+            assert!(message.contains("launcher"), "{item}: {message}");
+            assert!(message.contains(item), "{item}: {message}");
         }
     }
 
+    // Requirements: output-tool-filter
     #[test]
-    fn configure_accepts_a_known_compiler_as_spelling() {
-        let cases = [("an active entry", false), ("an ignored entry", true)];
-
-        for (case, ignore) in cases {
-            let fixture = fixture::ConfiguredRun::with_compiler("gcc", ignore);
+    fn configure_accepts_a_masquerade_and_a_missing_path_in_the_tool_filter() {
+        for item in ["/usr/lib/ccache/gcc", "nvcc", "/nonexistent/bin/icc"] {
+            let fixture = fixture::ConfiguredRun::with_excluded_tool(item);
 
             let result = Mode::configure(fixture.context(), fixture.arguments());
 
-            assert!(result.is_ok(), "case: {case}, expected the configuration to be accepted");
+            assert!(result.is_ok(), "{item}: expected the configuration to be accepted");
         }
-    }
-
-    /// An ignored entry resolves its spelling but contributes no hint, so
-    /// recognition of that path falls back to the regex layer. Neither name
-    /// matches any recognition pattern, so a verdict can only come from a hint.
-    #[test]
-    fn ignored_entries_contribute_no_hint() {
-        let compilers = vec![
-            config::Compiler {
-                path: PathBuf::from("/opt/toolchain/quiet-tool"),
-                as_: Some("clang".to_string()),
-                ignore: true,
-            },
-            config::Compiler {
-                path: PathBuf::from("/opt/toolchain/loud-tool"),
-                as_: Some("clang".to_string()),
-                ignore: false,
-            },
-        ];
-
-        let sut = CompilerRecognizer::new_with_hints(compiler_hints(&compilers, true).unwrap());
-
-        assert_eq!(sut.recognize(Path::new("/opt/toolchain/quiet-tool")), None);
-        assert!(sut.recognize(Path::new("/opt/toolchain/loud-tool")).is_some());
     }
 
     fn environment_with(pairs: &[(&str, &str)]) -> HashMap<String, String> {

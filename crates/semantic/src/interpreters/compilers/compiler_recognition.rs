@@ -35,8 +35,8 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 /// 1. **Hint lookup** -- driver-supplied [`CompilerHints`] entries
 ///    (canonicalized) are checked first; a hit short-circuits both probe and
 ///    regex. A bare executable spelling also matches a configured entry by
-///    filename, because config paths must exist on disk while builds often
-///    spell only the name.
+///    filename, because configured paths need not exist on this machine and builds
+///    often spell only the name.
 /// 2. **Probe**: for ambiguous basenames (`cc`, `c++`, `CC`) the binary is
 ///    invoked with `--version` and classified by signature. Memoization
 ///    of probe results lives in the probe itself (see
@@ -262,9 +262,8 @@ impl CompilerHints {
                 }
             }
         }
-        // Never collides with a filename key for validated config:
-        // config paths must exist, so canonicalization yields an
-        // absolute, multi-component path.
+        // A path with a directory part never collides with a filename key,
+        // since `Path` equality is component-wise.
         let key = if self.local_lookups {
             path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
         } else {
@@ -273,18 +272,6 @@ impl CompilerHints {
         self.entries.insert(key, compiler_type);
 
         Ok(())
-    }
-
-    /// Resolves `spelling` without recording a hint.
-    ///
-    /// A configured entry marked `ignore: true` contributes no hint, but a
-    /// misspelled `as:` in one must still fail the run, so the driver routes
-    /// those entries through here.
-    pub fn check(spelling: Option<&str>) -> Result<(), SpellingError> {
-        match spelling {
-            Some(spelling) => spelling.parse::<CompilerType>().map(|_| ()),
-            None => Ok(()),
-        }
     }
 
     /// Guesses a compiler type for an entry that named no `as:` spelling, by
@@ -390,7 +377,7 @@ mod tests {
     }
 
     /// Builds a hint table from `(path, spelling)` pairs, the way the driver
-    /// does for the configured compilers it does not ignore.
+    /// does for the configured hints.
     fn hints_for(entries: &[(&str, Option<&str>)]) -> CompilerHints {
         let mut hints = CompilerHints::new();
         for (path, spelling) in entries {
@@ -675,15 +662,11 @@ mod tests {
 
     #[test]
     fn test_hint_builder_rejects_an_unknown_spelling() {
-        // Both entry points resolve the spelling; only `add` records a hint.
         let mut hints = CompilerHints::new();
 
         let result = hints.add(path("/opt/toolchain/cc"), Some("not-a-compiler"));
         assert!(result.is_err(), "an unknown spelling must not build a hint");
         assert!(result.unwrap_err().to_string().contains("unknown compiler id"));
-
-        let result = CompilerHints::check(Some("not-a-compiler"));
-        assert!(result.is_err(), "an unknown spelling must fail even without a hint");
     }
 
     /// Probe that fails the test if the recognizer ever asks it anything.

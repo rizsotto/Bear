@@ -126,9 +126,7 @@ fn empty_output_message(
         causes.join(", ")
     );
     if missing > 0 {
-        message.push_str(
-            "; set sources.only_existing_files to false to keep entries whose source file is missing",
-        );
+        message.push_str("; set filter.missing_sources: keep to keep entries whose source file is missing");
         if suggest_no_local_lookups {
             message.push_str(", or, when the input comes from another machine, pass --no-local-lookups");
         }
@@ -187,7 +185,7 @@ mod tests {
         let output_path = dir.path().join("compile_commands.json");
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let config = config::Main {
-            sources: config::SourceFilter { only_existing_files: false, ..Default::default() },
+            filter: config::Filter { missing_sources: config::MissingSources::Keep, ..Default::default() },
             ..Default::default()
         };
 
@@ -227,7 +225,7 @@ mod tests {
 
             assert!(with.contains("--no-local-lookups"), "{invalid}/{missing}: {with}");
             assert!(!without.contains("--no-local-lookups"), "{invalid}/{missing}: {without}");
-            assert!(without.contains("sources.only_existing_files"), "{invalid}/{missing}: {without}");
+            assert!(without.contains("filter.missing_sources"), "{invalid}/{missing}: {without}");
         }
     }
 
@@ -236,7 +234,7 @@ mod tests {
         let result = empty_output_message(0, 0, 2, true);
 
         assert!(result.contains("working directory missing: 2"), "{result}");
-        assert!(!result.contains("sources.only_existing_files"), "{result}");
+        assert!(!result.contains("filter.missing_sources"), "{result}");
         assert!(!result.contains("--no-local-lookups"), "{result}");
     }
 }

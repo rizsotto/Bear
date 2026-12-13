@@ -68,16 +68,7 @@ use crate::fixtures::infrastructure::*;
 use anyhow::Result;
 
 /// Config to enforce preload mode (same as intercept_posix tests).
-const CONFIG: &str = concat!(
-    r#"schema: '4.2'
-
-intercept:
-  mode: preload
-  path: "#,
-    env!("PRELOAD_LIBRARY_PATH"),
-    r#"
-"#
-);
+const CONFIG: &str = "schema: 5\n\nintercept:\n  mode: preload\n";
 
 // =========================================================================
 // Shell-level environment sabotage tests (HI-1 through HI-5)

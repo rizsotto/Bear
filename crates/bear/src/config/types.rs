@@ -1,38 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde::Deserialize;
 use std::fmt;
 use std::path::PathBuf;
 
-/// Represents the application configuration with flattened structure.
+/// Represents the application configuration (schema 5).
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Main {
-    #[serde(deserialize_with = "validate_schema_version")]
-    pub schema: String,
+    pub schema: u32,
+    /// The directory relative paths in the file start from. Absolute only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<PathBuf>,
     #[serde(default)]
     pub intercept: Intercept,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recognize: Vec<Hint>,
     #[serde(default)]
-    pub compilers: Vec<Compiler>,
+    pub filter: Filter,
     #[serde(default)]
-    pub sources: SourceFilter,
-    #[serde(default)]
-    pub duplicates: DuplicateFilter,
-    #[serde(default)]
-    pub format: Format,
-    #[serde(default)]
-    pub headers: Headers,
+    pub entry: Entry,
+    /// Present means header entries are on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Headers>,
 }
 
 impl Default for Main {
     fn default() -> Self {
         Self {
-            schema: String::from(SUPPORTED_SCHEMA_VERSION),
+            schema: SUPPORTED_SCHEMA_VERSION,
+            base: None,
             intercept: Intercept::default(),
-            compilers: vec![],
-            sources: SourceFilter::default(),
-            duplicates: DuplicateFilter::default(),
-            format: Format::default(),
-            headers: Headers::default(),
+            recognize: vec![],
+            filter: Filter::default(),
+            entry: Entry::default(),
+            headers: None,
         }
     }
 }
@@ -54,11 +55,15 @@ impl fmt::Display for Main {
 
 /// The interception configuration: the mechanism and the report socket.
 #[derive(Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Intercept {
     #[serde(default)]
     pub mode: InterceptMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<Socket>,
+    /// Names or paths to wrap in addition to the derived set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrap: Vec<String>,
 }
 
 impl Intercept {
@@ -95,6 +100,7 @@ impl Default for InterceptMode {
 
 /// The `intercept.socket` section: where the report socket lives and who may use it.
 #[derive(Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Socket {
     /// An existing absolute directory. Bear makes its own directory inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,94 +119,89 @@ pub enum SocketAccess {
     All,
 }
 
-/// Represents compiler configuration matching the YAML format.
+/// A `recognize` item: a program that matches `match_` is a tool of family `as_`.
 ///
 /// `as_` holds the spelling the user wrote, verbatim. Resolving it onto a
 /// compiler family is semantic analysis, not schema validation, so it happens
-/// in the wiring layer (`modes`) against the semantic hint builder.
-#[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Compiler {
-    pub path: PathBuf,
-    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
+/// in the wiring layer (`modes`) against the semantic hint builder. It is
+/// optional here only so the validation can name the item that lacks it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hint {
+    #[serde(rename = "match")]
+    pub match_: String,
+    #[serde(rename = "as", default, skip_serializing_if = "Option::is_none")]
     pub as_: Option<String>,
+}
+
+impl Hint {
+    /// A match with a path separator is a path; any other is a name.
+    pub fn is_path(&self) -> bool {
+        is_path(&self.match_)
+    }
+}
+
+/// A `recognize.match` or `filter.tools.exclude` item with a path separator is a path.
+pub fn is_path(item: &str) -> bool {
+    item.contains('/') || item.contains(std::path::MAIN_SEPARATOR)
+}
+
+/// Every way an entry can be dropped.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Filter {
     #[serde(default)]
-    pub ignore: bool,
+    pub tools: ToolFilter,
+    #[serde(default)]
+    pub sources: SourceFilter,
+    /// The fields that make two entries the same entry.
+    #[serde(default = "default_duplicates")]
+    pub duplicates: Vec<OutputFields>,
+    #[serde(default)]
+    pub missing_sources: MissingSources,
 }
 
-/// Action to take for files matching a directory rule
-#[derive(Copy, Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DirectoryAction {
-    Include,
-    Exclude,
+impl Default for Filter {
+    fn default() -> Self {
+        Self {
+            tools: ToolFilter::default(),
+            sources: SourceFilter::default(),
+            duplicates: default_duplicates(),
+            missing_sources: MissingSources::default(),
+        }
+    }
 }
 
-/// A rule that specifies how to handle files within a directory
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct DirectoryRule {
-    pub path: PathBuf,
-    pub action: DirectoryAction,
+fn default_duplicates() -> Vec<OutputFields> {
+    vec![OutputFields::Directory, OutputFields::File]
 }
 
-/// A rule that specifies how to handle files matching a filename glob pattern.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct FileRule {
-    pub pattern: String,
-    pub action: DirectoryAction,
+/// Drops the entries of the listed tools.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolFilter {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
 }
 
-/// Source filter configuration for controlling which files are included in the compilation database.
-///
-/// Uses directory-based rules and filename-pattern rules with order-based evaluation semantics:
-///
-/// 1. **Order-based evaluation**: For each source file, the *last* rule whose path prefix
-///    matches determines inclusion/exclusion. Filename-pattern rules are evaluated the same
-///    way, independently: the *last* rule whose glob matches determines inclusion/exclusion.
-/// 2. **Empty directories/files list**: Interpreted as "include everything" (no filtering) for
-///    that list.
-/// 3. **No-match behavior**: If no rule matches a file, the file is *included*.
-/// 4. **Path matching**: Simple prefix matching for directory rules, no normalization.
-/// 5. **Case sensitivity**: Always case-sensitive on all platforms.
-/// 6. **Path separators**: Platform-specific (`/` on Unix, `\` on Windows).
-/// 7. **Symlinks**: No symlink resolution; match literal paths only.
-/// 8. **Directory matching**: A rule matches both files directly in the directory and files in subdirectories.
-/// 9. **Empty path/pattern fields**: Invalid; validation must fail.
-/// 10. **Filename-pattern matching**: A pattern without a path separator matches the source
-///     file's basename; a pattern containing a separator matches the full source path as it
-///     appears in the entry.
-/// 11. **Composition**: An entry is emitted only when both the directory rules and the
-///     filename-pattern rules accept it (logical AND of the two independent verdicts).
-///
-/// **Important**: For matching to work correctly, rule paths/patterns should use the same
-/// format as configured in `format.paths.file`. This consistency is the user's responsibility.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+/// Keeps or drops entries by their source path. Not supported yet (bear-7lb.5):
+/// the lists are checked for their shape and must be empty.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SourceFilter {
-    /// Drop entries whose source file is missing from the file system.
-    /// Enabled by default.
-    #[serde(default = "default_enabled")]
-    pub only_existing_files: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub directories: Vec<DirectoryRule>,
+    pub include: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub files: Vec<FileRule>,
+    pub exclude: Vec<String>,
 }
 
-impl Default for SourceFilter {
-    fn default() -> Self {
-        Self { only_existing_files: true, directories: vec![], files: vec![] }
-    }
-}
-
-/// Duplicate filter configuration matching the YAML format.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct DuplicateFilter {
-    pub match_on: Vec<OutputFields>,
-}
-
-impl Default for DuplicateFilter {
-    fn default() -> Self {
-        Self { match_on: vec![OutputFields::Directory, OutputFields::File] }
-    }
+/// What to do with an entry whose source file is known to be missing.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MissingSources {
+    #[default]
+    Drop,
+    Keep,
 }
 
 /// Represent the fields of the JSON compilation database record.
@@ -218,41 +219,20 @@ pub enum OutputFields {
     Output,
 }
 
-/// Format configuration matching the YAML format.
+/// The shape of each entry.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Format {
+#[serde(deny_unknown_fields)]
+pub struct Entry {
     #[serde(default)]
-    pub paths: PathFormat,
+    pub paths: Paths,
     #[serde(default)]
-    pub entries: EntryFormat,
-    #[serde(default)]
-    pub arguments: ArgumentsFormat,
-}
-
-/// Controls how the `arguments` field of each entry is assembled during
-/// semantic analysis.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct ArgumentsFormat {
-    /// Replace `@file` response-file references with their tokenized contents.
-    /// Unset means on, except off when the input comes from another machine.
-    /// Off records an `@file` argument verbatim.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_response_files: Option<bool>,
-    /// Fold compiler environment variables (e.g. `CPATH`) into each entry's
-    /// arguments as explicit flags. Enabled by default.
-    #[serde(default = "default_enabled")]
-    pub from_environment: bool,
-}
-
-impl Default for ArgumentsFormat {
-    fn default() -> Self {
-        Self { from_response_files: None, from_environment: true }
-    }
+    pub fields: Fields,
 }
 
 /// Format configuration of paths in the JSON compilation database.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct PathFormat {
+#[serde(deny_unknown_fields)]
+pub struct Paths {
     #[serde(default)]
     pub directory: PathResolver,
     #[serde(default)]
@@ -277,66 +257,84 @@ pub enum PathResolver {
     Absolute,
 }
 
-/// Configuration for formatting output entries matching the YAML format.
+/// Which fields an entry carries and how its arguments are written.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct EntryFormat {
+#[serde(deny_unknown_fields)]
+pub struct Fields {
+    #[serde(default)]
+    pub arguments: ArgumentsFields,
+    /// Write the `output` field. Enabled by default.
     #[serde(default = "default_enabled")]
-    pub use_array_format: bool,
-    #[serde(default = "default_enabled")]
-    pub include_output_field: bool,
+    pub output: bool,
 }
 
-impl Default for EntryFormat {
+impl Default for Fields {
     fn default() -> Self {
-        Self { use_array_format: true, include_output_field: true }
+        Self { arguments: ArgumentsFields::default(), output: true }
+    }
+}
+
+/// The JSON field that carries the arguments.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WriteAs {
+    /// An `arguments` array. (Default)
+    #[default]
+    Arguments,
+    /// A `command` string.
+    Command,
+}
+
+/// Controls how the arguments of each entry are assembled and written.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArgumentsFields {
+    #[serde(default)]
+    pub write_as: WriteAs,
+    /// Replace `@file` response-file references with their tokenized contents.
+    /// Unset means on, except off when the input comes from another machine.
+    /// Off records an `@file` argument verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_response_files: Option<bool>,
+    /// Fold compiler environment variables (e.g. `CPATH`) into each entry's
+    /// arguments as explicit flags. Enabled by default.
+    #[serde(default = "default_enabled")]
+    pub from_environment: bool,
+}
+
+impl Default for ArgumentsFields {
+    fn default() -> Self {
+        Self { write_as: WriteAs::default(), from_response_files: None, from_environment: true }
     }
 }
 
 /// Configuration for synthesizing compilation database entries for header files.
 ///
-/// Off by default: with `enabled: false` the output is unchanged. When enabled,
-/// `strategy` selects how header files are discovered and which translation unit
-/// donates the compile flags. Which file extensions count as headers is fixed
-/// (a built-in C-family header set), not configurable here.
+/// The section is a rule: leave it out and there are no header entries.
+/// Which file extensions count as headers is fixed (a built-in C-family
+/// header set), not configurable here. `from` is required once the section
+/// is written, which validation checks so it can list the choices.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Headers {
-    #[serde(default)]
-    pub enabled: bool,
-    #[serde(default)]
-    pub strategy: HeaderStrategy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<HeaderStrategy>,
 }
 
 /// Strategy for discovering header files and their donor translation unit.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeaderStrategy {
     /// Clone from a compiled source in the same directory as the header.
-    #[default]
     Siblings,
     /// Read the dependency files the build already emitted.
     DependencyFiles,
 }
 
-pub(crate) const SUPPORTED_SCHEMA_VERSION: &str = "4.2";
+pub(crate) const SUPPORTED_SCHEMA_VERSION: u32 = 5;
 
 fn default_enabled() -> bool {
     true
-}
-
-// Custom deserialization function to validate the schema version
-fn validate_schema_version<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let schema: String = Deserialize::deserialize(deserializer)?;
-    if schema != SUPPORTED_SCHEMA_VERSION {
-        use serde::de::Error;
-        Err(Error::custom(format!(
-            "Unsupported schema version: {schema}. Expected: {SUPPORTED_SCHEMA_VERSION}"
-        )))
-    } else {
-        Ok(schema)
-    }
 }
 
 #[cfg(test)]
@@ -344,18 +342,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_header_strategy_default_is_siblings() {
-        let result = HeaderStrategy::default();
-
-        assert_eq!(result, HeaderStrategy::Siblings);
-    }
-
-    #[test]
-    fn test_headers_default_is_disabled_with_siblings_strategy() {
+    fn test_headers_default_is_no_strategy() {
         let result = Headers::default();
 
-        assert!(!result.enabled, "headers should be disabled by default");
-        assert_eq!(result.strategy, HeaderStrategy::Siblings);
+        assert_eq!(result.from, None);
     }
 
     #[test]
@@ -364,17 +354,17 @@ mod tests {
             [("siblings", HeaderStrategy::Siblings), ("dependency-files", HeaderStrategy::DependencyFiles)];
 
         for (input, expected) in cases {
-            let yaml = format!("strategy: {input}");
+            let yaml = format!("from: {input}");
 
             let result: Headers = serde_saphyr::from_str(&yaml).unwrap();
 
-            assert_eq!(result.strategy, expected, "case: strategy: {input}");
+            assert_eq!(result.from, Some(expected), "case: from: {input}");
         }
     }
 
     #[test]
     fn test_header_strategy_rejects_unknown_variant() {
-        let yaml = "strategy: unknown";
+        let yaml = "from: unknown";
 
         let result: Result<Headers, _> = serde_saphyr::from_str(yaml);
 
@@ -382,15 +372,15 @@ mod tests {
     }
 
     #[test]
-    fn compiler_as_spelling_is_kept_verbatim() {
+    fn hint_as_spelling_is_kept_verbatim() {
         // The schema layer validates nothing about `as:`: it round-trips the
         // spelling the user wrote, whatever it is.
         let cases = ["gcc", "ccache", "not-a-compiler"];
 
         for spelling in cases {
-            let yaml = format!("path: /usr/bin/cc\nas: {spelling}");
+            let yaml = format!("match: /usr/bin/cc\nas: {spelling}");
 
-            let result: Compiler = serde_saphyr::from_str(&yaml).unwrap();
+            let result: Hint = serde_saphyr::from_str(&yaml).unwrap();
 
             assert_eq!(result.as_.as_deref(), Some(spelling), "case: as: {spelling}");
         }
@@ -408,7 +398,7 @@ mod tests {
         for (yaml, mode) in cases {
             let result = parse_intercept(yaml);
 
-            assert_eq!(result, Intercept { mode, socket: None }, "case: {yaml}");
+            assert_eq!(result, Intercept { mode, socket: None, wrap: vec![] }, "case: {yaml}");
         }
     }
 

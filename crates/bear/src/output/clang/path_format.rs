@@ -11,7 +11,7 @@
 //! relative to the `directory` attribute.
 //!
 //! Four resolution strategies are available, selected per field via the
-//! `format.paths` configuration (documented in `man/bear.1.md`):
+//! `entry.paths` configuration (documented in `man/bear.1.md`):
 //!
 //! - `as-is`: return the path unchanged (no-op; the default).
 //! - `absolute`: join with the base directory when relative, then normalize

@@ -34,7 +34,7 @@ impl BuildEnvironment {
     /// # Arguments
     ///
     /// * `intercept` - The interception configuration specifying the mode
-    /// * `compilers` - The configured compilers (only the non-ignored ones are wrapped)
+    /// * `hints` - The `recognize` items (the ones that are paths are wrapped)
     /// * `address` - The socket address where the interceptor should report executions
     /// * `is_compiler` - Predicate used for PATH-based compiler discovery
     ///
@@ -45,13 +45,13 @@ impl BuildEnvironment {
     pub fn create(
         context: &context::Context,
         intercept: &config::Intercept,
-        compilers: &[config::Compiler],
+        hints: &[config::Hint],
         address: Address,
         is_compiler: impl Fn(&Path) -> bool,
     ) -> Result<Self, ConfigurationError> {
         let inner = match intercept.mode {
             config::InterceptMode::Wrapper => {
-                let executables = wrapped_executables(compilers);
+                let executables = wrapped_executables(hints);
                 runner::BuildEnvironment::create_as_wrapper(context, &executables, address, is_compiler)?
             }
             config::InterceptMode::Preload => runner::BuildEnvironment::create_as_preload(context, address)?,
@@ -72,15 +72,28 @@ impl BuildEnvironment {
     }
 }
 
-/// The configured executables to wrap in wrapper mode.
+/// The configured executables to wrap in wrapper mode: the `recognize`
+/// items that are paths to an existing file.
 ///
-/// An entry the user excluded from the database gets no wrapper, and it does
-/// not count as a configured executable either: a configuration that only
-/// excludes compilers yields an empty list, which leaves the supervisor free
-/// to discover compilers on PATH. A non-empty list replaces that scan (see
-/// `interception-wrapper-mechanism`).
-fn wrapped_executables(compilers: &[config::Compiler]) -> Vec<PathBuf> {
-    compilers.iter().filter(|compiler| !compiler.ignore).map(|compiler| compiler.path.clone()).collect()
+/// A hint need not exist, since recognition works on any machine, but a
+/// wrapper for a missing file cannot be made. Such an item is skipped. A
+/// name is not a path to an executable, so it adds nothing here. A
+/// configuration that only names tools yields an empty list, which leaves
+/// the supervisor free to discover compilers on PATH. A non-empty list
+/// replaces that scan (see `interception-wrapper-mechanism`).
+fn wrapped_executables(hints: &[config::Hint]) -> Vec<PathBuf> {
+    hints
+        .iter()
+        .filter(|hint| hint.is_path())
+        .map(|hint| PathBuf::from(&hint.match_))
+        .filter(|path| {
+            let exists = path.is_file();
+            if !exists {
+                log::debug!("not wrapping {}: no such file", path.display());
+            }
+            exists
+        })
+        .collect()
 }
 
 /// Creates an [`intercept::Execution`] from a build command with automatic
@@ -110,42 +123,44 @@ pub fn execution_from_build_command(command: &args::BuildCommand) -> intercept::
 mod tests {
     use super::*;
 
-    fn compiler(path: &str) -> config::Compiler {
-        config::Compiler { path: PathBuf::from(path), as_: None, ignore: false }
+    fn hint(item: &str) -> config::Hint {
+        config::Hint { match_: item.to_string(), as_: Some("gcc".to_string()) }
     }
 
-    fn ignored(path: &str) -> config::Compiler {
-        config::Compiler { ignore: true, ..compiler(path) }
-    }
-
-    // Requirements: interception-wrapper-mechanism
+    // Requirements: interception-wrapper-mechanism, recognition-compiler-names
     #[test]
-    fn only_the_compilers_kept_in_the_database_are_wrapped() {
+    fn only_the_hints_that_are_existing_paths_are_wrapped() {
+        let dir = tempfile::tempdir().unwrap();
+        let present = dir.path().join("mycc");
+        std::fs::write(&present, "").unwrap();
+        let present = present.display().to_string();
+        let missing = dir.path().join("gone").display().to_string();
         let cases = [
             ("nothing configured", vec![], vec![]),
-            ("one compiler", vec![compiler("/usr/bin/mycc")], vec!["/usr/bin/mycc"]),
-            ("excluded compiler", vec![ignored("/usr/bin/mycc")], vec![]),
-            ("one of each", vec![compiler("/usr/bin/mycc"), ignored("/usr/bin/nope")], vec!["/usr/bin/mycc"]),
+            ("one path", vec![hint(&present)], vec![present.clone()]),
+            ("a missing path", vec![hint(&missing)], vec![]),
+            ("a name", vec![hint("my-gcc.sh")], vec![]),
+            ("one of each", vec![hint("my-gcc.sh"), hint(&missing), hint(&present)], vec![present.clone()]),
         ];
 
-        for (case, compilers, expected) in cases {
-            let result = wrapped_executables(&compilers);
+        for (case, hints, expected) in cases {
+            let result = wrapped_executables(&hints);
 
             let expected: Vec<PathBuf> = expected.into_iter().map(PathBuf::from).collect();
             assert_eq!(result, expected, "case: {case}");
         }
     }
 
-    /// A configuration that only excludes compilers must not switch
-    /// interception over to the configured list, because that would silently
-    /// stop the PATH scan and leave the real compilers unwrapped.
+    /// A configuration that only names tools must not switch interception
+    /// over to the configured list, because that would silently stop the
+    /// PATH scan and leave the real compilers unwrapped.
     // Requirements: interception-wrapper-mechanism
     #[test]
-    fn excluding_every_compiler_leaves_path_discovery_enabled() {
-        let compilers = vec![ignored("/usr/bin/mycc"), ignored("/usr/bin/nope")];
+    fn naming_tools_leaves_path_discovery_enabled() {
+        let hints = vec![hint("my-gcc.sh"), hint("other-cc")];
 
-        let result = wrapped_executables(&compilers);
+        let result = wrapped_executables(&hints);
 
-        assert!(result.is_empty(), "an all-excluded configuration must not count as a configured list");
+        assert!(result.is_empty(), "names alone must not count as a configured list");
     }
 }

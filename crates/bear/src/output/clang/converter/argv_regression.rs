@@ -7,7 +7,7 @@
 //! Requirements: output-compilation-entries, recognition-compiler-launchers, output-response-file-inlining, output-env-derived-flags
 
 mod fixture {
-    use crate::config::EntryFormat;
+    use crate::config::Fields;
     use crate::output::clang::Entry;
     use crate::output::clang::converter::EntryConverter;
     use crate::output::clang::converter::tests::resolver_identity;
@@ -55,7 +55,7 @@ mod fixture {
 
         /// The entries the converter writes, with the default format.
         pub fn convert(&self, recognized: &Recognized) -> Vec<Entry> {
-            EntryConverter::from_resolvers(EntryFormat::default(), resolver_identity, resolver_identity)
+            EntryConverter::from_resolvers(Fields::default(), resolver_identity, resolver_identity)
                 .convert(recognized)
         }
 

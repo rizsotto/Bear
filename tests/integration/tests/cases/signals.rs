@@ -183,7 +183,7 @@ fn group_signal_tears_down_the_wrapper_mechanism_tree() -> Result<()> {
     );
     let script = env.create_shell_script("build.sh", &build)?;
 
-    let config = "schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n";
+    let config = "schema: 5\n\nintercept:\n  mode: wrapper\n";
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -266,7 +266,7 @@ fn wrapper_relays_a_signal_to_its_compiler() -> Result<()> {
         ),
     )?;
     let config_path = env.test_dir().join("config.yaml");
-    std::fs::write(&config_path, "schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n")?;
+    std::fs::write(&config_path, "schema: 5\n\nintercept:\n  mode: wrapper\n")?;
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
 
     let mut child = env
@@ -1056,7 +1056,7 @@ fn hangup_runs_the_build_trap_and_cleans_up() -> Result<()> {
 
     let env = TestEnvironment::new("hangup_runs_the_build_trap")?;
     let config_path = env.test_dir().join("config.yaml");
-    std::fs::write(&config_path, "schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n")?;
+    std::fs::write(&config_path, "schema: 5\n\nintercept:\n  mode: wrapper\n")?;
     let marker = env.test_dir().join("marker");
     let ready = env.test_dir().join("ready");
     let script = format!(
@@ -1214,7 +1214,7 @@ fn hang_up_at_the_terminal_runs_the_build_trap_and_cleans_up() -> Result<()> {
 
     let env = TestEnvironment::new("hang_up_at_the_terminal")?;
     let config_path = env.test_dir().join("config.yaml");
-    std::fs::write(&config_path, "schema: \"4.2\"\n\nintercept:\n  mode: wrapper\n")?;
+    std::fs::write(&config_path, "schema: 5\n\nintercept:\n  mode: wrapper\n")?;
     let marker = env.test_dir().join("marker");
     let ready = env.test_dir().join("ready");
     let script = format!(

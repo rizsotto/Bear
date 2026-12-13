@@ -48,6 +48,14 @@ pub(super) fn unwrap(
     }
 }
 
+/// Whether a file name is a launcher's own name (`ccache`, `ccache.exe`).
+///
+/// The driver uses it to refuse a launcher where a compiler is expected.
+pub fn is_launcher_name(name: &str) -> bool {
+    let stem = Path::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(name);
+    LAUNCHER_NAMES.contains(&stem)
+}
+
 /// Identify the launcher by basename. Returns the static name string so
 /// callers can branch on it without allocating.
 fn detect_launcher_name(executable: &Path) -> Option<&'static str> {
@@ -90,6 +98,17 @@ mod tests {
 
     fn create_execution(args: Vec<&str>) -> Execution {
         Execution::from_strings(args[0], args, "/project", HashMap::new())
+    }
+
+    // Requirements: recognition-compiler-launchers
+    #[test]
+    fn test_is_launcher_name() {
+        let cases =
+            [("ccache", true), ("distcc", true), ("ccache.exe", true), ("gcc", false), ("ccache2", false)];
+
+        for (name, expected) in cases {
+            assert_eq!(is_launcher_name(name), expected, "case: {name}");
+        }
     }
 
     // Requirements: recognition-compiler-launchers

@@ -1012,24 +1012,21 @@ fn output_field_is_recorded_when_enabled() -> Result<()> {
     let build = format!("{} -o a.out src1.c src2.c", filename_of(COMPILER_C_PATH));
     let script = env.create_shell_script("build.sh", &build)?;
 
-    let config = format!(
-        r#"
-schema: "4.2"
+    let config = r#"
+schema: 5
 
 intercept:
   mode: preload
-  path: "{preload}"
 
-format:
+entry:
   paths:
     directory: as-is
     file: as-is
-  entries:
-    use_array_format: true
-    include_output_field: true
-"#,
-        preload = PRELOAD_LIBRARY_PATH
-    );
+  fields:
+    arguments:
+      write_as: arguments
+    output: true
+"#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 

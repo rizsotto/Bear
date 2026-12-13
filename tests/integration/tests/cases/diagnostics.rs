@@ -26,7 +26,7 @@ fn invalid_existing_database(env: &TestEnvironment) -> Result<()> {
 }
 
 fn broken_configuration(env: &TestEnvironment) -> Result<()> {
-    env.create_source_files(&[("broken.yml", "schema: \"4.2\"\nbogus: [\n")])
+    env.create_source_files(&[("broken.yml", "schema: 5\nbogus: [\n")])
 }
 
 /// Runs Bear and returns its standard error lines, checking the exit status.

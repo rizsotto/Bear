@@ -23,7 +23,7 @@ fn short_dir(prefix: &str) -> Result<tempfile::TempDir> {
 }
 
 fn config_for(mechanism: &str, socket: &str) -> String {
-    format!("schema: \"4.2\"\n\nintercept:\n  mode: {mechanism}\n{socket}")
+    format!("schema: 5\n\nintercept:\n  mode: {mechanism}\n{socket}")
 }
 
 /// Runs `build` under Bear with the given config and environment. Returns the output.

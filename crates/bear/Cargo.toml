@@ -28,7 +28,7 @@ clap.workspace = true
 log.workspace = true
 shell-words.workspace = true
 libc.workspace = true
-glob.workspace = true
+strsim.workspace = true
 
 [dev-dependencies]
 semantic = { path = "../semantic", features = ["testing"] }

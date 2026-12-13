@@ -4,7 +4,7 @@
 //!
 //! This module provides the [`EntryFilter`] trait and a generic
 //! [`FilteredOutputWriter`] that removes entries from the stream based on
-//! pluggable filter implementations (source-path rules, duplicate detection).
+//! pluggable filter implementations (missing sources, duplicate detection).
 
 pub(crate) mod source;
 pub(crate) mod unique;
@@ -77,10 +77,9 @@ mod tests {
     fn test_filtered_writer_deduplicates_entries() {
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let filter = DuplicateEntryFilter::try_from(config::DuplicateFilter {
-            match_on: vec![config::OutputFields::File, config::OutputFields::Directory],
-        })
-        .unwrap();
+        let filter =
+            DuplicateEntryFilter::try_from(vec![config::OutputFields::File, config::OutputFields::Directory])
+                .unwrap();
 
         let sut = FilteredOutputWriter::new(writer, filter, Arc::clone(&stats), |s| &s.duplicates_detected);
 
@@ -102,38 +101,26 @@ mod tests {
 
     #[test]
     fn test_filtered_writer_filters_by_source() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("present.c"), "").unwrap();
+        let project = dir.path().to_str().unwrap();
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let filter = SourceEntryFilter::from(config::SourceFilter {
-            only_existing_files: false,
-            directories: vec![
-                config::DirectoryRule {
-                    path: std::path::PathBuf::from("src"),
-                    action: config::DirectoryAction::Include,
-                },
-                config::DirectoryRule {
-                    path: std::path::PathBuf::from("/usr/include"),
-                    action: config::DirectoryAction::Exclude,
-                },
-            ],
-            files: vec![],
-        });
+        let filter = SourceEntryFilter::from(config::MissingSources::Drop);
 
         let sut =
             FilteredOutputWriter::new(writer, filter, Arc::clone(&stats), |s| &s.entries_filtered_by_source);
 
         let entries = vec![
-            Entry::from_arguments_str("src/main.c", vec!["gcc", "-c"], "/project", None),
-            Entry::from_arguments_str("/usr/include/stdio.h", vec!["gcc", "-c"], "/project", None),
-            Entry::from_arguments_str("lib/utils.c", vec!["gcc", "-c"], "/project", None),
+            Entry::from_arguments_str("present.c", vec!["gcc", "-c"], project, None),
+            Entry::from_arguments_str("gone.c", vec!["gcc", "-c"], project, None),
         ];
 
         sut.write(entries.into_iter()).unwrap();
 
         let result = collected.lock().unwrap();
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].file, std::path::PathBuf::from("src/main.c"));
-        assert_eq!(result[1].file, std::path::PathBuf::from("lib/utils.c"));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].file, std::path::PathBuf::from("present.c"));
         assert_eq!(stats.entries_filtered_by_source.load(Ordering::Relaxed), 1);
     }
 
@@ -141,10 +128,7 @@ mod tests {
     fn test_filtered_writer_preserves_order() {
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let filter = DuplicateEntryFilter::try_from(config::DuplicateFilter {
-            match_on: vec![config::OutputFields::File],
-        })
-        .unwrap();
+        let filter = DuplicateEntryFilter::try_from(vec![config::OutputFields::File]).unwrap();
 
         let sut = FilteredOutputWriter::new(writer, filter, Arc::clone(&stats), |s| &s.duplicates_detected);
 

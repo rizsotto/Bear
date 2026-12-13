@@ -17,61 +17,45 @@
 //! 5. The configuration directory of the application
 //!
 //! ```yaml
-//! schema: 4.2
+//! schema: 5
 //!
 //! intercept:
 //!   mode: wrapper
 //!
-//! compilers:
-//!   - path: /usr/local/bin/cc
+//! recognize:
+//!   - match: /usr/local/bin/cc
 //!     as: gcc
-//!   - path: /usr/bin/cc
-//!     ignore: true
-//!   - path: /usr/bin/clang++
 //!
-//! sources:
-//!   directories:
-//!     - path: "/opt/project/sources"
-//!       action: include
-//!     - path: "/opt/project/tests"
-//!       action: exclude
-//!   files:
-//!     - pattern: "moc_*.cpp"
-//!       action: exclude
+//! filter:
+//!   tools:
+//!     exclude: [nvcc]
+//!   duplicates: [file, directory]
+//!   missing_sources: drop
 //!
-//! duplicates:
-//!   match_on: [file, directory]
-//!
-//! format:
+//! entry:
 //!   paths:
 //!     directory: canonical
 //!     file: canonical
-//!   entries:
-//!     use_array_format: true
-//!     include_output_field: true
+//!   fields:
+//!     arguments:
+//!       write_as: arguments
+//!     output: true
 //! ```
 //!
 //! ```yaml
-//! schema: 4.2
+//! schema: 5
 //!
 //! intercept:
 //!   mode: preload
 //!   socket:
 //!     dir: /run/build
 //!     access: all
-//!
-//! format:
-//!   paths:
-//!     directory: as-is
-//!     file: as-is
-//!   entries:
-//!     use_array_format: true
-//!     include_output_field: true
 //! ```
 
 // Re-Export the types and the loader module content.
 pub use loader::{ConfigError, Loader};
 pub use types::*;
+mod keys;
 mod loader;
 mod types;
 mod validation;

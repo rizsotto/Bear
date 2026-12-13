@@ -62,23 +62,23 @@ impl super::EntryFilter for DuplicateEntryFilter {
 
 #[derive(Error, Debug)]
 pub(crate) enum ConfigurationError {
-    #[error("Duplicate field: {0:?}")]
+    #[error("filter.duplicates lists a field twice: {0:?}")]
     DuplicateField(config::OutputFields),
-    #[error("Command and Arguments cannot be both specified")]
+    #[error("filter.duplicates cannot hold both command and arguments")]
     CommandAndArgumentsBothSpecified,
-    #[error("Empty field list")]
+    #[error("filter.duplicates is empty; list at least one field")]
     EmptyFieldList,
 }
 
-impl TryFrom<config::DuplicateFilter> for DuplicateEntryFilter {
+impl TryFrom<Vec<config::OutputFields>> for DuplicateEntryFilter {
     type Error = ConfigurationError;
 
-    fn try_from(config: config::DuplicateFilter) -> Result<Self, Self::Error> {
-        if config.match_on.is_empty() {
+    fn try_from(fields: Vec<config::OutputFields>) -> Result<Self, Self::Error> {
+        if fields.is_empty() {
             return Err(ConfigurationError::EmptyFieldList);
         }
         let mut already_seen = HashSet::new();
-        for field in &config.match_on {
+        for field in &fields {
             if !already_seen.insert(field) {
                 return Err(ConfigurationError::DuplicateField(*field));
             }
@@ -90,7 +90,7 @@ impl TryFrom<config::DuplicateFilter> for DuplicateEntryFilter {
             return Err(ConfigurationError::CommandAndArgumentsBothSpecified);
         }
 
-        Ok(DuplicateEntryFilter { fields: config.match_on, hash_values: HashSet::new() })
+        Ok(DuplicateEntryFilter { fields, hash_values: HashSet::new() })
     }
 }
 
@@ -101,9 +101,7 @@ mod tests {
 
     #[test]
     fn test_try_from_success() {
-        let config = config::DuplicateFilter {
-            match_on: vec![config::OutputFields::File, config::OutputFields::Directory],
-        };
+        let config = vec![config::OutputFields::File, config::OutputFields::Directory];
 
         let result = DuplicateEntryFilter::try_from(config);
         assert!(result.is_ok());
@@ -111,7 +109,7 @@ mod tests {
 
     #[test]
     fn test_try_from_failure_empty_fields() {
-        let config = config::DuplicateFilter { match_on: vec![] };
+        let config = vec![];
 
         let result = DuplicateEntryFilter::try_from(config);
         assert!(matches!(result, Err(ConfigurationError::EmptyFieldList)));
@@ -120,9 +118,7 @@ mod tests {
     // Requirements: output-duplicate-detection
     #[test]
     fn test_try_from_failure_duplicate_fields() {
-        let config = config::DuplicateFilter {
-            match_on: vec![config::OutputFields::File, config::OutputFields::File],
-        };
+        let config = vec![config::OutputFields::File, config::OutputFields::File];
 
         let result = DuplicateEntryFilter::try_from(config);
         assert!(matches!(result, Err(ConfigurationError::DuplicateField(config::OutputFields::File))));
@@ -130,18 +126,14 @@ mod tests {
 
     #[test]
     fn test_try_from_failure_command_and_arguments() {
-        let config = config::DuplicateFilter {
-            match_on: vec![config::OutputFields::Command, config::OutputFields::Arguments],
-        };
+        let config = vec![config::OutputFields::Command, config::OutputFields::Arguments];
         let result = DuplicateEntryFilter::try_from(config);
         assert!(matches!(result, Err(ConfigurationError::CommandAndArgumentsBothSpecified)));
     }
 
     #[test]
     fn test_accept_rejects_duplicates_by_file_and_directory() {
-        let config = config::DuplicateFilter {
-            match_on: vec![config::OutputFields::File, config::OutputFields::Directory],
-        };
+        let config = vec![config::OutputFields::File, config::OutputFields::Directory];
         let mut sut = DuplicateEntryFilter::try_from(config).unwrap();
 
         let entry1 = Entry::from_arguments_str(
@@ -163,7 +155,7 @@ mod tests {
 
     #[test]
     fn test_accept_distinguishes_by_output() {
-        let config = config::DuplicateFilter { match_on: vec![config::OutputFields::Output] };
+        let config = vec![config::OutputFields::Output];
         let mut sut = DuplicateEntryFilter::try_from(config).unwrap();
 
         let entry1 = Entry::from_arguments_str(
@@ -185,7 +177,7 @@ mod tests {
 
     #[test]
     fn test_accept_distinguishes_by_arguments() {
-        let config = config::DuplicateFilter { match_on: vec![config::OutputFields::Arguments] };
+        let config = vec![config::OutputFields::Arguments];
         let mut sut = DuplicateEntryFilter::try_from(config).unwrap();
 
         let entry1 = Entry::from_arguments_str(

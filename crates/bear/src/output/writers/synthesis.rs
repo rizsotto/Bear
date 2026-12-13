@@ -21,7 +21,7 @@
 //! epilogue, after the input iterator is exhausted. See
 //! [`HeaderCollector`].
 
-use crate::config::{HeaderStrategy, Headers};
+use crate::config::HeaderStrategy;
 use crate::output::SerializationError;
 use crate::output::clang::Entry;
 use crate::output::statistics::OutputStatistics;
@@ -53,13 +53,13 @@ trait HeaderCollector {
 /// donor translation unit's arguments, per the configured discovery strategy.
 pub(crate) struct HeaderEntrySynthesizer<T: IteratorWriter<Entry>> {
     writer: T,
-    config: Headers,
+    strategy: Option<HeaderStrategy>,
     stats: Arc<OutputStatistics>,
 }
 
 impl<T: IteratorWriter<Entry>> HeaderEntrySynthesizer<T> {
-    pub(crate) fn new(writer: T, config: Headers, stats: Arc<OutputStatistics>) -> Self {
-        Self { writer, config, stats }
+    pub(crate) fn new(writer: T, strategy: Option<HeaderStrategy>, stats: Arc<OutputStatistics>) -> Self {
+        Self { writer, strategy, stats }
     }
 
     /// Drives `collector` over `entries`: each entry is observed as it
@@ -92,13 +92,12 @@ impl<T: IteratorWriter<Entry>> HeaderEntrySynthesizer<T> {
 
 impl<T: IteratorWriter<Entry>> IteratorWriter<Entry> for HeaderEntrySynthesizer<T> {
     fn write(self, entries: impl Iterator<Item = Entry>) -> Result<(), SerializationError> {
-        if !self.config.enabled {
-            return self.writer.write(entries);
-        }
-
-        match self.config.strategy {
-            HeaderStrategy::Siblings => self.write_with_collector(entries, DirectoryCollector::new()),
-            HeaderStrategy::DependencyFiles => self.write_with_collector(entries, DepFilesCollector::new()),
+        match self.strategy {
+            None => self.writer.write(entries),
+            Some(HeaderStrategy::Siblings) => self.write_with_collector(entries, DirectoryCollector::new()),
+            Some(HeaderStrategy::DependencyFiles) => {
+                self.write_with_collector(entries, DepFilesCollector::new())
+            }
         }
     }
 }
@@ -662,8 +661,8 @@ mod tests {
 
     // --- HeaderEntrySynthesizer / siblings strategy ---
 
-    fn enabled_config() -> Headers {
-        Headers { enabled: true, strategy: HeaderStrategy::Siblings }
+    fn enabled_config() -> Option<HeaderStrategy> {
+        Some(HeaderStrategy::Siblings)
     }
 
     fn donor_entry(dir: &std::path::Path) -> Entry {
@@ -735,7 +734,7 @@ mod tests {
         let fixture = fixture::Fixture::new();
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
-        let config = Headers { enabled: false, strategy: HeaderStrategy::Siblings };
+        let config = None;
         let sut = HeaderEntrySynthesizer::new(writer, config, Arc::clone(&stats));
 
         sut.write(vec![donor_entry(fixture.path())].into_iter()).unwrap();
@@ -880,8 +879,8 @@ mod tests {
 
     // --- HeaderEntrySynthesizer / dependency-files strategy ---
 
-    fn dependency_files_config() -> Headers {
-        Headers { enabled: true, strategy: HeaderStrategy::DependencyFiles }
+    fn dependency_files_config() -> Option<HeaderStrategy> {
+        Some(HeaderStrategy::DependencyFiles)
     }
 
     #[test]
