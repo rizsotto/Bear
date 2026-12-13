@@ -1,6 +1,6 @@
 ---
 title: Input from another machine
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -49,13 +49,10 @@ Source files:
 
 Compilers:
 
-- **Given** a configuration that names a compiler at a path that does
-  not exist on this machine, with a family, **when** Bear runs with the
-  option, **then** the configuration is accepted, and an execution of
-  the bare file name of that path is parsed with the configured family.
-- **Given** a configuration that excludes a compiler at a path that
-  does not exist on this machine, **when** Bear runs with the option,
-  **then** the configuration is accepted.
+- **Given** a hint for a compiler path that does not exist on this
+  machine, **when** Bear runs with the option, **then** an execution of
+  the bare file name of that path is parsed with the hint's family.
+  That such a hint is accepted is owned by `recognition-compiler-names`.
 - **Given** a configured compiler path, **when** Bear runs with the
   option, **then** an execution matches it only by the path as written,
   or by its file name when the build invoked it by that bare name. No

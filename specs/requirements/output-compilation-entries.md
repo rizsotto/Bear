@@ -13,7 +13,7 @@ Which executables are compilers, and which family each belongs to, is
 owned by `recognition-compiler-names`. Flags folded in from the
 environment are owned by `output-env-derived-flags`. Later stages that
 filter the entries are owned by `output-append`,
-`output-duplicate-detection`, and `output-source-directory-filter`.
+`output-duplicate-detection`, and `output-source-filter`.
 
 ## Acceptance criteria
 

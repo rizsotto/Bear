@@ -357,7 +357,7 @@ mod tests {
         }
     }
 
-    // Requirements: output-source-directory-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_validate_source_filter_empty_paths() {
         let config = SourceFilter {
@@ -418,7 +418,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_validate_source_filter_valid_file_rules() {
         let config = SourceFilter {
@@ -434,7 +434,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_validate_source_filter_empty_pattern() {
         let config = SourceFilter {
@@ -454,7 +454,7 @@ mod tests {
         }
     }
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_validate_source_filter_invalid_pattern() {
         let config = SourceFilter {

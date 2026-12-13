@@ -215,7 +215,7 @@ impl super::EntryFilter for SourceEntryFilter {
     }
 }
 
-// Requirements: output-source-directory-filter
+// Requirements: output-source-filter
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,7 +407,7 @@ mod tests {
         assert!(filter.accept(&create_test_entry("build/config/generated/defs.h", "/project")));
     }
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_file_pattern_rules() {
         struct Case {
@@ -473,7 +473,7 @@ mod tests {
         }
     }
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_directory_and_file_rules_compose() {
         // Accepted by the directory rules, excluded by a file-pattern rule: dropped.
@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[cfg(windows)]
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_file_pattern_windows_separator_matches_full_path() {
         let config = SourceFilter {
@@ -628,7 +628,7 @@ mod tests {
         assert!(!result);
     }
 
-    // Requirements: output-missing-source-filter, output-generated-file-filter
+    // Requirements: output-missing-source-filter, output-source-filter
     #[test]
     fn test_pattern_rules_compose_with_the_check() {
         use crate::config::{DirectoryAction, FileRule};

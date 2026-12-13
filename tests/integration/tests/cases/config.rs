@@ -402,7 +402,7 @@ fn trim_run_drops_stale_entries_and_keeps_valid_ones() -> Result<()> {
 /// Test source directory filter with include/exclude rules.
 /// Verifies last-match-wins semantics and default-include behavior end-to-end
 /// through the YAML config -> output pipeline path.
-// Requirements: output-source-directory-filter
+// Requirements: output-source-filter
 #[test]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
@@ -487,7 +487,7 @@ format:
 /// Test source filename-pattern filter excluding a generated file by basename glob.
 /// Verifies that a `sources.files` exclude rule drops the matching file while keeping
 /// hand-written sources, through the YAML config -> output pipeline path.
-// Requirements: output-generated-file-filter
+// Requirements: output-source-filter
 #[test]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
@@ -553,7 +553,7 @@ format:
 
 /// Test that with no `sources.files` configuration, generated-looking sources are not
 /// filtered: behaviour is unchanged from before the file-pattern filter existed.
-// Requirements: output-generated-file-filter
+// Requirements: output-source-filter
 #[test]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]

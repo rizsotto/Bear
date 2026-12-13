@@ -116,6 +116,11 @@ missing-source check and duplicate removal. A `keep_as_is` or
 `verbatim` switch was rejected: it would be a second answer to a
 question the filter already answers.
 
+There is no list that keeps only named tools. The tools a build runs
+are an open set with many spellings, so a keep-list would silently drop
+every one the user did not foresee. Deciding which programs count is
+recognition's job, not a filter's.
+
 Source rules do not depend on order. Which rule decides follows from the
 paths: the deepest one wins. Ordered last-match is rejected because
 reordering changes the result and `--set` replaces a whole list, so a
@@ -162,7 +167,7 @@ the deepest path, files are never merged, and the schema breaks once, at
 
 - [cli-configuration-file](../requirements/cli-configuration-file.md), config discovery
 - [output-append](../requirements/output-append.md), the append default
-- [output-source-directory-filter](../requirements/output-source-directory-filter.md), the source filter
+- [output-source-filter](../requirements/output-source-filter.md), the source filter
 - [output-duplicate-detection](../requirements/output-duplicate-detection.md), a default filter that is not a list
 - [output-missing-source-filter](../requirements/output-missing-source-filter.md), a default filter that is not a list
 - [event-file-defaults](event-file-defaults.md), the rule that files are named on the command line

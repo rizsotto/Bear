@@ -1,6 +1,6 @@
 ---
 title: Dropping entries whose source file is missing
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -33,10 +33,10 @@ writes the database. This is on by default.
 - **Given** an entry whose source file cannot be checked (for example,
   a parent directory denies access), **when** the option is on,
   **then** the entry is dropped. Only a file Bear can find stays.
-- **Given** the option on and directory or pattern rules
-  (`output-source-directory-filter`, `output-generated-file-filter`),
-  **when** Bear writes the database, **then** an entry is written only
-  when every one of these filters accepts it.
+- **Given** the option on and source or tool rules
+  (`output-source-filter`, `output-tool-filter`), **when** Bear writes
+  the database, **then** an entry is written only when every one of
+  these filters accepts it.
 - **Given** an entry that stands for a whole invocation as one
   translation unit (`output-compilation-entries`), **when** the option
   is on, **then** the entry is kept or dropped as a unit, by the one

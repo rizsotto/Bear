@@ -38,5 +38,5 @@ shows glob matching to be a real cost.
 
 ## References
 
-- [output-generated-file-filter](../requirements/output-generated-file-filter.md), the requirement this supports
+- [output-source-filter](../requirements/output-source-filter.md), the requirement this supports
 - [source-filter-last-match-wins](source-filter-last-match-wins.md), the directory rules whose semantics this mirrors

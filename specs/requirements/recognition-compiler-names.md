@@ -1,6 +1,6 @@
 ---
 title: Recognize compiler names across toolchains
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -11,10 +11,12 @@ compilers include the GNU and LLVM drivers and the vendor toolchains,
 standalone assemblers, MPI wrappers, and Swift and Fortran compilers
 that Bear's compiler definitions describe. The recorded compiler is the
 spelling interception observed, unchanged
-(`output-json-compilation-database`). A configuration can set
-the family of a compiler path. That family is always a compiler family:
-launchers are recognized by their name only
-(`recognition-compiler-launchers`).
+(`output-json-compilation-database`). A recognition hint in the
+configuration says which family a program belongs to. It matches the
+program by name, by name pattern, or by path, so a committed hint that
+uses a name works on every machine. Its family is always a compiler
+family: launchers are recognized by their name only
+(`recognition-compiler-launchers`). A hint never drops an entry.
 
 ## Acceptance criteria
 
@@ -69,24 +71,50 @@ launchers are recognized by their name only
   file), **when** Bear runs in semantic mode,
   **then** the database holds one entry for `hello.f90`, parsed with
   Flang flag semantics, not GCC's. A configured family wins over the
-  family the name would otherwise get. For input declared to come from
-  another machine, no path is resolved to find a match
+  family the name would otherwise get. A hint with a path matches the
+  path as written, then the path it resolves to, and a bare invocation
+  of its file name. For input declared to come from another machine,
+  no path is resolved to find a match
   (`cli-input-from-another-machine`).
-- **Given** a configuration that names a compiler at a path that does
-  not exist on this machine, **when** Bear runs, **then** it exits
-  non-zero before any work starts, and the diagnostic names the path.
-  The same holds for an entry that excludes a compiler. Input declared
-  to come from another machine is the exception
-  (`cli-input-from-another-machine`).
-- **Given** a configuration that names the same compiler path twice,
+- **Given** a hint that names `my-gcc.sh` with the GCC family, **when**
+  a build runs `my-gcc.sh -c a.c`, `./my-gcc.sh -c a.c`, or
+  `/any/dir/my-gcc.sh -c a.c`, **then** each call is parsed with GCC
+  flag semantics. A hint without a path separator matches the file
+  name in any directory. On Windows it also matches the name with a
+  `.exe` suffix.
+- **Given** a hint with the name pattern `xtensa-*-elf-gcc` and the GCC
+  family, **when** a build runs `xtensa-esp32-elf-gcc -c a.c`, **then**
+  the call is parsed with GCC flag semantics. A name pattern matches the
+  file name in any directory.
+- **Given** a hint with a path separator and a pattern character, such
+  as `/opt/*/bin/gcc`, **when** Bear loads the configuration, **then**
+  it exits non-zero before any work starts, and the diagnostic names
+  the hint. Patterns are for names only.
+- **Given** a hint whose path does not exist on this machine, **when**
+  Bear loads the configuration, **then** it is accepted.
+- **Given** a hint that names no family, **when** Bear runs, **then**
+  it exits non-zero before any work starts, and the diagnostic names
+  the hint. Bear never guesses the family of a hinted program.
+- **Given** a hint for the path `/opt/a/gcc` with the Clang family and
+  a hint for the name `gcc` with the GCC family, **when** a build runs
+  `/opt/a/gcc -c a.c`, `/usr/bin/gcc -c b.c` and `gcc -c c.c`, **then**
+  `a.c` is parsed as Clang, and `b.c` and `c.c` as GCC. When hints
+  overlap, the most specific wins, in this order: an exact path match
+  (as written or resolved), a name, a name pattern, and last the
+  bare-name match of a path hint. Within one rank, the first hint in
+  the file wins.
+- **Given** two path hints whose paths share the file name `f95` but
+  give different families, **when** a build runs a bare `f95`, **then**
+  the first hint classifies it and a warning names the conflict. Each
+  full path keeps its own hint's family.
+- **Given** a configuration with two hints with the same match text,
   **when** Bear runs, **then** it exits non-zero before any work
-  starts, and the diagnostic names the duplicate entry.
-- **Given** a configuration that gives a compiler entry a launcher as
-  its family, by the launcher's own name or by the generic launcher
-  kind, **when** Bear runs, **then** it exits non-zero before any work
-  starts, and the diagnostic names the entry, says the family must be a
-  compiler, and says to remove the entry. The same holds for an entry
-  that excludes a compiler.
+  starts, and the diagnostic names the duplicate hint.
+- **Given** a hint that gives a launcher as its family, by the
+  launcher's own name or by the generic launcher kind, **when** Bear
+  runs, **then** it exits non-zero before any work starts, and the
+  diagnostic names the hint, says the family must be a compiler, and
+  says to remove the hint.
 - **Given** an event file with a
   `swiftc -module-name App -emit-object a.swift b.swift` execution,
   **when** Bear runs in semantic mode, **then** the database holds two

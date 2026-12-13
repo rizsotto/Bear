@@ -168,7 +168,7 @@ mod test {
     use super::*;
     use std::fs;
 
-    // Requirements: output-generated-file-filter
+    // Requirements: output-source-filter
     #[test]
     fn test_wrapper_config() {
         let content: &[u8] = br#"

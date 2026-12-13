@@ -1,6 +1,6 @@
 ---
 title: Disambiguate ambiguous compiler names by version probe
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -57,16 +57,15 @@ override Bear's guess.
 - **Given** Bear running with its preload library in the environment,
   **when** it probes a compiler, **then** the probe runs without the
   preload library and is not recorded as a build event.
-- **Given** a configuration that maps `/usr/bin/cc` to GCC, **when**
-  Bear recognizes `/usr/bin/cc`, or a bare `cc` that the entry matches,
+- **Given** a hint that maps `/usr/bin/cc` to GCC, **when** Bear
+  recognizes `/usr/bin/cc`, or a bare `cc` that the hint matches,
   **then** the result is GCC, no probe runs, and the recorded compiler
   stays as observed. A configured family is the only way to switch the
-  probe off, per path. How an entry matches an execution is owned by
-  `recognition-compiler-names`.
-- **Given** two configured entries whose paths share the filename `cc`
-  but map it to different families, **when** Bear recognizes a bare
-  `cc`, **then** the first entry classifies it and a warning names the
-  conflict. Each full path keeps its own entry's family.
+  probe off, for the programs its hint matches. A hint that names `cc`
+  without a path switches it off for every `cc`. How a hint matches an
+  execution is owned by `recognition-compiler-names`.
+- Two path hints whose paths share the file name `cc` follow the rule
+  for any shared file name, owned by `recognition-compiler-names`.
 - **Given** a bare ambiguous name, **when** Bear probes it, **then** it
   runs the name as spelled, found through Bear's own PATH. The recorded
   compiler is not rewritten (owned by

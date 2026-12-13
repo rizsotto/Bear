@@ -1,6 +1,6 @@
 ---
 title: Header file entries in the output
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -8,8 +8,10 @@ status: implemented
 Editors and linters often look up compile flags for a header file, not
 only for translation units, so that features like "jump to definition"
 work when a header is open. The user can opt in to a synthesized entry
-for each header, with flags taken from a compiled translation unit. It
-is off by default.
+for each header, with flags taken from a compiled translation unit.
+Turning it on means naming one of two strategies: one clones a source
+in the same directory, the other reads the build's dependency files.
+It is off by default.
 
 ## Acceptance criteria
 
@@ -17,7 +19,7 @@ is off by default.
   `src/util.h`, **when** Bear finishes with header entries off (the
   default), **then** the database holds an entry for `src/main.c` only.
 - **Given** the same build, **when** Bear finishes with header entries
-  on and the default strategy, which considers headers in the same
+  on with the sibling strategy, which considers headers in the same
   directory as a compiled source, **then** the database also holds an
   entry for `src/util.h`. It copies the arguments of `src/main.c` with
   the source path replaced by the header path and the output flag
@@ -26,7 +28,7 @@ is off by default.
   `["cc", "-c", "src/util.h"]`.
 - **Given** a build that compiles `src/main.c`, next to `src/link.h`, a
   symlink to a header file, **when** Bear finishes with header entries
-  on and the default strategy, **then** the database holds an entry for
+  on with the sibling strategy, **then** the database holds an entry for
   `src/link.h`, under the symlink's path. A symlink whose target is
   missing, or is a directory, gives no entry.
 - **Given** a build whose compilation emitted a dependency file that
@@ -34,6 +36,15 @@ is off by default.
   headers outside it, **when** Bear finishes with the dependency-file
   strategy, **then** the database holds a synthesized entry for exactly
   the listed headers inside the working directory, and no others.
+- **Given** a configuration that turns header entries on but names no
+  strategy, **when** Bear loads it, **then** it exits non-zero before
+  any work starts, and the diagnostic lists the two strategies.
+- **Given** a build that compiles `src/main.c` and `src/test.c` next to
+  `src/util.h`, and a source rule that drops `src/main.c`
+  (`output-source-filter`), **when** Bear finishes with header
+  entries on with the sibling strategy, **then** the entry for
+  `src/util.h` copies the arguments of `src/test.c`. A source that a
+  filter drops gives no header entry its arguments.
 - **Given** a build that runs `swiftc -c thing.swift`, next to an
   uncompiled `util.h`, **when** Bear finishes with header entries on,
   **then** the database holds no entry for `util.h`. Only C, C++, and

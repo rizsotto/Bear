@@ -27,6 +27,8 @@ their area sweep, not ad hoc.
   as for a compiler wrapper. The wrapper mechanism records the real
   compiler behind it instead
   ([interception-wrapper-masquerade](requirements/interception-wrapper-masquerade.md)).
+- **Hint** (everywhere): an item in the configuration that tells Bear
+  a program's compiler family. It matches by name, name pattern or path.
 - **Wrapper mechanism** (everywhere): Bear's own interception; its
   program is `bear-wrapper`. Not: just "wrapper" where it could be read
   as a compiler wrapper or a masquerade.
