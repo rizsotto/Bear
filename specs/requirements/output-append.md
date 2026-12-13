@@ -81,3 +81,4 @@ Bear run. When appending, Bear merges the new entries with the existing
 - [An interrupted build and the output mode](../rationale/interrupted-build-and-output-mode.md)
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
 - [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)
+- [The config schema is the integer 5, and it breaks once](../rationale/config-schema-version.md)

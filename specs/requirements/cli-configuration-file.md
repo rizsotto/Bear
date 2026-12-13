@@ -64,3 +64,4 @@ the requirement of the behavior it configures.
 ## Rationale
 
 - [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)
+- [The config schema is the integer 5, and it breaks once](../rationale/config-schema-version.md)

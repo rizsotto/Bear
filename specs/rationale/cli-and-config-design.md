@@ -128,20 +128,15 @@ a config key. The database records what ran. A consumer fixes its own
 view, for example clangd `CompileFlags: Remove`. Dropping a tool's
 entries stays in scope, since that removes entries and changes none.
 
-### Schema 5
+### Config errors and the schema break
 
-The meaning changes above cannot fit the old schema: source rules lose
-their order, excluding a compiler no longer stops Bear wrapping it,
-and a recognition hint must say what the tool is. They ship as one
-break, with an integer `schema: 5`, together with the append default
-and the unknown-key error, so users take one break. An old-format file
-gets one error that points to the migration page. Every config error
-names the file it came from, or the `--set` key, because walk-up
-discovery can pick a file the user did not expect.
+The meaning changes above cannot fit the old schema. The break and the
+version rule are in [config-schema-version](config-schema-version.md).
+Every config error names the file it came from, or the `--set` key,
+because walk-up discovery can pick a file the user did not expect.
 
 A `config migrate` command was rejected: each user runs it once. Revisit
-if people get stuck. The rule that new keys do not bump the schema holds
-again after 5.
+if people get stuck.
 
 ## Decision
 
@@ -150,7 +145,7 @@ or `--set`, which overrides any key in the file and is the only override.
 Each product has its own verb, and no flag changes which product is
 written. A filter drops only what a list names, source rules resolve by
 the deepest path, files are never merged, and the schema breaks once, at
-5.
+5 ([config-schema-version](config-schema-version.md)).
 
 ## Consequences
 
@@ -173,4 +168,5 @@ the deepest path, files are never merged, and the schema breaks once, at
 - [event-file-defaults](event-file-defaults.md), the rule that files are named on the command line
 - [parse-sh-producer](parse-sh-producer.md), why a flag must not pick the product
 - [source-filter-last-match-wins](source-filter-last-match-wins.md), the ordered rule this replaces
+- [config-schema-version](config-schema-version.md), the one schema break and the version rule
 - [append-default-migration](append-default-migration.md), the flag that names the old default
