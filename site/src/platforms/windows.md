@@ -31,15 +31,15 @@ configuration settings are errors here, and Bear sees fewer signals.
 ## A configuration that works on Windows
 
 Every key outside `intercept.socket` works as on other systems, and
-`intercept.mode` takes only `wrapper`. The compilers section matters
-more here, because in wrapper mode it decides what gets wrapped. With
-no entry other than `ignore` ones, Bear wraps every compiler it finds
-on `PATH`. Name a compiler and Bear wraps only the compilers you list:
+`intercept.mode` takes only `wrapper`. The `recognize` section matters
+more here, because in wrapper mode its paths decide what gets wrapped.
+With no path item, Bear wraps every compiler it finds
+on `PATH`. Name a compiler by path and Bear wraps only the compilers you list:
 
 ```yaml
-schema: "4.2"
-compilers:
-  - path: C:/Program Files/LLVM/bin/clang-cl.exe
+schema: 5
+recognize:
+  - match: C:/Program Files/LLVM/bin/clang-cl.exe
     as: clang_cl
 ```
 
@@ -47,7 +47,7 @@ The `as` values for MSVC-style compilers are `msvc` and `clang_cl`; see
 [supported compilers](../reference/supported-compilers.md). MSVC's `CL`
 and `_CL_` environment variables are folded into the recorded
 arguments by default
-([`format.arguments.from_environment`](../reference/configuration.md#formatarguments)).
+([`entry.fields.arguments.from_environment`](../reference/configuration.md#entryfields)).
 Native Windows build tools such as MSBuild and `nmake` do not read
 `CC`/`CXX` from the environment, so setting those does not route their
 compiler calls through the wrapper.

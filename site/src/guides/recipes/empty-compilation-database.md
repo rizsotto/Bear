@@ -59,13 +59,13 @@ A custom or renamed executable will not appear here. The
 [Diagnostics](#diagnostics) section below shows a more precise way to
 confirm the exact command that went unrecognized.
 
-**Fix**: add a `compilers:` hint mapping the executable's path to the
+**Fix**: add a `recognize:` hint mapping the executable's path to the
 family it behaves like:
 
 ```yaml
-schema: "4.2"
-compilers:
-  - path: /usr/local/bin/my-custom-cc
+schema: 5
+recognize:
+  - match: /usr/local/bin/my-custom-cc
     as: gcc
 ```
 
@@ -73,7 +73,7 @@ A Makefile rule invoking `./my-totally-custom-cc`, itself a plain copy
 of `gcc`, produces `[]` on its own, and a working entry once the hint
 above names its path. The
 accepted `as:` values are listed on [Supported
-compilers](../../reference/supported-compilers.md#as-and-ignore-hints).
+compilers](../../reference/supported-compilers.md#recognize-hints).
 
 ## Preload interception is blocked or unavailable
 
@@ -104,7 +104,7 @@ default (preload) mode on Linux, and a correct entry once wrapper mode
 is forced:
 
 ```yaml
-schema: "4.2"
+schema: 5
 intercept:
   mode: wrapper
 ```
@@ -205,30 +205,29 @@ then rebuild under Bear.
 
 ## Source filtering removed everything
 
-A `sources:` rule in the configuration file that is broader than
+A `filter.sources` rule in the configuration file that is broader than
 intended can exclude every compiled file, leaving a `[]` even though the
-build compiled normally. (A `duplicates:` rule cannot do this by
+build compiled normally. (A `filter.duplicates` list cannot do this by
 itself: it always keeps the first occurrence of a group of duplicates,
 so it can shrink a database but never empty it out on its own; see
 [Troubleshooting](../troubleshooting.md#the-output-has-duplicate-entries)
 for that case.)
 
-**Confirm**: temporarily remove the `sources:` section from your
+**Confirm**: temporarily remove the `filter.sources` section from your
 configuration and rebuild; if entries appear, a rule there is the cause.
 
 **Fix**: narrow the rule. For example, excluding every `.c` file:
 
 ```yaml
-schema: "4.2"
-sources:
-  files:
-    - pattern: "*.c"
-      action: exclude
+schema: 5
+filter:
+  sources:
+    exclude: ["*.c"]
 ```
 
 produces `[]` for a project with only `.c` sources, by design. See
-[Configure Bear](../../reference/configuration.md#sources) for the full
-`sources:` syntax.
+[Configure Bear](../../reference/configuration.md#filter) for the full
+`filter:` syntax.
 
 ## Diagnostics
 

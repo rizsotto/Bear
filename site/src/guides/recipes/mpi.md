@@ -67,8 +67,8 @@ second entry in `compile_commands.json`: the default duplicate filter
 (`directory` and `file`) treats the two invocations as the same
 compilation and keeps whichever comes first, the wrapper's. That
 lower-level invocation surfaces as its own entry only if you widen
-`duplicates.match_on` to include `arguments` (see [Configure
-Bear](../../reference/configuration.md#duplicates)); ordinarily that is
+`filter.duplicates` to include `arguments` (see [Configure
+Bear](../../reference/configuration.md#filter)); ordinarily that is
 not useful, since it names an intermediate compiler call rather than the
 one your build system actually asked for.
 

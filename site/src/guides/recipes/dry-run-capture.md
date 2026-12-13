@@ -225,8 +225,8 @@ bear parse-sh --no-local-lookups -i build.log -C /home/you/project
 A few settings need this machine's files and are rejected with this
 option; the [configuration reference](../../reference/configuration.md)
 marks them. To keep entries for sources deleted on this machine, set
-`sources.only_existing_files` to `false` (see
-[sources](../../reference/configuration.md#sources)).
+`filter.missing_sources` to `keep` (see
+[filter](../../reference/configuration.md#filter)).
 
 [Recover compile_commands.json from a build
 log](../../tutorials/compile-commands-from-a-build-log.md) walks a

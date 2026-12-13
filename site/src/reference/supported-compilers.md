@@ -60,19 +60,20 @@ depending on the platform or the loaded environment module (GCC on
 most Linux distributions, Clang on the BSDs and macOS, whatever the
 loaded programming environment selects on a Cray system). Bear
 classifies these by running the executable once with `--version` and
-caching the result; a `compilers:` entry in the configuration (see
+caching the result; a `recognize:` item in the configuration (see
 below) skips the probe and forces a classification when its output
 does not match a known signature.
 
-## `as` and `ignore` hints
+## `recognize` hints
 
-A `compilers:` entry in the configuration names a path and either an
-`as` value (the family to parse it with) or `ignore: true` (drop its
-invocations entirely). Reach for it when a compiler sits at a path or
-under a name the table below does not cover, or when a generic name is
-misclassified. The generic names `cc` and `c++` are the usual reason to
-add an entry, since not every custom build of GCC or Clang answers
-`--version` in a way the probe recognizes.
+A `recognize:` item in the configuration names a compiler, by name or by
+path, and the `as` value (the family to parse it with). Reach for it
+when a compiler sits at a path or under a name the table below does not
+cover, or when a generic name is misclassified. The generic names `cc`
+and `c++` are the usual reason to add an item, since not every custom
+build of GCC or Clang answers `--version` in a way the probe
+recognizes. To drop the entries of a tool instead, list it in
+`filter.tools.exclude`.
 
 An `as` value is a family identifier, not a display name: it is the
 short, lower-case id given as each family's "Configuration `as:` value"
@@ -341,14 +342,14 @@ A few names are excluded on purpose, not by oversight:
   shared prefix, it is not a compiler driver.
 - **`ml`, `ml64`** (MASM): not currently supported.
 
-None of these can be recovered with a `compilers:` override, because
+None of these can be recovered with a `recognize:` hint, because
 `as` only redirects a path to one of the families already in the
 tables above; it cannot teach Bear a new one. If your build uses a
 toolchain that genuinely is not covered anywhere in this page, that is
 a gap in Bear's compiler definitions, not a configuration problem: it
 is worth filing as an issue against the project.
 
-See also: [Configure Bear](configuration.md) for the `compilers:`
+See also: [Configure Bear](configuration.md) for the `recognize:`
 section in full, and [How Bear works](../understanding/how-it-works.md) for where
 recognition fits between interception and writing the database.
 

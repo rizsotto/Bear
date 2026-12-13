@@ -39,7 +39,7 @@ classifies them by probing `--version` once and caching the result, the
 mechanism [Supported
 compilers](../../reference/supported-compilers.md#ambiguous-names)
 documents in general. The probe answers `gcc` or `clang` only, never
-`cray_cc`, so add a `compilers:` entry when you need the family pinned
+`cray_cc`, so add a `recognize:` item when you need the family pinned
 exactly, or when the probe cannot identify the compiler at all.
 
 `ftn`, by contrast, is recognized directly as Cray Fortran (`as:
@@ -49,9 +49,9 @@ compiler on your system, override it the same way you would any
 misclassified compiler:
 
 ```yaml
-schema: "4.2"
-compilers:
-  - path: /opt/cray/pe/craype/default/bin/ftn
+schema: 5
+recognize:
+  - match: /opt/cray/pe/craype/default/bin/ftn
     as: intel_fortran
 ```
 
@@ -62,5 +62,5 @@ compilers:
 - [Generate compile_commands.json for an MPI project](mpi.md) if the
   build also calls `mpicc`/`mpifort`-style wrappers directly instead of
   the `cc`/`CC`/`ftn` drivers.
-- [Configure Bear](../../reference/configuration.md) for the `compilers:` section.
+- [Configure Bear](../../reference/configuration.md) for the `recognize:` section.
 - [Recipes](index.md) for the other tasks.

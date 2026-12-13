@@ -13,7 +13,7 @@ but only works with SIP disabled.
 
 Xcode passes many flags through an `@file` response file. Bear's
 default recording inlines it
-([`format.arguments.from_response_files`](../reference/configuration.md#formatarguments)),
+([`entry.fields.arguments.from_response_files`](../reference/configuration.md#entryfields)),
 so an entry built through `xcodebuild` carries the actual flags.
 
 ## Homebrew-installed compilers

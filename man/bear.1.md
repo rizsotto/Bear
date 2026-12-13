@@ -155,25 +155,24 @@ accepted together with `--append`.
 **\-\-no\-local\-lookups**
 : The input comes from another machine. Bear does not
 check that sources exist: the missing-source filter is off, whatever
-`sources.only_existing_files` says, and no diagnostic names it. Entries
-already in an `--append` output file are kept. Compiler paths in the
-configuration need not exist here. Not accepted together with
-`--print-compilers`.
+`filter.missing_sources` says, and no diagnostic names it. Entries
+already in an `--append` output file are kept. Not accepted together
+with `--print-compilers`.
 
 : Bear does not run a compiler to identify it. A `cc`, `c++`, or `CC`
 with no configured family is parsed as Clang. Clang's flag table
 includes GCC's, so a GCC call is read the same, except for a rare GCC
 argument such as `-load` or a `-lazy...` library flag. Configure the
-compiler's family in `compilers` to avoid this. A configured compiler
+compiler's family in `recognize` to avoid this. A configured compiler
 path matches only by the path as written, or by its file name when the
 build invoked the compiler by that bare name. Bear resolves no path on
 this machine.
 
 : The settings that read this machine's files are rejected at startup,
 and the error names the setting and the configuration file:
-`format.paths.directory: canonical`, `format.paths.file: canonical`,
-`headers.enabled: true`, and `format.arguments.from_response_files:
-true`. Leaving `format.arguments.from_response_files` unset is fine: it
+`entry.paths.directory: canonical`, `entry.paths.file: canonical`,
+a `headers` section, and `entry.fields.arguments.from_response_files:
+true`. Leaving `entry.fields.arguments.from_response_files` unset is fine: it
 runs with inlining off under this option. A configuration file found
 automatically applies as usual, so if it has one of these settings, pass
 `--config` with another file.
@@ -246,7 +245,7 @@ Prefer `bear -- <build command>` whenever the build can actually be run.
 
 Entries are reconstructed from the text alone, but the output filters
 still see this machine's file system. With the default
-`sources.only_existing_files: true`, a log whose sources are absent gives
+`filter.missing_sources: drop`, a log whose sources are absent gives
 an empty database, and Bear logs an error saying so.
 
 For a log from a CI runner, a container, or a colleague's machine, pass
@@ -275,15 +274,15 @@ Bear prefers it over `command` because it avoids shell-escaping issues.
 
 **command**
 : The compilation command as a single shell-escaped string (written
-instead of `arguments` when `format.entries.use_array_format` is
-`false`).
+instead of `arguments` when `entry.fields.arguments.write_as` is
+`command`).
 
 **output**
 : The file produced by the compilation (optional).
 
 By default Bear does not transform paths: each entry records them as
 they appeared in the intercepted invocation, so `file` and `output` are
-often relative to `directory`. Use `format.paths` in the configuration
+often relative to `directory`. Use `entry.paths` in the configuration
 to normalize them.
 
 Two compilers produce an entry shape worth knowing about:
@@ -308,52 +307,54 @@ consequences).
 
 Bear reads a YAML configuration file, found by search (see FILES) or
 named with `--config`. Without one, built-in defaults apply. A file that
-is written at all must name `schema`; every section below it is
-optional. The example below shows every section:
+is written at all must say `schema: 5`; every section below it is
+optional. A key Bear does not know is an error. The message names the
+file and the full key, and suggests the closest known key when one is
+close. The example below shows every section:
 
 ```yaml
-schema: "4.2"
+schema: 5
+base: /home/me/project        # absolute only
 intercept:
-  mode: wrapper              # default: preload on Linux and the BSDs
-  socket:                    # not on Windows
-    dir: /run/build          # default: see below
-    access: owner            # default: owner, or all when run as root
-compilers:
-  - path: /usr/bin/cc
+  mode: wrapper               # default: preload on Linux and the BSDs
+  socket:                     # not on Windows
+    dir: /run/build           # default: see below
+    access: owner             # default: owner, or all when run as root
+recognize:
+  - match: my-gcc.sh
     as: gcc
-  - path: /usr/local/bin/gcc
-    ignore: true
-sources:
-  only_existing_files: true  # default
-  directories:
-    - path: /project/tests
-      action: exclude
-  files:
-    - pattern: "moc_*.cpp"
-      action: exclude
-    - pattern: "*.pb.cc"
-      action: exclude
-duplicates:
-  match_on:                  # default: directory, file
-    - file
-    - arguments
-format:
+  - match: /opt/sdk/bin/cc
+    as: clang
+filter:
+  tools:
+    exclude: [nvcc]
+  duplicates: [directory, file]   # default
+  missing_sources: drop           # default
+entry:
   paths:
-    directory: canonical     # default: as-is
-    file: canonical          # default: as-is
-  entries:
-    use_array_format: true
-    include_output_field: true
-  arguments:
-    from_response_files: true    # default: true, false with --no-local-lookups
-    from_environment: true
+    directory: canonical          # default: as-is
+    file: canonical               # default: as-is
+  fields:
+    arguments:
+      write_as: arguments         # default
+      from_response_files: true   # default: true, false with --no-local-lookups
+      from_environment: true      # default
+    output: true                  # default
 headers:
-  enabled: true               # default: false
-  strategy: siblings
+  from: siblings
 ```
 
 Every value above is illustrative; the non-default ones are annotated
-inline. Each section below states its actual defaults.
+inline. Each section below states its actual defaults. A file with no
+`filter` section still drops entries whose source is missing and
+duplicate entries, because `filter.missing_sources` and
+`filter.duplicates` have defaults. A schema 4 file is rejected with a
+message that points to the migration guide.
+
+## base
+
+An absolute path. It is read, and checked to be absolute, but no key
+uses it yet.
 
 ## intercept
 
@@ -380,8 +381,10 @@ made, Bear does not run the build and exits with an error.
   directory above it must let other users enter. A default base that
   does not is skipped, and a `socket.dir` that does not is an error.
   Default: `owner`, or `all` when Bear runs as root.
+- **wrap**: A list of names or paths to wrap in addition to the ones Bear
+derives. Not supported yet: a non-empty list is an error.
 
-## compilers
+## recognize
 
 Hints for compiler recognition. Bear recognizes GCC- and Clang-compatible
 drivers (including cross-compiler prefixed names), the common vendor
@@ -403,31 +406,28 @@ unless the call names their language with the compiler's own flag
 (`-x c`, `/Tc`, `/TC`): then the files it covers are sources whatever
 their extension, so `cc -x c -c gen.inc` gets an entry.
 
-In wrapper mode this section also decides what gets wrapped. With no
-entry other than `ignore` ones, Bear scans PATH at startup and wraps
-every compiler it recognizes. As soon as one entry is not ignored, Bear
+In wrapper mode the items of this section that are paths also decide
+what gets wrapped. With no path item, Bear scans PATH at startup and
+wraps every compiler it recognizes. As soon as one item is a path, Bear
 wraps exactly the listed paths and skips the scan, so listing one
-unusual compiler stops `gcc` and `clang` from being intercepted unless
-they are listed too. Compilers named in the compiler environment
-variables (`CC`, `CXX`, and similar) are wrapped either way. Preload
-mode is unaffected: it intercepts every executed program regardless of
-this section.
+unusual compiler by path stops `gcc` and `clang` from being intercepted
+unless they are listed too. A name item does not change what gets
+wrapped. Compilers named in the compiler environment variables (`CC`,
+`CXX`, and similar) are wrapped either way. Preload mode is unaffected:
+it intercepts every executed program regardless of this section.
 
-Use this section when a compiler at a given path is not recognized, or
-is recognized wrongly:
+Use this section when a compiler is not recognized, or is recognized
+wrongly. The value is a list of items:
 
-- **path**: Path of the compiler executable. Required. It must exist,
-except with `--no-local-lookups`, and each path may appear only once.
-- **as**: Compiler type hint for semantic analysis. Optional; when
-omitted, Bear guesses the family from the executable's filename and
-falls back to `gcc` when nothing matches. The accepted values are the
+- **match**: A name (no `/`) or a path (has a `/`). Required. A path
+need not exist on this machine. A path cannot hold glob characters
+(`*`, `?`, `[`). A name pattern is not supported yet and is an error.
+The same text may not appear twice. A name matches a build that invokes
+the compiler by that bare name.
+- **as**: The compiler family. Required. The accepted values are the
 `as` names shown by `bear semantic --print-compilers`. A launcher is
-not a valid value, and Bear refuses the entry. Launchers (`ccache`,
-`distcc`, `sccache`, `icecc`) are recognized by their own name only. A
-renamed launcher is not supported, and listing it without `as` records
-it as the compiler, so do not list it.
-- **ignore**: Exclude this executable's invocations from the database.
-Optional, default `false`.
+not a valid value, and Bear refuses the item. Launchers (`ccache`,
+`distcc`, `sccache`, `icecc`) are recognized by their own name only.
 
 The generic names `cc`, `c++`, and the HPE Cray PrgEnv wrapper `CC` are
 classified by probing the executable's `--version` output, since the
@@ -436,100 +436,91 @@ the loaded environment module. When the probe cannot classify the
 executable, override it:
 
 ```yaml
-compilers:
-  - path: /usr/bin/cc
+recognize:
+  - match: /usr/bin/cc
     as: clang
 ```
 
-## sources
+## filter
 
-Filters entries by source file location and filename.
+Every way an entry can be dropped. A list a filter does not name drops
+nothing. `duplicates` and `missing_sources` are not lists of patterns, so
+they carry defaults.
 
-- **only_existing_files**: Drop an entry whose source file is missing
-from the file system. The default is `true`. A relative `file` is
-checked against the entry's `directory`. A file that cannot be checked
-(for example, access to a parent directory is denied) counts as missing. The check
-runs when each entry is written, so in combined mode a file the build
-deletes after compiling it is usually kept, while in semantic and parse-sh
-mode it is dropped.
-Entries read with `--append` are checked the same way, so
-`bear --append -- true` trims entries for files that are gone. The
-`--no-local-lookups` option of `bear semantic` and `bear parse-sh`
-turns the check off, whatever this key says.
-- **directories**: List of directory-based rules, each with a **path**
-and an **action** (`include` or `exclude`).
-- **files**: List of filename-glob rules, each with a **pattern** and an
-**action** (`include` or `exclude`).
+- **tools.exclude**: A list of names or paths. An entry whose compiler
+matches one of them is dropped. The syntax is the one of
+`recognize.match`. An item that is a launcher (`ccache`, `distcc`,
+`sccache`, `icecc`), bare or as a path, is an error: list the compiler
+it runs instead. A masquerade path such as `/usr/lib/ccache/gcc` is
+valid, because its file name is a compiler. A match is by file name for
+now. This key does not change what gets wrapped.
+- **sources.include**, **sources.exclude**: Lists of source paths to keep
+or drop. Not supported yet: a non-empty list is an error.
+- **duplicates**: A list of entry fields to compare (`file`,
+`arguments`, `directory`, `command`, `output`). Two entries are
+duplicates when all of the configured fields match; the first occurrence
+is kept. The default is `directory` and `file`, so one entry is kept per
+source file per directory, regardless of arguments; when a build
+compiles the same file with different flags, add `arguments` to keep an
+entry per configuration. Combined with `--append` (new entries first),
+the default means a rebuilt file's newest invocation replaces its stale
+entry. `command` and `arguments` cannot both be listed, and the list
+cannot be empty.
+- **missing_sources**: `drop` (default) or `keep`. With `drop`, an entry
+whose source file is missing from the file system is dropped. A
+relative `file` is checked against the entry's `directory`. A file that
+cannot be checked (for example, access to a parent directory is denied)
+counts as missing. The check runs when each entry is written, so in
+combined mode a file the build deletes after compiling it is usually
+kept, while in semantic and parse-sh mode it is dropped. Entries read
+with `--append` are checked the same way, so `bear --append -- true`
+trims entries for files that are gone. The `--no-local-lookups` option
+of `bear semantic` and `bear parse-sh` turns the check off, whatever
+this key says.
 
-Rules of each list are evaluated in order, the last matching rule wins,
-and an entry matched by no rule is included; an empty list includes
-everything. The two lists compose: an entry is emitted only when both
-accept it. A file pattern without a path separator matches the source
-file's basename; a pattern containing a separator matches the full
-source path as it appears in the entry, so use the same path format as
-configured in `format.paths.file`. An invalid pattern is rejected during
-configuration validation with an error naming the offending rule.
-Typical use for file patterns is dropping machine-generated sources (Qt
-`moc` output, protobuf stubs) so that linters and editors act only on
-hand-written code; see EXAMPLES.
+## entry
 
-## duplicates
-
-Controls duplicate detection.
-
-- **match_on**: List of entry fields to compare (`file`, `arguments`,
-`directory`, `command`, `output`). Two entries are duplicates when all
-of the configured fields match; the first occurrence is kept. The
-default is `directory` and `file`, so one entry is kept per source file
-per directory, regardless of arguments; when a build compiles the same
-file with different flags, add `arguments` to keep an entry per
-configuration. Combined with `--append` (new entries first), the default
-means a rebuilt file's newest invocation replaces its stale entry.
-
-## format
-
-Controls output formatting.
+The shape of each entry.
 
 - **paths.directory**, **paths.file**: How to format these fields'
 paths: `as-is` (default, no transformation), `canonical` (resolve
-symlinks; requires the path to exist), `relative` (`paths.file` only,
-relative to the `directory` field; `paths.directory` rejects it), or
-`absolute`. The `canonical` format is rejected with `--no-local-lookups`.
-- **entries.use_array_format**: Use the `arguments` array (default)
-instead of the `command` string. Set to `false` for consumers that read
-only the `command` field.
-- **entries.include_output_field**: Include the `output` field in
-entries. Enabled by default.
-- **arguments.from_response_files**: Replace `@file` response-file
-references with the file's tokenized contents (resolved relative to the
-compilation's working directory, expanded recursively, using the
-compiler's quoting convention). Enabled by default. With
+symlinks; requires the path to exist), `absolute`, or `relative`
+(`paths.file` only, relative to the `directory` field). The `canonical`
+format is rejected with `--no-local-lookups`.
+- **fields.arguments.write_as**: `arguments` (default) writes the
+`arguments` array. `command` writes the `command` string, for consumers
+that read only that field.
+- **fields.arguments.from_response_files**: Replace `@file`
+response-file references with the file's tokenized contents (resolved
+relative to the compilation's working directory, expanded recursively,
+using the compiler's quoting convention). Enabled by default. With
 `--no-local-lookups` it is always off, and an explicit `true` is an
 error. When off, an `@file` argument is recorded verbatim. A missing or
 unreadable file is left literal with a warning. Some build tools delete
 the file once the compile is done (Ninja does), so a later
 `bear semantic` run may find it gone.
-- **arguments.from_environment**: Fold compiler environment variables
-that act as implicit flags into the arguments. GCC/Clang header-search
-paths (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
+- **fields.arguments.from_environment**: Fold compiler environment
+variables that act as implicit flags into the arguments. GCC/Clang
+header-search paths (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
 `OBJC_INCLUDE_PATH`) become include flags, and MSVC's `CL` / `_CL_`
 become leading / trailing options. Enabled by default; set to `false` to
 record only the command-line flags. (Unrelated to the `CC="gcc -std=c11"`
 convention handled during interception; see TROUBLESHOOTING.)
+- **fields.output**: Write the `output` field. Enabled by default.
 
 ## headers
 
 Editors and linters often need compile flags for header files, not only
-for the translation units that were compiled. When enabled, Bear
-synthesizes an entry for a header by cloning the arguments of a compiled
-C/C++/Objective-C translation unit, with the source path replaced by the
-header path and the output flag removed. Off by default. Rejected with
-`--no-local-lookups`.
+for the translation units that were compiled. When the section is
+written, Bear synthesizes an entry for a header by cloning the arguments
+of a compiled C/C++/Objective-C translation unit, with the source path
+replaced by the header path and the output flag removed. Without the
+section there are no header entries. Rejected with `--no-local-lookups`.
 
-- **enabled**: Turn header-entry synthesis on or off. Default `false`.
-- **strategy**: How headers are discovered and which translation unit
-donates the flags:
-  - `siblings` (default): headers receive an entry cloned from a
+- **from**: Required. How headers are discovered and which translation
+unit donates the flags. An empty `headers` section is an error that
+lists both choices:
+  - `siblings`: headers receive an entry cloned from a
 compiled source in the same directory. A symlink to a header gets an
 entry under the symlink's path. Zero prerequisites, but the flags
 are approximate, and headers in directories without compiled sources
@@ -699,26 +690,22 @@ Update the database after rebuilding one part of the project:
 
     bear --append -- make -C src/module
 
-Drop generated sources (Qt moc output, protobuf stubs) with a `bear.yml`:
+Drop the entries of a tool Bear should not list, with a `bear.yml`:
 
 ```yaml
-sources:
-  files:
-    - pattern: "moc_*.cpp"
-      action: exclude
-    - pattern: "*.pb.cc"
-      action: exclude
-    - pattern: "*.pb.h"
-      action: exclude
+schema: 5
+filter:
+  tools:
+    exclude: [nvcc]
 ```
 
 Synthesize entries for headers in a split `include/` + `src/` layout,
 when the build emits `.d` dependency files:
 
 ```yaml
+schema: 5
 headers:
-  enabled: true
-  strategy: dependency-files
+  from: dependency-files
 ```
 
 
@@ -769,7 +756,7 @@ commands.
 
 vala-language-server reads the `command` field and ignores the
 `arguments` array; build the database with
-`format.entries.use_array_format: false`. In a mixed C/Vala project,
+`entry.fields.arguments.write_as: command`. In a mixed C/Vala project,
 clangd also indexes the `valac` entries and emits unknown-argument
 noise on them; suppress it with a `.clangd` file:
 

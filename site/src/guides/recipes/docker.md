@@ -82,7 +82,7 @@ works](../../understanding/how-it-works.md)), set wrapper mode in
 the configuration file the build reads:
 
 ```yaml
-schema: "4.2"
+schema: 5
 intercept:
   mode: wrapper
 ```
@@ -96,7 +96,7 @@ compile_commands.json](empty-compilation-database.md#wrapper-mode-the-build-neve
 
 By default Bear records `directory` and `file` exactly as the build used
 them, with no transformation
-([`format.paths`](../../reference/configuration.md#formatpaths)). Inside
+([`entry.paths`](../../reference/configuration.md#entrypaths)). Inside
 a container that path is almost always absolute under the container's
 own filesystem root, for example `/src/main.c`. clangd, clang-tidy, and
 similar tools normally run on the host, where `/src` does not exist; a

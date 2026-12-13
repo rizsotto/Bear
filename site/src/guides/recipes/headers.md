@@ -10,10 +10,9 @@ nearby to borrow from - turn on header-entry synthesis in Bear's
 configuration file:
 
 ```yaml
-schema: "4.2"
+schema: 5
 headers:
-  enabled: true
-  strategy: siblings
+  from: siblings
 ```
 
 This makes Bear write a real entry for the header itself, cloned from a

@@ -37,18 +37,18 @@ why the split exists.
 
 A build that calls the compiler through a renamed copy or a nonstandard
 path (a custom install, a CI image that symlinks `icx` to something else)
-needs a `compilers:` hint:
+needs a `recognize:` hint:
 
 ```yaml
-schema: "4.2"
-compilers:
-  - path: /opt/custom/bin/icx-wrapper
+schema: 5
+recognize:
+  - match: /opt/custom/bin/icx-wrapper
     as: intel_cc
 ```
 
-Use `as: intel_fortran` for a renamed Fortran driver. See [`as` and
-`ignore` hints](../../reference/supported-compilers.md#as-and-ignore-hints)
-for the accepted values, and the `compilers` section of [Configure
+Use `as: intel_fortran` for a renamed Fortran driver. See [`recognize`
+hints](../../reference/supported-compilers.md#recognize-hints)
+for the accepted values, and the `recognize` section of [Configure
 Bear](../../reference/configuration.md) for the key itself.
 
 ## Related pages
@@ -57,5 +57,5 @@ Bear](../../reference/configuration.md) for the key itself.
   Intel MPI wrappers specifically.
 - [Supported compilers](../../reference/supported-compilers.md) for the complete
   recognized-name table and the ambiguous-name rules.
-- [Configure Bear](../../reference/configuration.md) for the `compilers:` section.
+- [Configure Bear](../../reference/configuration.md) for the `recognize:` section.
 - [Recipes](index.md) for the other tasks.

@@ -37,9 +37,9 @@ such as `-gencode`, `--generate-code`, `-Xcompiler`, `-Xptxas`, and
 so an entry recorded straight from an `nvcc` invocation can make clangd
 or clang-tidy reject the command line outright when they try to parse a
 `.cu` file with it. Bear itself has no option to filter or rewrite
-individual flags in a recorded entry; `format.arguments` in the
+individual flags in a recorded entry; `entry.fields.arguments` in the
 [`bear(1)` man page][manpage] only covers `@file` expansion and a couple
-of environment-variable foldings, and `sources` only decides which files
+of environment-variable foldings, and `filter.sources` only decides which files
 get an entry, not what their recorded arguments contain.
 
 The fix is on the consumer side. A `.clangd` file can strip the
@@ -62,14 +62,13 @@ Diagnostics:
   Suppress: '*'
 ```
 
-Or drop CUDA sources from the database entirely with a `sources` rule in
+Or drop CUDA sources from the database entirely with a `filter.sources` rule in
 `bear.yml` (see CONFIGURATION in the man page):
 
 ```yaml
-sources:
-  files:
-    - pattern: "*.cu"
-      action: exclude
+filter:
+  sources:
+    exclude: ["*.cu"]
 ```
 
 ## nvcc's host-compiler sub-invocations
@@ -88,13 +87,13 @@ The intermediate file's entry is rarely useful to an editor, since the
 file it names does not exist once the build finishes; exclude it the same
 way as `.cu` files above, with a pattern matching the intermediate
 filename your local `nvcc` generates (for example `"*.cudafe1.cpp"`), or
-scope a `sources` rule to `directories` instead if the host-compiler pass
+scope a `filter.sources` rule to a directory path instead if the host-compiler pass
 runs from its own temporary directory.
 
 ## Related pages
 
 - [Supported compilers](../../reference/supported-compilers.md) for the full
-  recognized-name table and the `compilers:` override for a path Bear
+  recognized-name table and the `recognize:` hints for a path Bear
   gets wrong.
 - [Generate compile_commands.json for a Makefile
   project](compile-commands-for-makefile.md) for the general Make

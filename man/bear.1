@@ -156,10 +156,9 @@ Not accepted together with \f[CR]\-\-append\f[R].
 \f[B]\-\-no\-local\-lookups\f[R]
 The input comes from another machine.
 Bear does not check that sources exist: the missing\-source filter is
-off, whatever \f[CR]sources.only_existing_files\f[R] says, and no
-diagnostic names it.
+off, whatever \f[CR]filter.missing_sources\f[R] says, and no diagnostic
+names it.
 Entries already in an \f[CR]\-\-append\f[R] output file are kept.
-Compiler paths in the configuration need not exist here.
 Not accepted together with \f[CR]\-\-print\-compilers\f[R].
 Bear does not run a compiler to identify it.
 A \f[CR]cc\f[R], \f[CR]c++\f[R], or \f[CR]CC\f[R] with no configured
@@ -167,19 +166,18 @@ family is parsed as Clang.
 Clang\(cqs flag table includes GCC\(cqs, so a GCC call is read the same,
 except for a rare GCC argument such as \f[CR]\-load\f[R] or a
 \f[CR]\-lazy...\f[R] library flag.
-Configure the compiler\(cqs family in \f[CR]compilers\f[R] to avoid
+Configure the compiler\(cqs family in \f[CR]recognize\f[R] to avoid
 this.
 A configured compiler path matches only by the path as written, or by
 its file name when the build invoked the compiler by that bare name.
 Bear resolves no path on this machine.
 The settings that read this machine\(cqs files are rejected at startup,
 and the error names the setting and the configuration file:
-\f[CR]format.paths.directory: canonical\f[R],
-\f[CR]format.paths.file: canonical\f[R],
-\f[CR]headers.enabled: true\f[R], and
-\f[CR]format.arguments.from_response_files: true\f[R].
-Leaving \f[CR]format.arguments.from_response_files\f[R] unset is fine:
-it runs with inlining off under this option.
+\f[CR]entry.paths.directory: canonical\f[R],
+\f[CR]entry.paths.file: canonical\f[R], a \f[CR]headers\f[R] section,
+and \f[CR]entry.fields.arguments.from_response_files: true\f[R].
+Leaving \f[CR]entry.fields.arguments.from_response_files\f[R] unset is
+fine: it runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
 .SS bear parse\-sh
@@ -263,8 +261,8 @@ actually be run.
 .PP
 Entries are reconstructed from the text alone, but the output filters
 still see this machine\(cqs file system.
-With the default \f[CR]sources.only_existing_files: true\f[R], a log
-whose sources are absent gives an empty database, and Bear logs an error
+With the default \f[CR]filter.missing_sources: drop\f[R], a log whose
+sources are absent gives an empty database, and Bear logs an error
 saying so.
 .PP
 For a log from a CI runner, a container, or a colleague\(cqs machine,
@@ -296,7 +294,7 @@ avoids shell\-escaping issues.
 \f[B]command\f[R]
 The compilation command as a single shell\-escaped string (written
 instead of \f[CR]arguments\f[R] when
-\f[CR]format.entries.use_array_format\f[R] is \f[CR]false\f[R]).
+\f[CR]entry.fields.arguments.write_as\f[R] is \f[CR]command\f[R]).
 .TP
 \f[B]output\f[R]
 The file produced by the compilation (optional).
@@ -304,7 +302,7 @@ The file produced by the compilation (optional).
 By default Bear does not transform paths: each entry records them as
 they appeared in the intercepted invocation, so \f[CR]file\f[R] and
 \f[CR]output\f[R] are often relative to \f[CR]directory\f[R].
-Use \f[CR]format.paths\f[R] in the configuration to normalize them.
+Use \f[CR]entry.paths\f[R] in the configuration to normalize them.
 .PP
 Two compilers produce an entry shape worth knowing about:
 .IP \(bu 2
@@ -330,54 +328,57 @@ clangd consequences).
 Bear reads a YAML configuration file, found by search (see FILES) or
 named with \f[CR]\-\-config\f[R].
 Without one, built\-in defaults apply.
-A file that is written at all must name \f[CR]schema\f[R]; every section
-below it is optional.
+A file that is written at all must say \f[CR]schema: 5\f[R]; every
+section below it is optional.
+A key Bear does not know is an error.
+The message names the file and the full key, and suggests the closest
+known key when one is close.
 The example below shows every section:
 .IP
 .EX
-schema\f[B]:\f[R] \(dq4.2\(dq
+schema\f[B]:\f[R] 5
+base\f[B]:\f[R] /home/me/project\f[I]        # absolute only\f[R]
 intercept\f[B]:\f[R]
-  mode\f[B]:\f[R] wrapper\f[I]              # default: preload on Linux and the BSDs\f[R]
-  socket\f[B]:\f[R]\f[I]                    # not on Windows\f[R]
-    dir\f[B]:\f[R] /run/build\f[I]          # default: see below\f[R]
-    access\f[B]:\f[R] owner\f[I]            # default: owner, or all when run as root\f[R]
-compilers\f[B]:\f[R]
-  \f[B]\-\f[R] path\f[B]:\f[R] /usr/bin/cc
+  mode\f[B]:\f[R] wrapper\f[I]               # default: preload on Linux and the BSDs\f[R]
+  socket\f[B]:\f[R]\f[I]                     # not on Windows\f[R]
+    dir\f[B]:\f[R] /run/build\f[I]           # default: see below\f[R]
+    access\f[B]:\f[R] owner\f[I]             # default: owner, or all when run as root\f[R]
+recognize\f[B]:\f[R]
+  \f[B]\-\f[R] match\f[B]:\f[R] my\-gcc.sh
     as\f[B]:\f[R] gcc
-  \f[B]\-\f[R] path\f[B]:\f[R] /usr/local/bin/gcc
-    ignore\f[B]:\f[R] true
-sources\f[B]:\f[R]
-  only_existing_files\f[B]:\f[R] true\f[I]  # default\f[R]
-  directories\f[B]:\f[R]
-    \f[B]\-\f[R] path\f[B]:\f[R] /project/tests
-      action\f[B]:\f[R] exclude
-  files\f[B]:\f[R]
-    \f[B]\-\f[R] pattern\f[B]:\f[R] \(dqmoc_*.cpp\(dq
-      action\f[B]:\f[R] exclude
-    \f[B]\-\f[R] pattern\f[B]:\f[R] \(dq*.pb.cc\(dq
-      action\f[B]:\f[R] exclude
-duplicates\f[B]:\f[R]
-  match_on\f[B]:\f[R]\f[I]                  # default: directory, file\f[R]
-    \f[B]\-\f[R] file
-    \f[B]\-\f[R] arguments
-format\f[B]:\f[R]
+  \f[B]\-\f[R] match\f[B]:\f[R] /opt/sdk/bin/cc
+    as\f[B]:\f[R] clang
+filter\f[B]:\f[R]
+  tools\f[B]:\f[R]
+    exclude\f[B]:\f[R] \f[B][\f[R]nvcc\f[B]]\f[R]
+  duplicates\f[B]:\f[R] \f[B][\f[R]directory\f[B],\f[R] file\f[B]]\f[R]\f[I]   # default\f[R]
+  missing_sources\f[B]:\f[R] drop\f[I]           # default\f[R]
+entry\f[B]:\f[R]
   paths\f[B]:\f[R]
-    directory\f[B]:\f[R] canonical\f[I]     # default: as\-is\f[R]
-    file\f[B]:\f[R] canonical\f[I]          # default: as\-is\f[R]
-  entries\f[B]:\f[R]
-    use_array_format\f[B]:\f[R] true
-    include_output_field\f[B]:\f[R] true
-  arguments\f[B]:\f[R]
-    from_response_files\f[B]:\f[R] true\f[I]    # default: true, false with \-\-no\-local\-lookups\f[R]
-    from_environment\f[B]:\f[R] true
+    directory\f[B]:\f[R] canonical\f[I]          # default: as\-is\f[R]
+    file\f[B]:\f[R] canonical\f[I]               # default: as\-is\f[R]
+  fields\f[B]:\f[R]
+    arguments\f[B]:\f[R]
+      write_as\f[B]:\f[R] arguments\f[I]         # default\f[R]
+      from_response_files\f[B]:\f[R] true\f[I]   # default: true, false with \-\-no\-local\-lookups\f[R]
+      from_environment\f[B]:\f[R] true\f[I]      # default\f[R]
+    output\f[B]:\f[R] true\f[I]                  # default\f[R]
 headers\f[B]:\f[R]
-  enabled\f[B]:\f[R] true\f[I]               # default: false\f[R]
-  strategy\f[B]:\f[R] siblings
+  from\f[B]:\f[R] siblings
 .EE
 .PP
 Every value above is illustrative; the non\-default ones are annotated
 inline.
 Each section below states its actual defaults.
+A file with no \f[CR]filter\f[R] section still drops entries whose
+source is missing and duplicate entries, because
+\f[CR]filter.missing_sources\f[R] and \f[CR]filter.duplicates\f[R] have
+defaults.
+A schema 4 file is rejected with a message that points to the migration
+guide.
+.SS base
+An absolute path.
+It is read, and checked to be absolute, but no key uses it yet.
 .SS intercept
 Controls the interception method (see DESCRIPTION for the trade\-offs):
 .IP \(bu 2
@@ -414,7 +415,11 @@ A default base that does not is skipped, and a \f[CR]socket.dir\f[R]
 that does not is an error.
 Default: \f[CR]owner\f[R], or \f[CR]all\f[R] when Bear runs as root.
 .RE
-.SS compilers
+.IP \(bu 2
+\f[B]wrap\f[R]: A list of names or paths to wrap in addition to the ones
+Bear derives.
+Not supported yet: a non\-empty list is an error.
+.SS recognize
 Hints for compiler recognition.
 Bear recognizes GCC\- and Clang\-compatible drivers (including
 cross\-compiler prefixed names), the common vendor compiler drivers and
@@ -440,39 +445,41 @@ with the compiler\(cqs own flag (\f[CR]\-x c\f[R], \f[CR]/Tc\f[R],
 \f[CR]/TC\f[R]): then the files it covers are sources whatever their
 extension, so \f[CR]cc \-x c \-c gen.inc\f[R] gets an entry.
 .PP
-In wrapper mode this section also decides what gets wrapped.
-With no entry other than \f[CR]ignore\f[R] ones, Bear scans PATH at
-startup and wraps every compiler it recognizes.
-As soon as one entry is not ignored, Bear wraps exactly the listed paths
-and skips the scan, so listing one unusual compiler stops \f[CR]gcc\f[R]
-and \f[CR]clang\f[R] from being intercepted unless they are listed too.
+In wrapper mode the items of this section that are paths also decide
+what gets wrapped.
+With no path item, Bear scans PATH at startup and wraps every compiler
+it recognizes.
+As soon as one item is a path, Bear wraps exactly the listed paths and
+skips the scan, so listing one unusual compiler by path stops
+\f[CR]gcc\f[R] and \f[CR]clang\f[R] from being intercepted unless they
+are listed too.
+A name item does not change what gets wrapped.
 Compilers named in the compiler environment variables (\f[CR]CC\f[R],
 \f[CR]CXX\f[R], and similar) are wrapped either way.
 Preload mode is unaffected: it intercepts every executed program
 regardless of this section.
 .PP
-Use this section when a compiler at a given path is not recognized, or
-is recognized wrongly:
+Use this section when a compiler is not recognized, or is recognized
+wrongly.
+The value is a list of items:
 .IP \(bu 2
-\f[B]path\f[R]: Path of the compiler executable.
+\f[B]match\f[R]: A name (no \f[CR]/\f[R]) or a path (has a
+\f[CR]/\f[R]).
 Required.
-It must exist, except with \f[CR]\-\-no\-local\-lookups\f[R], and each
-path may appear only once.
+A path need not exist on this machine.
+A path cannot hold glob characters (\f[CR]*\f[R], \f[CR]?\f[R],
+\f[CR][\f[R]).
+A name pattern is not supported yet and is an error.
+The same text may not appear twice.
+A name matches a build that invokes the compiler by that bare name.
 .IP \(bu 2
-\f[B]as\f[R]: Compiler type hint for semantic analysis.
-Optional; when omitted, Bear guesses the family from the executable\(cqs
-filename and falls back to \f[CR]gcc\f[R] when nothing matches.
+\f[B]as\f[R]: The compiler family.
+Required.
 The accepted values are the \f[CR]as\f[R] names shown by
 \f[CR]bear semantic \-\-print\-compilers\f[R].
-A launcher is not a valid value, and Bear refuses the entry.
+A launcher is not a valid value, and Bear refuses the item.
 Launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R], \f[CR]sccache\f[R],
 \f[CR]icecc\f[R]) are recognized by their own name only.
-A renamed launcher is not supported, and listing it without
-\f[CR]as\f[R] records it as the compiler, so do not list it.
-.IP \(bu 2
-\f[B]ignore\f[R]: Exclude this executable\(cqs invocations from the
-database.
-Optional, default \f[CR]false\f[R].
 .PP
 The generic names \f[CR]cc\f[R], \f[CR]c++\f[R], and the HPE Cray PrgEnv
 wrapper \f[CR]CC\f[R] are classified by probing the executable\(cqs
@@ -482,16 +489,48 @@ module.
 When the probe cannot classify the executable, override it:
 .IP
 .EX
-compilers\f[B]:\f[R]
-  \f[B]\-\f[R] path\f[B]:\f[R] /usr/bin/cc
+recognize\f[B]:\f[R]
+  \f[B]\-\f[R] match\f[B]:\f[R] /usr/bin/cc
     as\f[B]:\f[R] clang
 .EE
-.SS sources
-Filters entries by source file location and filename.
+.SS filter
+Every way an entry can be dropped.
+A list a filter does not name drops nothing.
+\f[CR]duplicates\f[R] and \f[CR]missing_sources\f[R] are not lists of
+patterns, so they carry defaults.
 .IP \(bu 2
-\f[B]only_existing_files\f[R]: Drop an entry whose source file is
-missing from the file system.
-The default is \f[CR]true\f[R].
+\f[B]tools.exclude\f[R]: A list of names or paths.
+An entry whose compiler matches one of them is dropped.
+The syntax is the one of \f[CR]recognize.match\f[R].
+An item that is a launcher (\f[CR]ccache\f[R], \f[CR]distcc\f[R],
+\f[CR]sccache\f[R], \f[CR]icecc\f[R]), bare or as a path, is an error:
+list the compiler it runs instead.
+A masquerade path such as \f[CR]/usr/lib/ccache/gcc\f[R] is valid,
+because its file name is a compiler.
+A match is by file name for now.
+This key does not change what gets wrapped.
+.IP \(bu 2
+\f[B]sources.include\f[R], \f[B]sources.exclude\f[R]: Lists of source
+paths to keep or drop.
+Not supported yet: a non\-empty list is an error.
+.IP \(bu 2
+\f[B]duplicates\f[R]: A list of entry fields to compare
+(\f[CR]file\f[R], \f[CR]arguments\f[R], \f[CR]directory\f[R],
+\f[CR]command\f[R], \f[CR]output\f[R]).
+Two entries are duplicates when all of the configured fields match; the
+first occurrence is kept.
+The default is \f[CR]directory\f[R] and \f[CR]file\f[R], so one entry is
+kept per source file per directory, regardless of arguments; when a
+build compiles the same file with different flags, add
+\f[CR]arguments\f[R] to keep an entry per configuration.
+Combined with \f[CR]\-\-append\f[R] (new entries first), the default
+means a rebuilt file\(cqs newest invocation replaces its stale entry.
+\f[CR]command\f[R] and \f[CR]arguments\f[R] cannot both be listed, and
+the list cannot be empty.
+.IP \(bu 2
+\f[B]missing_sources\f[R]: \f[CR]drop\f[R] (default) or \f[CR]keep\f[R].
+With \f[CR]drop\f[R], an entry whose source file is missing from the
+file system is dropped.
 A relative \f[CR]file\f[R] is checked against the entry\(cqs
 \f[CR]directory\f[R].
 A file that cannot be checked (for example, access to a parent directory
@@ -505,67 +544,27 @@ gone.
 The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear semantic\f[R]
 and \f[CR]bear parse\-sh\f[R] turns the check off, whatever this key
 says.
-.IP \(bu 2
-\f[B]directories\f[R]: List of directory\-based rules, each with a
-\f[B]path\f[R] and an \f[B]action\f[R] (\f[CR]include\f[R] or
-\f[CR]exclude\f[R]).
-.IP \(bu 2
-\f[B]files\f[R]: List of filename\-glob rules, each with a
-\f[B]pattern\f[R] and an \f[B]action\f[R] (\f[CR]include\f[R] or
-\f[CR]exclude\f[R]).
-.PP
-Rules of each list are evaluated in order, the last matching rule wins,
-and an entry matched by no rule is included; an empty list includes
-everything.
-The two lists compose: an entry is emitted only when both accept it.
-A file pattern without a path separator matches the source file\(cqs
-basename; a pattern containing a separator matches the full source path
-as it appears in the entry, so use the same path format as configured in
-\f[CR]format.paths.file\f[R].
-An invalid pattern is rejected during configuration validation with an
-error naming the offending rule.
-Typical use for file patterns is dropping machine\-generated sources (Qt
-\f[CR]moc\f[R] output, protobuf stubs) so that linters and editors act
-only on hand\-written code; see EXAMPLES.
-.SS duplicates
-Controls duplicate detection.
-.IP \(bu 2
-\f[B]match_on\f[R]: List of entry fields to compare (\f[CR]file\f[R],
-\f[CR]arguments\f[R], \f[CR]directory\f[R], \f[CR]command\f[R],
-\f[CR]output\f[R]).
-Two entries are duplicates when all of the configured fields match; the
-first occurrence is kept.
-The default is \f[CR]directory\f[R] and \f[CR]file\f[R], so one entry is
-kept per source file per directory, regardless of arguments; when a
-build compiles the same file with different flags, add
-\f[CR]arguments\f[R] to keep an entry per configuration.
-Combined with \f[CR]\-\-append\f[R] (new entries first), the default
-means a rebuilt file\(cqs newest invocation replaces its stale entry.
-.SS format
-Controls output formatting.
+.SS entry
+The shape of each entry.
 .IP \(bu 2
 \f[B]paths.directory\f[R], \f[B]paths.file\f[R]: How to format these
 fields\(cq paths: \f[CR]as\-is\f[R] (default, no transformation),
 \f[CR]canonical\f[R] (resolve symlinks; requires the path to exist),
-\f[CR]relative\f[R] (\f[CR]paths.file\f[R] only, relative to the
-\f[CR]directory\f[R] field; \f[CR]paths.directory\f[R] rejects it), or
-\f[CR]absolute\f[R].
+\f[CR]absolute\f[R], or \f[CR]relative\f[R] (\f[CR]paths.file\f[R] only,
+relative to the \f[CR]directory\f[R] field).
 The \f[CR]canonical\f[R] format is rejected with
 \f[CR]\-\-no\-local\-lookups\f[R].
 .IP \(bu 2
-\f[B]entries.use_array_format\f[R]: Use the \f[CR]arguments\f[R] array
-(default) instead of the \f[CR]command\f[R] string.
-Set to \f[CR]false\f[R] for consumers that read only the
-\f[CR]command\f[R] field.
+\f[B]fields.arguments.write_as\f[R]: \f[CR]arguments\f[R] (default)
+writes the \f[CR]arguments\f[R] array.
+\f[CR]command\f[R] writes the \f[CR]command\f[R] string, for consumers
+that read only that field.
 .IP \(bu 2
-\f[B]entries.include_output_field\f[R]: Include the \f[CR]output\f[R]
-field in entries.
-Enabled by default.
-.IP \(bu 2
-\f[B]arguments.from_response_files\f[R]: Replace \f[CR]\(atfile\f[R]
-response\-file references with the file\(cqs tokenized contents
-(resolved relative to the compilation\(cqs working directory, expanded
-recursively, using the compiler\(cqs quoting convention).
+\f[B]fields.arguments.from_response_files\f[R]: Replace
+\f[CR]\(atfile\f[R] response\-file references with the file\(cqs
+tokenized contents (resolved relative to the compilation\(cqs working
+directory, expanded recursively, using the compiler\(cqs quoting
+convention).
 Enabled by default.
 With \f[CR]\-\-no\-local\-lookups\f[R] it is always off, and an explicit
 \f[CR]true\f[R] is an error.
@@ -574,7 +573,7 @@ A missing or unreadable file is left literal with a warning.
 Some build tools delete the file once the compile is done (Ninja does),
 so a later \f[CR]bear semantic\f[R] run may find it gone.
 .IP \(bu 2
-\f[B]arguments.from_environment\f[R]: Fold compiler environment
+\f[B]fields.arguments.from_environment\f[R]: Fold compiler environment
 variables that act as implicit flags into the arguments.
 GCC/Clang header\-search paths (\f[CR]CPATH\f[R],
 \f[CR]C_INCLUDE_PATH\f[R], \f[CR]CPLUS_INCLUDE_PATH\f[R],
@@ -584,24 +583,26 @@ Enabled by default; set to \f[CR]false\f[R] to record only the
 command\-line flags.
 (Unrelated to the \f[CR]CC=\(dqgcc \-std=c11\(dq\f[R] convention handled
 during interception; see TROUBLESHOOTING.)
+.IP \(bu 2
+\f[B]fields.output\f[R]: Write the \f[CR]output\f[R] field.
+Enabled by default.
 .SS headers
 Editors and linters often need compile flags for header files, not only
 for the translation units that were compiled.
-When enabled, Bear synthesizes an entry for a header by cloning the
-arguments of a compiled C/C++/Objective\-C translation unit, with the
-source path replaced by the header path and the output flag removed.
-Off by default.
+When the section is written, Bear synthesizes an entry for a header by
+cloning the arguments of a compiled C/C++/Objective\-C translation unit,
+with the source path replaced by the header path and the output flag
+removed.
+Without the section there are no header entries.
 Rejected with \f[CR]\-\-no\-local\-lookups\f[R].
 .IP \(bu 2
-\f[B]enabled\f[R]: Turn header\-entry synthesis on or off.
-Default \f[CR]false\f[R].
-.IP \(bu 2
-\f[B]strategy\f[R]: How headers are discovered and which translation
-unit donates the flags:
+\f[B]from\f[R]: Required.
+How headers are discovered and which translation unit donates the flags.
+An empty \f[CR]headers\f[R] section is an error that lists both choices:
 .RS 2
 .IP \(bu 2
-\f[CR]siblings\f[R] (default): headers receive an entry cloned from a
-compiled source in the same directory.
+\f[CR]siblings\f[R]: headers receive an entry cloned from a compiled
+source in the same directory.
 A symlink to a header gets an entry under the symlink\(cqs path.
 Zero prerequisites, but the flags are approximate, and headers in
 directories without compiled sources (the split \f[CR]include/\f[R] +
@@ -794,18 +795,14 @@ Update the database after rebuilding one part of the project:
 bear \-\-append \-\- make \-C src/module
 .EE
 .PP
-Drop generated sources (Qt moc output, protobuf stubs) with a
+Drop the entries of a tool Bear should not list, with a
 \f[CR]bear.yml\f[R]:
 .IP
 .EX
-sources\f[B]:\f[R]
-  files\f[B]:\f[R]
-    \f[B]\-\f[R] pattern\f[B]:\f[R] \(dqmoc_*.cpp\(dq
-      action\f[B]:\f[R] exclude
-    \f[B]\-\f[R] pattern\f[B]:\f[R] \(dq*.pb.cc\(dq
-      action\f[B]:\f[R] exclude
-    \f[B]\-\f[R] pattern\f[B]:\f[R] \(dq*.pb.h\(dq
-      action\f[B]:\f[R] exclude
+schema\f[B]:\f[R] 5
+filter\f[B]:\f[R]
+  tools\f[B]:\f[R]
+    exclude\f[B]:\f[R] \f[B][\f[R]nvcc\f[B]]\f[R]
 .EE
 .PP
 Synthesize entries for headers in a split \f[CR]include/\f[R] +
@@ -813,9 +810,9 @@ Synthesize entries for headers in a split \f[CR]include/\f[R] +
 files:
 .IP
 .EX
+schema\f[B]:\f[R] 5
 headers\f[B]:\f[R]
-  enabled\f[B]:\f[R] true
-  strategy\f[B]:\f[R] dependency\-files
+  from\f[B]:\f[R] dependency\-files
 .EE
 .SH TROUBLESHOOTING
 .SS Debug logging
@@ -860,7 +857,7 @@ The project wiki\(cqs Troubleshooting page lists diagnostic commands.
 .SS Language servers on Vala projects
 vala\-language\-server reads the \f[CR]command\f[R] field and ignores
 the \f[CR]arguments\f[R] array; build the database with
-\f[CR]format.entries.use_array_format: false\f[R].
+\f[CR]entry.fields.arguments.write_as: command\f[R].
 In a mixed C/Vala project, clangd also indexes the \f[CR]valac\f[R]
 entries and emits unknown\-argument noise on them; suppress it with a
 \f[CR].clangd\f[R] file:

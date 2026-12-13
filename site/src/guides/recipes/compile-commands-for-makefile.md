@@ -83,7 +83,7 @@ After the first call the database holds one entry (`main.c`); after the
 second it holds two, with the newest entry first. On the first call
 there is nothing to append to, so Bear warns and ignores the option. If
 a file is later rebuilt with different flags, its newest entry wins by
-default; see [Configure Bear](../../reference/configuration.md#duplicates)
+default; see [Configure Bear](../../reference/configuration.md#filter)
 for the matching rule, and [Bear produces an empty
 compile_commands.json](empty-compilation-database.md) if entries still
 seem to go missing.

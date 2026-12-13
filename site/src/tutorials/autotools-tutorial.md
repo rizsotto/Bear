@@ -190,7 +190,7 @@ is required, not just harmless. Write a `bear.yml` next to the source
 tree:
 
 ```yaml
-schema: "4.2"
+schema: 5
 intercept:
   mode: wrapper
 ```

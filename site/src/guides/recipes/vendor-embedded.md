@@ -90,7 +90,7 @@ follow are not read as translation units.
   project](embedded-arm.md) for the Arm bare-metal GCC / Arm Compiler 6
   case.
 - [Supported compilers](../../reference/supported-compilers.md) for the
-  full recognized-name table and the `compilers:` override.
+  full recognized-name table and the `recognize:` hints.
 - [Generate compile_commands.json for a Makefile
   project](compile-commands-for-makefile.md) for the general Make
   workflow these toolchains build on.

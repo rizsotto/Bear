@@ -19,7 +19,7 @@ to use.
 the `clang` family, not a separate `emscripten` id, since Emscripten's
 driver is a Clang wrapper whose command line follows Clang's flag syntax
 closely enough for Bear's Clang rules to parse it correctly. There is no
-`emscripten` `as` value to write in a `compilers:` override; use `clang`
+`emscripten` `as` value to write in a `recognize:` hint; use `clang`
 if a nonstandard `emcc` path needs a hint. See [Supported
 compilers](../../reference/supported-compilers.md) for the full
 recognized-name table.
@@ -69,7 +69,7 @@ getting the database itself into a place clangd finds it.
 ## Related pages
 
 - [Supported compilers](../../reference/supported-compilers.md) for the full
-  recognized-name table and the `compilers:` override for a path Bear
+  recognized-name table and the `recognize:` hints for a path Bear
   gets wrong.
 - [Generate compile_commands.json for a Makefile
   project](compile-commands-for-makefile.md) for the Autotools-style

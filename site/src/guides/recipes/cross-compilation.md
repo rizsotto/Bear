@@ -15,7 +15,7 @@ including a cross-compilation target prefix in the name
 `--sysroot` or a target-specific `-I`. Bear does not rewrite argument
 values. It inlines `@file` response files by default and folds a couple
 of environment variables into the arguments, both set under
-`format.arguments` in [Configure Bear](../../reference/configuration.md).
+`entry.fields.arguments` in [Configure Bear](../../reference/configuration.md).
 So a value like `--sysroot=/opt/arm-sdk/sysroot` lands in the entry's
 `arguments` exactly as the build passed it. Nothing about the build
 changes; what is worth knowing is which names get recognized as
@@ -56,7 +56,7 @@ compiler executable rather than injecting into it, so it does not care
 about the target binary's ELF class or its glibc:
 
 ```yaml
-schema: "4.2"
+schema: 5
 intercept:
   mode: wrapper
 ```
@@ -74,7 +74,7 @@ for what each method can and cannot reach.
 - [Use Bear with a vendor embedded toolchain](vendor-embedded.md) for
   QNX, Microchip XC8, and Texas Instruments.
 - [Supported compilers](../../reference/supported-compilers.md) for the full name
-  table and the `compilers:` override.
+  table and the `recognize:` hints.
 - [Generate compile_commands.json for a Makefile project](compile-commands-for-makefile.md)
   for the general Make workflow.
 - [Recipes](index.md) for the other tasks.

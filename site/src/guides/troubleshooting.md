@@ -47,7 +47,7 @@ bear --append -- make module_b
 
 New entries are placed before the existing ones, so a later rebuild's
 entry for a given file takes precedence over the stale one (see the
-`duplicates` section below).
+`filter.duplicates` section below).
 
 Two cases lose entries because the build cannot reach the report
 socket.
@@ -91,15 +91,15 @@ gcc -O3 -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -c -o adler32.o adler32.c
 gcc -O3 -fPIC -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -DPIC -c -o objs/adler32.o adler32.c
 ```
 
-Bear's default `duplicates.match_on` compares only `directory` and
-`file` (see [Configure Bear](../reference/configuration.md#duplicates)),
+Bear's default `filter.duplicates` compares only `directory` and
+`file` (see [Configure Bear](../reference/configuration.md#filter)),
 and both invocations share both, so only the first is kept. Add
 `arguments` to the default match, keeping `directory` and `file` in it:
 
 ```yaml
-schema: "4.2"
-duplicates:
-  match_on:
+schema: 5
+filter:
+  duplicates:
     - directory
     - file
     - arguments
@@ -140,7 +140,7 @@ machine](recipes/dry-run-capture.md#a-log-that-came-from-another-machine)).
 ## The output has duplicate entries
 
 Two entries are duplicates only when every field listed in
-`duplicates.match_on` matches; of a set of duplicates, Bear keeps the
+`filter.duplicates` matches; of a set of duplicates, Bear keeps the
 first one in the file - the build's first invocation within a single
 run, or (per the ordering described above) the newest one across
 `--append` runs.
@@ -150,8 +150,8 @@ source file per directory whatever its arguments were. If that is
 dropping invocations you wanted to keep, see [A file you know is
 compiled twice shows up once](#a-file-you-know-is-compiled-twice-shows-up-once)
 above for the fix and its trade-off. [Configure
-Bear](../reference/configuration.md#duplicates) enumerates the fields
-`match_on` accepts.
+Bear](../reference/configuration.md#filter) enumerates the fields
+`filter.duplicates` accepts.
 
 ## The output has extra entries
 
@@ -166,7 +166,7 @@ bear --append -- true
 ```
 
 Bear checks every entry it writes, old ones included, and drops those
-whose source file is gone. This relies on `sources.only_existing_files`,
+whose source file is gone. This relies on `filter.missing_sources`,
 which is on by default (see the [configuration
 reference](../reference/configuration.md)). If a trim is not enough, drop
 `--append` and rebuild from clean to get a database with only the
@@ -199,7 +199,7 @@ If the configure step has to run under Bear for the build to be
 intercepted at all - wrapper mode, where the configure step must
 discover the wrapper as its compiler - keep the two runs separate as
 above rather than chaining them with `--append`, or exclude the probe
-files with a `sources` rule.
+files with a `filter.sources` rule.
 
 ## The build behaves differently with Bear
 

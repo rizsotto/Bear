@@ -21,13 +21,25 @@ instead of searching.
 ## schema
 
 ```yaml
-schema: "4.2"
+schema: 5
 ```
 
 Names the configuration format version this file is written for. It is
 the one key with no default: a file that omits it, or names a version
-this Bear release does not support, is rejected rather than partially
-applied.
+this Bear release does not read, is rejected rather than partially
+applied. A file with a schema 4 version (`"4.2"`) is rejected with a
+message that points to the migration guide. A key Bear does not know is
+an error too: the message names the file and the full key, and suggests
+the closest known key when one is close.
+
+## base
+
+```yaml
+base: /home/me/project
+```
+
+An absolute path. Bear reads it and checks that it is absolute. No key
+uses it yet.
 
 ## intercept
 
@@ -58,143 +70,134 @@ On Windows the section is a configuration error. Any key in it turns
 off the fallback to the loopback interface. The man page has the
 directory permission rules.
 
-## compilers
+- **`intercept.wrap`**: names or paths to wrap in addition to the ones
+  Bear derives. Not supported yet: a non-empty list is an error.
+
+## recognize
 
 ```yaml
-compilers:
-  - path: /usr/bin/cc
+recognize:
+  - match: my-gcc.sh
     as: gcc
-  - path: /usr/local/bin/gcc
-    ignore: true
+  - match: /opt/sdk/bin/cc
+    as: clang
 ```
 
-Default: `[]` (no overrides; every compiler is recognized automatically).
+Default: no items (every compiler is recognized automatically).
 
-- **`compilers.path`**: Path of the compiler executable. Required. A
-  `path` on its own, with no other key, is already enough to make an
-  otherwise unrecognized executable be treated as a compiler.
-- **`compilers.as`**: Compiler type hint. Optional. The accepted values
+- **`recognize.match`**: a name (no `/`) or a path (has a `/`).
+  Required. A path need not exist on this machine, and cannot hold glob
+  characters. A name pattern is not supported yet and is an error. The
+  same text may not appear twice. A name matches a build that invokes
+  the compiler by that bare name.
+- **`recognize.as`**: the compiler family. Required. The accepted values
   are the family ids listed on [Supported
   compilers](supported-compilers.md), which is generated from Bear's own
   compiler definitions. `bear semantic --print-compilers` prints the same
   set for the version you have installed. A launcher (`ccache`, `distcc`,
-  `sccache`, `icecc`) is not a valid value, and Bear refuses the entry.
+  `sccache`, `icecc`) is not a valid value, and Bear refuses the item.
   Launchers are recognized by their own name only, so do not list a
   renamed one (see [Use Bear with ccache, distcc, or
-  icecc](../guides/recipes/ccache-distcc-icecc.md)). When `as` is
-  omitted, Bear guesses the family from the executable's filename
-  using its normal recognition patterns, falling back to `gcc` when no
-  pattern matches; an MSVC-style or otherwise unusual compiler whose
-  name matches nothing is then parsed with GCC's flag rules unless `as`
-  is set explicitly.
-- **`compilers.ignore`**: Exclude this executable's invocations from the
-  database. Optional. Default: `false`.
+  icecc](../guides/recipes/ccache-distcc-icecc.md)).
 
-In wrapper mode this section also decides which executables get wrapped.
-With no entry other than `ignore` ones, Bear scans PATH at startup and
-wraps every compiler it recognizes. As soon as one entry is not ignored,
-Bear wraps exactly the listed paths and skips the scan, so listing a
-single unusual compiler stops `gcc` and `clang` from being intercepted
-unless you list them as well. Compilers named in the compiler
-environment variables (`CC`, `CXX`, and similar) are wrapped either way.
-Preload mode is unaffected, because it intercepts every executed program
-regardless of this section.
+In wrapper mode the items that are paths also decide which executables
+get wrapped. With no path item, Bear scans PATH at startup and wraps
+every compiler it recognizes. As soon as one item is a path, Bear wraps
+exactly the listed paths and skips the scan, so listing a single unusual
+compiler by path stops `gcc` and `clang` from being intercepted unless
+you list them as well. A name item does not change what gets wrapped.
+Compilers named in the compiler environment variables (`CC`, `CXX`, and
+similar) are wrapped either way. Preload mode is unaffected, because it
+intercepts every executed program regardless of this section.
 
-## sources
+## filter
 
 ```yaml
-sources:
-  only_existing_files: true
-  directories:
-    - path: /project/tests
-      action: exclude
-  files:
-    - pattern: "moc_*.cpp"
-      action: exclude
+filter:
+  tools:
+    exclude: [nvcc]
+  duplicates: [directory, file]
+  missing_sources: drop
 ```
 
-Default: `only_existing_files: true` and both lists empty.
+A list a filter does not name drops nothing. `duplicates` and
+`missing_sources` are not lists of patterns, so they carry defaults: a
+file with no `filter` section still drops entries whose source is
+missing and duplicate entries.
 
-- **`sources.only_existing_files`**: drop an entry whose source file is
-  missing. Entries read from the existing database when appending are
-  checked too. The
-  `--no-local-lookups` option of `semantic` and `parse-sh` turns it off.
-  The man page says when the check runs and which files count as
-  missing.
-- **`sources.directories.path`**, **`sources.directories.action`**: list
-  of directory rules; `action` is `include` or `exclude`.
-- **`sources.files.pattern`**, **`sources.files.action`**: list of
-  filename-glob rules; `action` is `include` or `exclude`.
-
-## duplicates
-
-```yaml
-duplicates:
-  match_on:
-    - file
-    - arguments
-```
-
-- **`duplicates.match_on`**: list of entry fields to compare: `file`,
+- **`filter.tools.exclude`**: names or paths of tools. An entry whose
+  compiler matches one of them is dropped. The match is by file name for
+  now. An item that is a launcher (`ccache`, `distcc`, `sccache`,
+  `icecc`), bare or as a path, is an error: list the compiler it runs
+  instead. A masquerade path such as `/usr/lib/ccache/gcc` is valid.
+  Default: none.
+- **`filter.sources.include`**, **`filter.sources.exclude`**: source
+  paths to keep or drop. Not supported yet: a non-empty list is an
+  error.
+- **`filter.duplicates`**: list of entry fields to compare: `file`,
   `arguments`, `directory`, `command`, `output`. Two entries are
   duplicates when all configured fields match; the first occurrence is
   kept. Default: `[directory, file]`.
+- **`filter.missing_sources`**: `drop` or `keep`. With `drop`, an entry
+  whose source file is missing is dropped. Entries read from the
+  existing database when appending are checked too. The
+  `--no-local-lookups` option of `semantic` and `parse-sh` turns it off.
+  The man page says when the check runs and which files count as
+  missing. Default: `drop`.
 
-## format
+## entry
 
 ```yaml
-format:
+entry:
   paths:
     directory: canonical
     file: canonical
-  entries:
-    use_array_format: true
-    include_output_field: true
-  arguments:
-    from_response_files: true
-    from_environment: true
+  fields:
+    arguments:
+      write_as: arguments
+      from_response_files: true
+      from_environment: true
+    output: true
 ```
 
-### format.paths
+### entry.paths
 
-- **`format.paths.directory`**, **`format.paths.file`**: `as-is`,
-  `canonical`, `relative`, or `absolute`. Default: `as-is` for both.
-  `relative` is for `paths.file` only, relative to the `directory`
-  field; `paths.directory` rejects it, so use `absolute` there.
+- **`entry.paths.directory`**: `as-is`, `absolute`, or `canonical`.
+  Default: `as-is`. `canonical` is rejected with `--no-local-lookups`.
+- **`entry.paths.file`**: `as-is`, `absolute`, `canonical`, or
+  `relative` (relative to the `directory` field). Default: `as-is`.
   `canonical` is rejected with `--no-local-lookups`.
 
-### format.entries
+### entry.fields
 
-- **`format.entries.use_array_format`**: write the `arguments` array
-  instead of the `command` string. Default: `true`.
-- **`format.entries.include_output_field`**: include the `output` field.
-  Default: `true`.
-
-### format.arguments
-
-- **`format.arguments.from_response_files`**: expand `@file`
+- **`entry.fields.arguments.write_as`**: `arguments` writes the
+  `arguments` array, `command` writes the `command` string. Default:
+  `arguments`.
+- **`entry.fields.arguments.from_response_files`**: expand `@file`
   response-file references into their tokenized contents. Default:
   `true`. With `--no-local-lookups` it is always off, and an explicit
   `true` is an error. A missing file stays as the `@file` argument, with
   a warning. Some build tools delete the file once the compile is done
   (Ninja does), so a later `bear semantic` run may find it gone.
-- **`format.arguments.from_environment`**: fold compiler environment
-  variables (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
+- **`entry.fields.arguments.from_environment`**: fold compiler
+  environment variables (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
   `OBJC_INCLUDE_PATH`, MSVC's `CL` / `_CL_`) into the recorded arguments.
   Default: `true`.
+- **`entry.fields.output`**: include the `output` field. Default:
+  `true`.
 
 ## headers
 
 ```yaml
 headers:
-  enabled: true
-  strategy: dependency-files
+  from: dependency-files
 ```
 
-- **`headers.enabled`**: turn header-entry synthesis on. Default:
-  `false`. Rejected with `--no-local-lookups`.
-- **`headers.strategy`**: `siblings` or `dependency-files`. Default:
-  `siblings`.
+Leave the section out and there are no header entries. Write it and
+header-entry synthesis is on. Rejected with `--no-local-lookups`.
+
+- **`headers.from`**: `siblings` or `dependency-files`. Required. An
+  empty `headers` section is an error that lists both choices.
 
 ## Checking what is actually in effect
 

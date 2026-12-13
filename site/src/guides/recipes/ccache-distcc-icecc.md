@@ -139,13 +139,14 @@ lookup.
 Bear recognizes a launcher by its own name only: `ccache`, `distcc`,
 `sccache`, or `icecc`. A renamed launcher is not supported,
 and the configuration cannot teach Bear its name. Bear refuses a
-`compilers` entry that sets `as` to a launcher, and an entry without
-`as` records the renamed launcher as if it were the compiler.
+`recognize` item that sets `as` to a launcher, and an item that gives
+the renamed launcher a compiler family records it as if it were the
+compiler.
 
 With the preload mechanism, the compiler that the renamed launcher runs
 is still recorded, as an entry of its own. Do not list the renamed
-launcher in `compilers`. See [Configure
-Bear](../../reference/configuration.md#compilers) for the `compilers:`
+launcher in `recognize`. See [Configure
+Bear](../../reference/configuration.md#recognize) for the `recognize:`
 key in full.
 
 Related: [Supported compilers](../../reference/supported-compilers.md) for the
