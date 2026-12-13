@@ -73,8 +73,8 @@ jobs:
           tool: typos@${{ env.TYPOS_VERSION }}
       - run: typos
 
-  coverage-check:
-    name: Requirements and crate-table coverage
+  consistency-check:
+    name: Spec and docs consistency
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1

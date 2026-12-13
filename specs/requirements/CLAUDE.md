@@ -21,21 +21,6 @@ Does not belong here:
 - Design reasons, trade-offs, rejected alternatives.
 - Bug reports and to-dos. Those go in the task tracker.
 
-## Terms
-
-These apply to prose. Existing IDs and titles that use an old term are
-renamed in their area sweep, not ad hoc.
-
-- Run modes are named as in `man/bear.1.md`: combined mode, intercept
-  mode, semantic mode, parse-sh mode.
-- Interception uses the preload mechanism or the wrapper mechanism, as in
-  `interception-preload-mechanism` and `interception-wrapper-mechanism`,
-  even where the man page and the config key say "mode".
-  Never "preload mode", "wrapper mode", or "interception mode".
-- Append is a behavior ("when appending"), not a mode.
-- Launcher and compiler wrapper mean what the project-wide Terms in the
-  root `CLAUDE.md` say.
-
 ## Files and IDs
 
 A file is named `<area>-<short-name>.md`, for example `output-append.md`.

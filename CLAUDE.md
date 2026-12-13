@@ -116,23 +116,9 @@ files. The per-crate `CLAUDE.md` files add only crate-specific constraints.
 
 ## Terms
 
-These apply to code, compiler definitions, configuration, and every
-document. Why: `specs/rationale/launchers-and-compiler-wrappers.md`.
+The glossary is [`specs/glossary.md`](specs/glossary.md), imported here:
 
-- **Launcher**: a tool that takes the compiler command as its own
-  arguments (ccache, distcc, sccache, icecc). Bear drops it from the
-  entry.
-- **Compiler wrapper**: a tool that is itself the compiler command and
-  hides the real compiler (`mpicc`, the HPE Cray `CC`). Bear records it
-  as invoked.
-- **Masquerade**: a launcher invoked through a compiler-named symlink
-  (`/usr/lib/ccache/gcc`). It is still a launcher, but Bear does not
-  drop it: it records the path it observed, as for a compiler wrapper.
-  The wrapper mechanism records the real compiler behind it instead
-  (`interception-wrapper-masquerade`).
-- **Wrapper mechanism**: Bear's own interception; its program is
-  `bear-wrapper`. Never just "wrapper" where it could be read as one of
-  the above.
+@specs/glossary.md
 
 ## Output format
 

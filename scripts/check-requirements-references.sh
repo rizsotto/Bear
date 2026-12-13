@@ -14,8 +14,8 @@
 # is an unlinked reference and fails the check, printed as file:line.
 #
 # Review hints do not affect the exit code. They are heuristic: an ID written
-# with a .md suffix, and possible implementation leakage (Rust paths, source
-# file names, crate names).
+# with a .md suffix, possible implementation leakage (Rust paths, source
+# file names, crate names), and words the glossary bans in spec prose.
 #
 # Run from the repo root:
 #     ./scripts/check-requirements-references.sh
@@ -135,6 +135,10 @@ grep -nE "\`(${prefixes})-[a-z0-9-]+\.md\`" ${files} | sed "s|^${req_dir}/|REVIE
 
 # shellcheck disable=SC2086
 grep -nE '::|\.(rs|yaml|yml)\b|\bcrate\b' ${files} | sed "s|^${req_dir}/|REVIEW (implementation detail?): |" || true
+
+# The "Not:" phrases of the spec-prose terms in specs/glossary.md.
+# shellcheck disable=SC2086
+grep -niE '\b(preload|wrapper|interception|append) mode\b' ${files} ${rat_files} | sed "s|^${repo_root}/specs/||; s|^|REVIEW (glossary term?): |" || true
 
 checked="$(printf '%s\n' "${ids}" "${rationale}" "${rat_links}" | grep -c . || true)"
 
