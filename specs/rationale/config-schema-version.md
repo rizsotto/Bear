@@ -20,6 +20,17 @@ Three meaning changes cannot fit the old schema (the reasons are in
 An old file that still parses would run, and would mean something
 else. That is worse than an error.
 
+The number names the file format, not the tool. It changes only when
+an existing key changes meaning, so schema 5 may stay in use under
+Bear 6. Options turned down:
+
+- The tool's version, as in 4.x (`"4.2"` for Bear 4.2). Rejected: it
+  did not hold. Bear 4.3 still reads `"4.2"`, so the easy guess
+  `"4.3"` fails. Each bump also broke every file, even with no key
+  change.
+- `"5.0"`, never bumped. Rejected: it looks like a tool version and
+  invites `"5.1"` on Bear 5.1. The minor digit would never move.
+
 Spreading the changes over several releases, one version each, was
 rejected: users would convert the same file three times. The break
 ships with the append default
