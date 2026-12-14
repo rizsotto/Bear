@@ -351,6 +351,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    #[cfg(unix)]
     fn starts_at(start: &Path) -> Starts<'_> {
         Starts { include: Some(start), exclude: Some(start) }
     }
