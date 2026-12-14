@@ -156,7 +156,7 @@ impl TryFrom<ArgMatches> for Arguments {
     type Error = ParseError;
 
     fn try_from(matches: ArgMatches) -> Result<Self, Self::Error> {
-        let config = matches.get_one::<String>("config").map(String::to_string);
+        let config = config_of(&matches)?;
         let overrides = overrides_of(&matches);
         let local_lookups = local_lookups_enabled(&matches);
         let mode = Mode::try_from(matches)?;
@@ -169,6 +169,18 @@ impl TryFrom<ArgMatches> for Arguments {
         }
 
         Ok(Arguments { config, overrides, local_lookups, mode })
+    }
+}
+
+/// The configuration file named before the run mode or after it, not both.
+/// The flag is declared on each command, not global, for the same reason as
+/// `--set`.
+fn config_of(matches: &ArgMatches) -> Result<Option<String>, ParseError> {
+    let before = matches.get_one::<String>("config");
+    let after = matches.subcommand().and_then(|(_, sub)| sub.get_one::<String>("config"));
+    match (before, after) {
+        (Some(_), Some(_)) => Err(ParseError::ConfigGivenTwice),
+        (one, other) => Ok(one.or(other).cloned()),
     }
 }
 
@@ -273,12 +285,18 @@ pub enum ParseError {
          the compilers Bear recognizes from its built-in tables and consults no config"
     )]
     ConfigNotApplicableToPrintCompilers,
+    #[error("The --config option is given both before and after the run mode: name the file once")]
+    ConfigGivenTwice,
 }
 
 /// Ends the process like any other malformed command line: the message on
 /// standard error and the usage exit code.
 pub fn usage_error(error: &ParseError) -> ! {
     cli().error(clap::error::ErrorKind::ArgumentConflict, error).exit()
+}
+
+fn config_arg() -> Arg {
+    arg!(-c --config <FILE> "Path of the config file")
 }
 
 fn override_arg() -> Arg {
@@ -316,7 +334,7 @@ pub fn cli() -> Command {
         .subcommand_negates_reqs(true)
         .subcommand_precedence_over_arg(true)
         .arg_required_else_help(true)
-        .args(&[arg!(-c --config <FILE> "Path of the config file"), override_arg()])
+        .args(&[config_arg(), override_arg()])
         .subcommand(
             Command::new(MODE_INTERCEPT_SUBCOMMAND)
                 .about("intercepts command execution")
@@ -328,6 +346,7 @@ pub fn cli() -> Command {
                         .last(true)
                         .required(true),
                     arg!(-o --output <FILE> "Path of the event file to write").required(true),
+                    config_arg(),
                     override_arg(),
                 ])
                 .arg_required_else_help(true),
@@ -351,6 +370,7 @@ pub fn cli() -> Command {
                     arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
                         .action(ArgAction::SetTrue)
                         .conflicts_with("print-compilers"),
+                    config_arg(),
                     override_arg(),
                 ])
                 .arg_required_else_help(false)
@@ -377,6 +397,7 @@ pub fn cli() -> Command {
                     arg!(-C --directory <DIR> "Initial working directory for the parsed commands"),
                     arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
                         .action(ArgAction::SetTrue),
+                    config_arg(),
                     override_arg(),
                 ])
                 .arg_required_else_help(false)
@@ -634,15 +655,18 @@ mod test {
     // Requirements: recognition-compiler-names, cli-configuration-file
     #[test]
     fn test_semantic_print_compilers_rejects_config() {
-        // arrange
-        let execution = vec!["bear", "-c", "~/bear.yaml", "semantic", "--print-compilers"];
+        for execution in [
+            vec!["bear", "-c", "~/bear.yaml", "semantic", "--print-compilers"],
+            vec!["bear", "semantic", "--print-compilers", "-c", "~/bear.yaml"],
+        ] {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches);
 
-        // act
-        let matches = cli().get_matches_from(execution);
-        let result = Arguments::try_from(matches);
-
-        // assert
-        assert!(matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)));
+            assert!(
+                matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)),
+                "case: {execution:?}"
+            );
+        }
     }
 
     #[test]
@@ -895,5 +919,39 @@ mod test {
         let result = overrides_of(execution);
 
         assert_eq!(result, vec![pair("a", "1"), pair("b", "2")]);
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_config_is_accepted_before_and_after_the_run_mode() {
+        let cases = [
+            vec!["bear", "-c", "a.yml", "semantic"],
+            vec!["bear", "semantic", "-c", "a.yml"],
+            vec!["bear", "semantic", "--config", "a.yml"],
+            vec!["bear", "-c", "a.yml", "parse-sh"],
+            vec!["bear", "parse-sh", "-c", "a.yml"],
+            vec!["bear", "parse-sh", "--config", "a.yml"],
+            vec!["bear", "-c", "a.yml", "intercept", "-o", "e.json", "--", "make"],
+            vec!["bear", "intercept", "-o", "e.json", "-c", "a.yml", "--", "make"],
+            vec!["bear", "intercept", "-o", "e.json", "--config", "a.yml", "--", "make"],
+            vec!["bear", "-c", "a.yml", "--", "make"],
+        ];
+
+        for execution in cases {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches);
+
+            assert_eq!(result.unwrap().config, Some("a.yml".to_string()), "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-configuration-file, cli-exit-codes
+    #[test]
+    fn test_config_given_before_and_after_the_run_mode_is_rejected() {
+        let matches = cli().get_matches_from(vec!["bear", "-c", "a.yml", "semantic", "-c", "b.yml"]);
+
+        let result = Arguments::try_from(matches);
+
+        assert!(matches!(result, Err(ParseError::ConfigGivenTwice)));
     }
 }

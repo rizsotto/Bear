@@ -3094,6 +3094,31 @@ fn listing_compilers_rejects_an_override() -> Result<()> {
     Ok(())
 }
 
+// Requirements: cli-configuration-file
+#[test]
+fn named_file_is_read_when_given_after_the_run_mode() -> Result<()> {
+    let env = TestEnvironment::new("config_after_run_mode")?;
+    write_at(&env.test_dir().join("build/conf.yml"), KEEP_MISSING)?;
+
+    let result = run_in_build_dir_after(&env, &[], &["--config", "conf.yml"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn naming_the_file_before_and_after_the_run_mode_is_a_usage_error() -> Result<()> {
+    let env = TestEnvironment::new("config_twice")?;
+    write_at(&env.test_dir().join("build/conf.yml"), KEEP_MISSING)?;
+
+    let result = run_in_build_dir_after(&env, &["--config", "conf.yml"], &["--config", "conf.yml"], None)?;
+
+    assert_eq!(result.status.code(), Some(2), "{}", stderr_of(&result));
+    Ok(())
+}
+
 // Requirements: cli-configuration-file, cli-exit-codes
 #[test]
 fn listing_compilers_rejects_a_named_file_as_a_usage_error() -> Result<()> {
