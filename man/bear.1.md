@@ -454,8 +454,31 @@ matches one of them is dropped. The syntax is the one of
 it runs instead. A masquerade path such as `/usr/lib/ccache/gcc` is
 valid, because its file name is a compiler. A match is by file name for
 now. This key does not change what gets wrapped.
-- **sources.include**, **sources.exclude**: Lists of source paths to keep
-or drop. Not supported yet: a non-empty list is an error.
+- **sources.include**, **sources.exclude**: Lists of rules that keep or
+drop an entry by the path of its source file. A relative `file` is joined
+to the entry's `directory` first, and `.` and `..` are folded by text. A
+rule is one of three forms. A path (it has a `/`) names a file or a
+directory and matches it and everything below it, by whole components.
+A pattern holds `*`, `?` or `[`; without a `/` it matches the base name,
+with a `/` it matches the full path or a parent directory. A `*` or `?`
+does not cross a `/`; a `**` component does. A bare name (no `/`, no
+pattern character) matches a file or directory of that name at any
+depth, also in the directories above the project: `build` drops every
+file of a project checked out under `/build`. To mean one directory,
+write its path. Paths decide first: of the path rules that contain the file, the
+deepest one decides, an include rule keeps it and an exclude rule drops
+it, whatever the order of the lists. A non-empty include list drops
+every file outside it: a file no path rule contains is dropped, and kept
+otherwise. Patterns
+and bare names are allowed in the exclude list only. They run after the
+paths, drop a file the paths kept, and no include rule brings it back.
+Matching is case-sensitive on every platform and does not touch the file
+system: symlinks are not resolved. Paths are compared after
+`entry.paths` formatting and before remapping. An empty item, a
+malformed pattern, a pattern or a name in the include list, or the same
+path in both lists is an error. Relative paths and relative patterns
+with a `/` are not supported yet and are an error; write absolute paths
+or patterns that start with `**/`.
 - **duplicates**: A list of entry fields to compare (`file`,
 `arguments`, `directory`, `command`, `output`). Two entries are
 duplicates when all of the configured fields match; the first occurrence

@@ -79,5 +79,5 @@ build's dependency files (option 2) for exact, cross-directory headers.
 ## References
 
 - [output-header-entries](../requirements/output-header-entries.md), the requirement this supports
-- [source-filter-last-match-wins](source-filter-last-match-wins.md), the source filter, which runs before header synthesis
+- [source-filter-deepest-path-wins](source-filter-deepest-path-wins.md), the source filter rules, which run before header synthesis
 - [compdb](https://github.com/Sarcasm/compdb), the sibling-cloning prior art

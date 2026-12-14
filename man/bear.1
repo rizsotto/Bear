@@ -510,9 +510,41 @@ because its file name is a compiler.
 A match is by file name for now.
 This key does not change what gets wrapped.
 .IP \(bu 2
-\f[B]sources.include\f[R], \f[B]sources.exclude\f[R]: Lists of source
-paths to keep or drop.
-Not supported yet: a non\-empty list is an error.
+\f[B]sources.include\f[R], \f[B]sources.exclude\f[R]: Lists of rules
+that keep or drop an entry by the path of its source file.
+A relative \f[CR]file\f[R] is joined to the entry\(cqs
+\f[CR]directory\f[R] first, and \f[CR].\f[R] and \f[CR]..\f[R] are
+folded by text.
+A rule is one of three forms.
+A path (it has a \f[CR]/\f[R]) names a file or a directory and matches
+it and everything below it, by whole components.
+A pattern holds \f[CR]*\f[R], \f[CR]?\f[R] or \f[CR][\f[R]; without a
+\f[CR]/\f[R] it matches the base name, with a \f[CR]/\f[R] it matches
+the full path or a parent directory.
+A \f[CR]*\f[R] or \f[CR]?\f[R] does not cross a \f[CR]/\f[R]; a
+\f[CR]**\f[R] component does.
+A bare name (no \f[CR]/\f[R], no pattern character) matches a file or
+directory of that name at any depth, also in the directories above the
+project: \f[CR]build\f[R] drops every file of a project checked out
+under \f[CR]/build\f[R].
+To mean one directory, write its path.
+Paths decide first: of the path rules that contain the file, the deepest
+one decides, an include rule keeps it and an exclude rule drops it,
+whatever the order of the lists.
+A non\-empty include list drops every file outside it: a file no path
+rule contains is dropped, and kept otherwise.
+Patterns and bare names are allowed in the exclude list only.
+They run after the paths, drop a file the paths kept, and no include
+rule brings it back.
+Matching is case\-sensitive on every platform and does not touch the
+file system: symlinks are not resolved.
+Paths are compared after \f[CR]entry.paths\f[R] formatting and before
+remapping.
+An empty item, a malformed pattern, a pattern or a name in the include
+list, or the same path in both lists is an error.
+Relative paths and relative patterns with a \f[CR]/\f[R] are not
+supported yet and are an error; write absolute paths or patterns that
+start with \f[CR]**/\f[R].
 .IP \(bu 2
 \f[B]duplicates\f[R]: A list of entry fields to compare
 (\f[CR]file\f[R], \f[CR]arguments\f[R], \f[CR]directory\f[R],

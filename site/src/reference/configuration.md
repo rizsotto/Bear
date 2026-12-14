@@ -131,9 +131,32 @@ missing and duplicate entries.
   `icecc`), bare or as a path, is an error: list the compiler it runs
   instead. A masquerade path such as `/usr/lib/ccache/gcc` is valid.
   Default: none.
-- **`filter.sources.include`**, **`filter.sources.exclude`**: source
-  paths to keep or drop. Not supported yet: a non-empty list is an
-  error.
+- **`filter.sources.include`**, **`filter.sources.exclude`**: rules that
+  keep or drop an entry by the path of its source file. A rule is one of
+  three forms:
+  - A path (has a `/`), such as `/usr/include`. It matches that file or
+    directory and everything below it, by whole components: `/p/src`
+    does not match `/p/srcx/a.c`.
+  - A pattern (holds `*`, `?` or `[`), such as `moc_*.cpp` or
+    `/p/generated/*.cpp`. Without a `/` it matches the base name. With a
+    `/` it matches the full path or a parent directory. A `*` does not
+    cross a `/`; a `**` component does, as in `**/gen/*.c`.
+  - A bare name (no `/`), such as `third_party`. It matches a file or
+    directory of that name at any depth, also in the directories above
+    the project: `build` drops every file of a project checked out
+    under `/build`. To mean one directory, write its path.
+
+  Paths decide first. Of the path rules that contain the file, the
+  deepest one decides: an include rule keeps it, an exclude rule drops
+  it. The order of the items does not matter. A file no path rule
+  contains is dropped when the include list is not empty, and kept
+  otherwise. Patterns and bare names go in the exclude list only. They
+  run after the paths and drop a file the paths kept; a deeper include
+  does not bring it back. Matching is case-sensitive on every platform.
+  It works on the path text: a relative `file` is joined to the entry's
+  `directory` and `.` and `..` are folded, and symlinks are not
+  resolved. Relative paths in rules are not supported yet and are an
+  error. Default: none.
 - **`filter.duplicates`**: list of entry fields to compare: `file`,
   `arguments`, `directory`, `command`, `output`. Two entries are
   duplicates when all configured fields match; the first occurrence is

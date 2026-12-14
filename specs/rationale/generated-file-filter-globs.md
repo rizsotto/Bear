@@ -10,8 +10,8 @@ hand-written code. Two shapes were considered:
 1. Bear ships built-in knowledge of common generator outputs and filters them
    automatically. This is wrong the day a project uses a generator Bear has
    never heard of, and it silently drops files a user may want kept.
-2. The user supplies filename patterns in configuration, mirroring the existing
-   directory-rule mechanism.
+2. The user supplies filename patterns in configuration, next to the path
+   rules.
 
 Glob matching needs a dependency. The candidates were `glob` (rust-lang owned,
 no transitive dependencies) and `globset` (faster, but pulls in
@@ -21,22 +21,23 @@ a bottleneck.
 
 ## Decision
 
-User-supplied glob rules, evaluated with the same last-match-wins semantics as
-the directory rules. Use the `glob` crate for its zero-transitive-dependency
-footprint. Split basename-vs-full-path matching on whether the pattern contains
-a path separator, following the gitignore convention so that users' intuition
-carries over.
+User-supplied glob rules in the exclude list. Patterns exclude only, and they
+run after the path decision, so a pattern drops a file the path rules kept
+([source-filter-deepest-path-wins](source-filter-deepest-path-wins.md)). Use
+the `glob` crate for its zero-transitive-dependency footprint, with `*` and `?`
+stopping at a `/`, and `**` as a whole component crossing any depth. Split
+base-name and full-path matching on whether the pattern contains a path
+separator, following the gitignore convention so that users' intuition carries
+over.
 
 ## Consequences
 
 There is no out-of-the-box filtering: a user writes two lines of configuration
-to exclude a generator's output. The man page carries the `moc`/protobuf recipes
-so the common cases are copy-paste. Directory rules and file-pattern rules
-compose (both must accept an entry), so the two mechanisms mix without
-surprising interactions. Revisit the `globset` choice only if profiling ever
-shows glob matching to be a real cost.
+to exclude a generator's output. A pattern cannot be re-included under a
+deeper included path. Revisit the `globset` choice only if profiling ever shows
+glob matching to be a real cost.
 
 ## References
 
 - [output-source-filter](../requirements/output-source-filter.md), the requirement this supports
-- [source-filter-last-match-wins](source-filter-last-match-wins.md), the directory rules whose semantics this mirrors
+- [source-filter-deepest-path-wins](source-filter-deepest-path-wins.md), the path rules that decide first

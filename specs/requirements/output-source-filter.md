@@ -1,6 +1,6 @@
 ---
 title: Source filtering by path, name and pattern
-status: accepted
+status: implemented
 ---
 
 ## Intent
@@ -127,4 +127,5 @@ Rules Bear rejects when it loads the configuration:
 ## Rationale
 
 - [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)
+- [Source filter: the deepest path wins](../rationale/source-filter-deepest-path-wins.md)
 - [Generated-file filtering uses user-supplied globs](../rationale/generated-file-filter-globs.md)

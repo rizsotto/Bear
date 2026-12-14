@@ -121,12 +121,8 @@ are an open set with many spellings, so a keep-list would silently drop
 every one the user did not foresee. Deciding which programs count is
 recognition's job, not a filter's.
 
-Source rules do not depend on order. Which rule decides follows from the
-paths: the deepest one wins. Ordered last-match is rejected because
-reordering changes the result and `--set` replaces a whole list, so a
-one-off rule has no place in the order. Fixed levels (include, exclude,
-exception) were rejected for their depth limit. Known limit: a name
-pattern cannot be re-included under an included path.
+Source rules do not depend on order: the deepest path wins. The reasons
+are in [source-filter-deepest-path-wins](source-filter-deepest-path-wins.md).
 
 Flag stripping and adding (`-march=*`, extra flags for a consumer) is not
 a config key. The database records what ran. A consumer fixes its own
@@ -172,6 +168,6 @@ the deepest path, files are never merged, and the schema breaks once, at
 - [output-missing-source-filter](../requirements/output-missing-source-filter.md), a default filter that is not a list
 - [event-file-defaults](event-file-defaults.md), the rule that files are named on the command line
 - [parse-sh-producer](parse-sh-producer.md), why a flag must not pick the product
-- [source-filter-last-match-wins](source-filter-last-match-wins.md), the ordered rule this replaces
+- [source-filter-deepest-path-wins](source-filter-deepest-path-wins.md), the decision on source rule precedence
 - [config-schema-version](config-schema-version.md), the one schema break and the version rule
 - [append-default-migration](append-default-migration.md), the flag that names the old default
