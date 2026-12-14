@@ -4,8 +4,8 @@
 
 Semantic mode reads a compilation database as well as an events file.
 Each entry is turned into the compiler call it records and goes through
-the same steps as an intercepted call. Why unrecognized compilers are
-kept as written is in
+the same steps as an intercepted call, so an unrecognized compiler gives
+nothing, as in
 [cli-and-config-design](cli-and-config-design.md). An entry is not an
 execution, though. It has no environment, its `directory` may be
 relative, and it may hold a `command` string instead of an argument
@@ -74,5 +74,5 @@ invalid.
 
 - [input-compilation-database](../requirements/input-compilation-database.md), the requirement this supports
 - [output-env-derived-flags](../requirements/output-env-derived-flags.md), the flags an empty environment leaves out
-- [cli-and-config-design](cli-and-config-design.md), why unrecognized compilers are kept
+- [cli-and-config-design](cli-and-config-design.md), why one recognition rule serves every mode
 - [no-relative-directory-format](no-relative-directory-format.md), why the resolved directory is written

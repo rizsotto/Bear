@@ -163,14 +163,13 @@ is taken against the folder that holds the input file, or the current
 directory for standard input, and the resolved directory is written.
 Flags the producer's compiler took from the environment do not show up.
 
-: An entry whose compiler Bear does not recognize is kept as written,
-with its `directory`, `file`, arguments and `output`, apart from a
-launcher in front, which is dropped. It passes the source lists, the
-missing-source check, duplicate detection and the path format like any
-other entry, and the `filter.tools.exclude` list drops it by name. It
-gives no arguments to a header entry. This holds for database entries
-only: an unrecognized call in an event stream gives nothing. An entry
-with both `arguments` and `command`, or with neither, is invalid.
+: An entry whose compiler Bear does not recognize gives nothing, as an
+unrecognized call gives nothing in a build. To keep it, name the
+compiler in a `recognize` hint: the entry is then parsed as that family.
+A run that dropped such entries prints one warning at the end with the
+count and this hint, and `RUST_LOG=info` lists each one. A run that
+dropped none prints no such warning. An entry with both `arguments` and
+`command`, or with neither, is invalid.
 
 : A database with some invalid entries is read without them, and the
 end-of-run warning counts them. A database that is not valid JSON is

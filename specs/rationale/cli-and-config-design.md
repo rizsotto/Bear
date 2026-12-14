@@ -116,14 +116,19 @@ what to drop, and `intercept.wrap` only adds programs to the wrapped
 set. A filter never stops a program being wrapped, and a hint never
 drops an entry.
 
-Recognition is a separate job from filtering. An execution Bear does not
-recognize is not a compile, so it gives nothing. A database entry was a
-compile according to its producer, so when Bear reads one it keeps an
-unrecognized compiler's arguments as written. Only the tool exclude
-list drops it by name. The entry still passes the source lists, the
-missing-source check and duplicate removal. A `keep_as_is` or
-`verbatim` switch was rejected: it would be a second answer to a
-question the filter already answers.
+Recognition is a separate job from filtering, and one rule serves every
+mode: a call or entry whose compiler Bear does not recognize gives
+nothing. A database entry is read as the call it records, so it follows
+the rule a captured call follows. Keeping unrecognized entries as
+written was tried and rejected. It made `rewrite` answer differently
+from `bear -- make` for the same compiler, and it kept entries Bear
+could not parse, so header entries and flag handling skipped them. To
+keep one, the user names its compiler family in a `recognize` hint,
+which is the one home for that question. A `keep_as_is` or `verbatim`
+switch was rejected for the same reason: it would be a second answer to
+a question the hint already answers. Silent loss is the cost of this
+rule, so a run that dropped such entries prints one warning with the
+count and the hint to use, and each entry is logged at the info level.
 
 There is no list that keeps only named tools. The tools a build runs
 are an open set with many spellings, so a keep-list would silently drop
@@ -172,7 +177,7 @@ the deepest path, files are never merged, and the schema breaks once, at
 
 - [cli-configuration-file](../requirements/cli-configuration-file.md), config discovery
 - [output-append](../requirements/output-append.md), the append default
-- [input-compilation-database](../requirements/input-compilation-database.md), unrecognized compilers kept when a database is read
+- [input-compilation-database](../requirements/input-compilation-database.md), one recognition rule when a database is read
 - [output-source-filter](../requirements/output-source-filter.md), the source filter
 - [output-duplicate-detection](../requirements/output-duplicate-detection.md), a default filter that is not a list
 - [output-missing-source-filter](../requirements/output-missing-source-filter.md), a default filter that is not a list

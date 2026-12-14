@@ -16,8 +16,8 @@ database or an events file; Bear tells them apart.
 Bear takes each entry as the compiler call it records, run in its
 `directory`, and treats it as it treats an intercepted call: launchers
 dropped, recognition hints applied, flags parsed, entries rebuilt. An
-entry whose compiler Bear does not recognize is kept as written, and
-only a filter drops it.
+entry whose compiler Bear does not recognize gives no entry, as an
+unrecognized call gives none in a build. A recognition hint keeps it.
 
 ## Acceptance criteria
 
@@ -27,7 +27,7 @@ only a filter drops it.
   [Clang JSON Compilation Database specification](https://clang.llvm.org/docs/JSONCompilationDatabase.html)
   describes. Each object needs `directory`, `file`, and `arguments` or
   `command`. `output` is optional. Other keys are ignored, and no
-  output entry carries them, an entry kept as written included.
+  output entry carries them.
 - Bear tells a database from an events file
   ([`input-events-format`](input-events-format.md)) by its content,
   never by its file name. An input whose first non-blank character is
@@ -122,34 +122,25 @@ only a filter drops it.
 - **Given** the entry
   `{"directory": "/p", "file": "a.c", "arguments": ["iccarm", "--cpu", "Cortex-M4", "a.c", "-o", "a.o"], "output": "a.o"}`,
   no recognition hint for `iccarm`, and `/p/a.c` present, **when**
-  semantic mode reads it, **then** the output holds that entry with its
-  `directory`, `file`, arguments and `output` as written. Its paths are
-  formatted as any entry's ([`output-path-format`](output-path-format.md)).
-- **Given** the same entry written with `command` instead of
-  `arguments`, **when** semantic mode reads it, **then** the command is
-  split into words as above, and the entry is written in the configured
-  form.
-- **Given** the same entry with `ccache` before `iccarm`, **when**
-  semantic mode reads it, **then** the output entry's arguments start at
-  `iccarm` and are otherwise as written.
+  semantic mode reads it, **then** it gives no entry. The same holds
+  for the entry written with `command` instead of `arguments`, and with
+  `ccache` before `iccarm`.
 - **Given** the same entry and a recognition hint that names a family
   for `iccarm`, **when** semantic mode reads it, **then** it is parsed
-  with that family, as an entry of a recognized compiler.
-- **Given** the same entry and a tool exclude list that names `iccarm`,
-  **when** semantic mode reads it, **then** it gives no entry. That list
-  is owned by [`output-tool-filter`](output-tool-filter.md). No other
-  setting keeps or drops an entry for being unrecognized.
-- Such an entry passes the source lists
-  ([`output-source-filter`](output-source-filter.md)), the
-  missing-source check
-  ([`output-missing-source-filter`](output-missing-source-filter.md)),
-  and duplicate detection
-  ([`output-duplicate-detection`](output-duplicate-detection.md)) like
-  any other. It gives no arguments to a header entry
-  ([`output-header-entries`](output-header-entries.md)).
+  with that family, as an entry of a recognized compiler. A launcher in
+  front is dropped.
+- **Given** the entry with that hint and a tool exclude list that names
+  `iccarm`, **when** semantic mode reads it, **then** it gives no
+  entry. That list is owned by
+  [`output-tool-filter`](output-tool-filter.md).
+- **Given** a run that dropped entries for an unrecognized compiler,
+  **when** it ends, **then** Bear prints one warning on standard error
+  with the count of them and says that naming the compiler in a
+  recognition hint keeps it. Each dropped entry is logged at the info
+  level. A run that dropped none prints no such warning.
 - **Given** an events file with an `iccarm` call, **when** semantic mode
-  reads it, **then** that call gives no entry. Only an entry read from
-  a database is kept when its compiler is not recognized.
+  reads it, **then** that call gives no entry and no such warning is
+  printed, as in a build.
 
 ### Entries and databases Bear cannot read
 
@@ -188,7 +179,7 @@ mode, and the existing database read when appending
 
 ## Rationale
 
-- [One home per setting: unrecognized compilers in a database are kept](../rationale/cli-and-config-design.md)
+- [One home per setting: one recognition rule for every mode](../rationale/cli-and-config-design.md)
 - [Structured input is told apart by content; logs name their format](../rationale/log-parsers-instead-of-ptrace.md)
 - [No implicit event-file name: the reading mode takes standard input](../rationale/event-file-defaults.md)
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
