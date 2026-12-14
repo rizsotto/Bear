@@ -173,6 +173,8 @@ mod test {
         assert!(result.next().is_none());
     }
 
+    // Windows command-line rules split any string, so there is no bad value there.
+    #[cfg(not(windows))]
     #[test]
     fn load_on_bad_value() {
         let content = json!([

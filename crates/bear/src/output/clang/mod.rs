@@ -205,11 +205,17 @@ mod tests {
                 },
                 EntryError::CommandOrArgumentsArePresent,
             ),
-            (
+        ];
+        // Windows command-line rules split any string, so there is no bad command there.
+        #[cfg(not(windows))]
+        let cases = {
+            let mut cases = cases;
+            cases.push((
                 Entry::from_command_str("main.cpp", "\"unterminated", "/tmp", None),
                 EntryError::InvalidCommand(shell_words::ParseError),
-            ),
-        ];
+            ));
+            cases
+        };
 
         for (entry, expected_error) in cases {
             let err = entry.validate().unwrap_err();

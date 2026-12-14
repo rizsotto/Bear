@@ -108,6 +108,8 @@ mod tests {
     }
 
     // Requirements: output-tool-filter
+    // Windows command-line rules split any string, so there is no bad value there.
+    #[cfg(not(windows))]
     #[test]
     fn a_command_that_cannot_be_split_is_accepted() {
         let sut = Entry::from_command_str("k.cu", "nvcc -c 'k.cu", "/work", None);
