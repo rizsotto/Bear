@@ -2532,9 +2532,11 @@ fn named_config_starts_relative_rules_at_its_own_directory() -> Result<()> {
 #[test]
 fn base_replaces_the_directory_of_the_file() -> Result<()> {
     let env = TestEnvironment::new("config_base_anchor")?;
-    // Canonical for the macOS /var symlink, without the Windows verbatim prefix.
-    let root = std::fs::canonicalize(env.test_dir())?.display().to_string();
-    let other = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root)).join("other");
+    // Canonical for the macOS /var symlink. Not on Windows: canonicalize there
+    // expands 8.3 names (RUNNER~1) that the build's paths keep.
+    let root =
+        if cfg!(windows) { env.test_dir().to_path_buf() } else { std::fs::canonicalize(env.test_dir())? };
+    let other = root.join("other");
     write_at(
         &env.test_dir().join("bear.yml"),
         &format!(
