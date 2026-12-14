@@ -466,13 +466,19 @@ Every way an entry can be dropped. A list a filter does not name drops
 nothing. `duplicates` and `missing_sources` are not lists of patterns, so
 they carry defaults.
 
-- **tools.exclude**: A list of names or paths. An entry whose compiler
-matches one of them is dropped. The syntax is the one of
-`recognize.match`. An item that is a launcher (`ccache`, `distcc`,
-`sccache`, `icecc`), bare or as a path, is an error: list the compiler
-it runs instead. A masquerade path such as `/usr/lib/ccache/gcc` is
-valid, because its file name is a compiler. A match is by file name for
-now. This key does not change what gets wrapped.
+- **tools.exclude**: A list of names, name patterns or paths. An entry
+whose tool matches one of them is dropped. The tool is the compiler as
+recorded, or the compiler after a launcher (`ccache nvcc -c k.cu` is
+`nvcc`). The syntax is the one of `recognize.match`, with one
+difference: a path matches only that path, never another call of the
+same file name, and not the bare name. A name or a name pattern matches
+the file name in any directory. The list also applies to entries read
+from an existing database when appending. An item that is a launcher
+(`ccache`, `distcc`, `sccache`, `icecc`), bare or as a path, is an
+error: list the compiler it runs instead. A masquerade path such as
+`/usr/lib/ccache/gcc` is valid, because its file name is a compiler,
+and it matches entries recorded with that path. This key does not change
+what gets wrapped.
 - **sources.include**, **sources.exclude**: Lists of rules that keep or
 drop an entry by the path of its source file. A relative `file` is joined
 to the entry's `directory` first, and `.` and `..` are folded by text. A

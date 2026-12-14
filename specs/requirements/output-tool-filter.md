@@ -1,6 +1,6 @@
 ---
 title: Dropping the entries of named tools
-status: accepted
+status: implemented
 ---
 
 ## Intent
@@ -25,6 +25,9 @@ never changes one. It is off by default.
   name, a name pattern, or a path. That matching is owned by
   `recognition-compiler-names`, and so is the load error for a path
   with a pattern character.
+- **Given** a tool exclude list with a path, **when** a build runs a
+  tool with the same file name from another path, or by its bare name,
+  **then** that entry is kept. A path matches only that path.
 - **Given** a tool exclude list with an item whose file name is a
   launcher name (any name Bear recognizes as a launcher,
   `recognition-compiler-launchers`), as a bare name such as `ccache` or

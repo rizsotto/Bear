@@ -143,12 +143,18 @@ A list a filter does not name drops nothing. `duplicates` and
 file with no `filter` section still drops entries whose source is
 missing and duplicate entries.
 
-- **`filter.tools.exclude`**: names or paths of tools. An entry whose
-  compiler matches one of them is dropped. The match is by file name for
-  now. An item that is a launcher (`ccache`, `distcc`, `sccache`,
-  `icecc`), bare or as a path, is an error: list the compiler it runs
-  instead. A masquerade path such as `/usr/lib/ccache/gcc` is valid.
-  Default: none.
+- **`filter.tools.exclude`**: names, name patterns or paths of tools. An
+  entry whose tool matches one of them is dropped. The tool is the
+  compiler as recorded, or the compiler after a launcher: `ccache nvcc -c
+  k.cu` is `nvcc`. The syntax is the one of `recognize.match`, with one
+  difference: a path matches only that path, never another call of the
+  same file name, and not the bare name. A name or a name pattern matches
+  the file name in any directory. The list also applies to entries read
+  from an existing database when appending. An item that is a launcher
+  (`ccache`, `distcc`, `sccache`, `icecc`), bare or as a path, is an
+  error: list the compiler it runs instead. A masquerade path such as
+  `/usr/lib/ccache/gcc` is valid, and matches entries recorded with that
+  path. Excluding a tool does not change what Bear wraps. Default: none.
 - **`filter.sources.include`**, **`filter.sources.exclude`**: rules that
   keep or drop an entry by the path of its source file. A rule is one of
   three forms:

@@ -524,15 +524,22 @@ A list a filter does not name drops nothing.
 \f[CR]duplicates\f[R] and \f[CR]missing_sources\f[R] are not lists of
 patterns, so they carry defaults.
 .IP \(bu 2
-\f[B]tools.exclude\f[R]: A list of names or paths.
-An entry whose compiler matches one of them is dropped.
-The syntax is the one of \f[CR]recognize.match\f[R].
+\f[B]tools.exclude\f[R]: A list of names, name patterns or paths.
+An entry whose tool matches one of them is dropped.
+The tool is the compiler as recorded, or the compiler after a launcher
+(\f[CR]ccache nvcc \-c k.cu\f[R] is \f[CR]nvcc\f[R]).
+The syntax is the one of \f[CR]recognize.match\f[R], with one
+difference: a path matches only that path, never another call of the
+same file name, and not the bare name.
+A name or a name pattern matches the file name in any directory.
+The list also applies to entries read from an existing database when
+appending.
 An item that is a launcher (\f[CR]ccache\f[R], \f[CR]distcc\f[R],
 \f[CR]sccache\f[R], \f[CR]icecc\f[R]), bare or as a path, is an error:
 list the compiler it runs instead.
 A masquerade path such as \f[CR]/usr/lib/ccache/gcc\f[R] is valid,
-because its file name is a compiler.
-A match is by file name for now.
+because its file name is a compiler, and it matches entries recorded
+with that path.
 This key does not change what gets wrapped.
 .IP \(bu 2
 \f[B]sources.include\f[R], \f[B]sources.exclude\f[R]: Lists of rules
