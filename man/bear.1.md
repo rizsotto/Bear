@@ -158,7 +158,8 @@ turns out to be empty, a warning is printed on standard error.
 run in its `directory`, with no environment, and treats it like an
 intercepted call: a launcher is dropped, the `recognize` hints apply,
 the flags are parsed, and the entries are rebuilt in the configured
-form. A `command` is split as POSIX shell words. A relative `directory`
+form. A `command` is split as POSIX shell words, or with the Windows
+command-line rules when Bear runs on Windows. A relative `directory`
 is taken against the folder that holds the input file, or the current
 directory for standard input, and the resolved directory is written.
 Flags the producer's compiler took from the environment do not show up.
@@ -378,7 +379,8 @@ objects with the following fields.
 Bear prefers it over `command` because it avoids shell-escaping issues.
 
 **command**
-: The compilation command as a single shell-escaped string (written
+: The compilation command as a single string, quoted with POSIX
+shell rules, or the Windows command-line rules on Windows (written
 instead of `arguments` when `entry.fields.arguments.write_as` is
 `command`).
 

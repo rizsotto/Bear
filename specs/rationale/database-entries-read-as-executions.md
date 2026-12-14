@@ -39,14 +39,13 @@ is relative to. Options considered:
 
 Splitting a `command`. Options considered:
 
-- Windows quoting when Bear runs on Windows. Rejected for now: Bear
-  writes `command` with POSIX quoting on every platform, so a file Bear
-  wrote would not read back the same on Windows. It also needs a second
-  tokenizer.
-- POSIX shell words everywhere, the split the entry validator and the
-  tool filter already use. Chosen. A `command` written with Windows
-  quoting, as CMake writes on Windows, loses its backslashes. That is a
-  known limitation; an entry with `arguments` is not affected.
+- POSIX shell words everywhere. Rejected: a `command` written with
+  Windows quoting, as CMake writes on Windows, would lose its
+  backslashes.
+- Follow Clang's reader: POSIX shell words on POSIX hosts, the Windows
+  command-line rules on Windows. Chosen. Most consumers of a database
+  use Clang's reader, so Bear reads a file as they do. A Windows tool
+  writes `command` with Windows quoting.
 
 An entry with both `arguments` and `command`. Clang tools accept it and
 use `arguments`. Bear already treats it as invalid when it reads the
@@ -58,16 +57,17 @@ it.
 
 A database entry is read as a call with an empty environment, run in
 its `directory`, which a relative value takes against the database
-file's folder. A `command` is split as POSIX shell words on every
-platform. An entry with both `arguments` and `command` is skipped as
+file's folder. A `command` is written and split with one rule per host: POSIX shell
+words on a POSIX host, the Windows command-line rules on Windows. An entry with both `arguments` and `command` is skipped as
 invalid.
 
 ## Consequences
 
 - Rewriting a database Bear wrote gives the same database.
 - Flags the producer took from its environment are not recovered.
-- Windows databases that use `command` lose backslashes. Revisit on a
-  user report, together with how Bear writes `command` on Windows.
+- One quoting rule per host serves the writer, the validator, the tool
+  filter and the reader, so a database Bear wrote reads back the same
+  on every platform, and Clang's reader gets the same arguments.
 - Revisit the entry with both fields if a common producer writes it.
 
 ## References

@@ -99,10 +99,15 @@ unrecognized call gives none in a build. A recognition hint keeps it.
 - **Given** an entry whose `command` is `gcc -DNAME="a b" -c a.c`,
   **when** semantic mode reads it with the default configuration,
   **then** the output entry carries the arguments
-  `["gcc", "-DNAME=a b", "-c", "a.c"]` and no `command`. A `command` is
-  split as POSIX shell words on every platform, the rule
+  `["gcc", "-DNAME=a b", "-c", "a.c"]` and no `command`. On a
+  non-Windows host a `command` is split as POSIX shell words, the rule
   [`output-json-compilation-database`](output-json-compilation-database.md)
-  uses to write one.
+  uses to write one. On a Windows host it is split with the Windows
+  command-line rules, as Clang's own reader does.
+- **Given** a Windows host and an entry whose `command` is
+  `cl /DNAME="a b" /c C:\src\a.c`, **when** semantic mode reads it,
+  **then** the arguments are `cl`, `/DNAME=a b`, `/c` and `C:\src\a.c`:
+  a backslash is literal unless a double quote follows it.
 - **Given** an entry with the arguments `ccache gcc -c a.c`, **when**
   semantic mode reads it, **then** the output entry's arguments are
   `gcc -c a.c`.
@@ -171,9 +176,6 @@ mode, and the existing database read when appending
 - An entry records no environment. Flags the producer's compiler took
   from the environment (an include path variable, for example) do not
   show up in the output.
-- A `command` written with Windows quoting, with backslashes in its
-  paths as CMake writes on Windows, is split as POSIX shell words, so
-  the backslashes are lost. An entry with `arguments` is not affected.
 - An entry with both `arguments` and `command` is skipped, though Clang
   tools accept it and use `arguments`.
 

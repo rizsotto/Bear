@@ -40,11 +40,15 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 - **Given** the command-string format is selected and a compiler call
   with the argument `-DNAME="hello"`, **when** Bear writes the entry,
   **then** the entry carries `command` and no `arguments`. The value is
-  the argument list joined with POSIX shell quoting (single- or
-  double-quoted, both are valid) and then JSON-encoded, so in the file
-  that argument reads `'-DNAME=\"hello\"'` or
-  `\"-DNAME=\\\"hello\\\"\"`. JSON-decoding and then shell-word
-  splitting gives back the original argument list.
+  the argument list joined with the quoting rule of the host, and then
+  JSON-encoded. On a non-Windows host that is POSIX shell quoting
+  (single- or double-quoted, both are valid), so in the file that
+  argument reads `'-DNAME=\"hello\"'` or
+  `\"-DNAME=\\\"hello\\\"\"`. On Windows it is the Windows
+  command-line quoting, so the argument reads `\"-DNAME=\\\"hello\\\"\"`
+  with the quotes escaped by backslashes. JSON-decoding and then
+  splitting with the same rule, the one Clang's reader uses on that host,
+  gives back the original argument list.
 - **Given** an execution whose compiler is spelled `gcc` (a bare name)
   or `/usr/bin/gcc` (a path), **when** Bear writes the entry, **then**
   `arguments[0]` is that spelling, unchanged. The output stage never
@@ -60,8 +64,8 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   entries after it are still written. An entry fails validation when:
   - its `file` or `directory` is empty;
   - it has both `command` and `arguments`, or neither;
-  - its `command` cannot be split as POSIX shell words (for example the
-    unterminated quote in `cc -c "src.c`).
+  - its `command` cannot be split with the rule of the host (for example
+    the unterminated quote in `cc -c "src.c` on a non-Windows host).
 - **Given** a build whose entries are all valid but one with an empty
   `directory`, **when** Bear writes the output, **then** the valid
   entries appear unchanged. The exit code is owned by `cli-exit-codes`.

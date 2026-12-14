@@ -162,7 +162,8 @@ in its \f[CR]directory\f[R], with no environment, and treats it like an
 intercepted call: a launcher is dropped, the \f[CR]recognize\f[R] hints
 apply, the flags are parsed, and the entries are rebuilt in the
 configured form.
-A \f[CR]command\f[R] is split as POSIX shell words.
+A \f[CR]command\f[R] is split as POSIX shell words, or with the Windows
+command\-line rules when Bear runs on Windows.
 A relative \f[CR]directory\f[R] is taken against the folder that holds
 the input file, or the current directory for standard input, and the
 resolved directory is written.
@@ -415,9 +416,10 @@ This is the default; Bear prefers it over \f[CR]command\f[R] because it
 avoids shell\-escaping issues.
 .TP
 \f[B]command\f[R]
-The compilation command as a single shell\-escaped string (written
-instead of \f[CR]arguments\f[R] when
-\f[CR]entry.fields.arguments.write_as\f[R] is \f[CR]command\f[R]).
+The compilation command as a single string, quoted with POSIX shell
+rules, or the Windows command\-line rules on Windows (written instead of
+\f[CR]arguments\f[R] when \f[CR]entry.fields.arguments.write_as\f[R] is
+\f[CR]command\f[R]).
 .TP
 \f[B]output\f[R]
 The file produced by the compilation (optional).
