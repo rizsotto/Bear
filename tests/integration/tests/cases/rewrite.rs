@@ -772,3 +772,212 @@ fn rewriting_into_another_file_still_merges_its_existing_content() -> Result<()>
     assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
     Ok(())
 }
+
+fn cmake_entry(env: &TestEnvironment, file: &str, extra: &[&str]) -> Value {
+    let mut arguments = vec!["gcc", "-c", file];
+    arguments.extend_from_slice(extra);
+    json!({ "directory": directory(env), "file": file, "arguments": arguments })
+}
+
+fn rewrite_with(env: &TestEnvironment, config: &str) -> Result<Vec<String>> {
+    let config = env.create_config(config)?;
+    env.run_bear_success(&["--config", config.to_str().unwrap(), VERB, "-i", "db.json", "-o", "out.json"])?;
+    let mut files: Vec<String> = entries_of(env, "out.json")?
+        .iter()
+        .map(|entry| entry["file"].as_str().unwrap().to_string())
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn vendored_database(env: &TestEnvironment) -> Result<()> {
+    env.create_source_files(&[
+        ("src/main.c", ""),
+        ("src/gen_a.c", ""),
+        ("third_party/zlib/inflate.c", ""),
+        ("third_party/dep.c", ""),
+    ])?;
+    write_database(
+        env,
+        "db.json",
+        &[
+            cmake_entry(env, "src/main.c", &[]),
+            cmake_entry(env, "src/gen_a.c", &[]),
+            cmake_entry(env, "third_party/zlib/inflate.c", &[]),
+            cmake_entry(env, "third_party/dep.c", &[]),
+        ],
+    )
+}
+
+// Requirements: output-header-entries, input-compilation-database
+#[test]
+fn siblings_synthesis_runs_on_a_database_bear_did_not_write() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_headers_siblings")?;
+    env.create_source_files(&[("src/main.c", ""), ("src/util.h", "")])?;
+    let donor = cmake_entry(&env, "src/main.c", &["-Wall"]);
+    write_database(&env, "db.json", &[donor])?;
+
+    let files = rewrite_with(&env, "schema: 5\nheaders:\n  from: siblings\n")?;
+
+    assert_eq!(files, vec!["src/main.c", "src/util.h"]);
+    let db = env.load_compilation_database("out.json")?;
+    db.assert_contains(
+        &CompilationEntryMatcher::new()
+            .file("src/util.h")
+            .directory(directory(&env))
+            .arguments(["gcc", "-c", "src/util.h", "-Wall"].map(String::from).to_vec()),
+    )?;
+    Ok(())
+}
+
+// Requirements: output-header-entries, input-compilation-database
+#[test]
+fn dependency_file_synthesis_runs_on_a_database_bear_did_not_write() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_headers_dep_files")?;
+    env.create_source_files(&[
+        ("src/main.c", ""),
+        ("src/util.h", ""),
+        ("include/api.h", ""),
+        ("src/other.h", ""),
+        ("main.d", "main.o: src/main.c src/util.h include/api.h /usr/include/stdio.h\n"),
+    ])?;
+    let donor = cmake_entry(&env, "src/main.c", &["-MD", "-MF", "main.d", "-o", "main.o"]);
+    write_database(&env, "db.json", &[donor])?;
+
+    let files = rewrite_with(&env, "schema: 5\nheaders:\n  from: dependency-files\n")?;
+
+    assert_eq!(files, vec!["include/api.h", "src/main.c", "src/util.h"]);
+    let db = env.load_compilation_database("out.json")?;
+    db.assert_contains(
+        &CompilationEntryMatcher::new()
+            .file("include/api.h")
+            .directory(directory(&env))
+            .arguments(["gcc", "-c", "include/api.h", "-MD", "-MF", "main.d"].map(String::from).to_vec()),
+    )?;
+    Ok(())
+}
+
+// Requirements: output-header-entries, input-compilation-database
+#[test]
+fn dependency_file_synthesis_reads_a_command_form_database_as_donors() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_headers_dep_files_command")?;
+    env.create_source_files(&[
+        ("src/main.c", ""),
+        ("src/util.h", ""),
+        ("main.d", "main.o: src/main.c src/util.h\n"),
+    ])?;
+    let donor = json!({
+        "directory": directory(&env),
+        "file": "src/main.c",
+        "command": "gcc -c src/main.c -MD -MF main.d -o main.o"
+    });
+    write_database(&env, "db.json", &[donor])?;
+
+    let files = rewrite_with(&env, "schema: 5\nheaders:\n  from: dependency-files\n")?;
+
+    assert_eq!(files, vec!["src/main.c", "src/util.h"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, input-compilation-database
+#[test]
+fn relative_include_and_exclude_rules_are_anchored_at_the_config_file() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_relative_paths")?;
+    vendored_database(&env)?;
+
+    let files = rewrite_with(
+        &env,
+        "schema: 5\nfilter:\n  sources:\n    include: [./src]\n    exclude: [./third_party]\n",
+    )?;
+
+    assert_eq!(files, vec!["src/gen_a.c", "src/main.c"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, input-compilation-database
+#[test]
+fn a_relative_exclude_alone_drops_the_vendored_tree() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_relative_exclude")?;
+    vendored_database(&env)?;
+
+    let files = rewrite_with(&env, "schema: 5\nfilter:\n  sources:\n    exclude: [./third_party]\n")?;
+
+    assert_eq!(files, vec!["src/gen_a.c", "src/main.c"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, input-compilation-database
+#[test]
+fn a_bare_name_exclude_matches_at_any_depth() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_bare_name")?;
+    vendored_database(&env)?;
+
+    let files = rewrite_with(&env, "schema: 5\nfilter:\n  sources:\n    exclude: [third_party]\n")?;
+
+    assert_eq!(files, vec!["src/gen_a.c", "src/main.c"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, input-compilation-database
+#[test]
+fn a_pattern_exclude_drops_the_matching_sources() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_pattern")?;
+    vendored_database(&env)?;
+
+    let files = rewrite_with(&env, "schema: 5\nfilter:\n  sources:\n    exclude: ['gen_*.c']\n")?;
+
+    assert_eq!(files, vec!["src/main.c", "third_party/dep.c", "third_party/zlib/inflate.c"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, output-header-entries, input-compilation-database
+#[test]
+fn an_excluded_source_donates_no_header_entry() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_and_siblings")?;
+    env.create_source_files(&[
+        ("src/main.c", ""),
+        ("src/util.h", ""),
+        ("third_party/zlib.c", ""),
+        ("third_party/zlib.h", ""),
+    ])?;
+    write_database(
+        &env,
+        "db.json",
+        &[cmake_entry(&env, "src/main.c", &[]), cmake_entry(&env, "third_party/zlib.c", &[])],
+    )?;
+    let config = "schema: 5\nheaders:\n  from: siblings\nfilter:\n  sources:\n    exclude: [./third_party]\n";
+
+    let files = rewrite_with(&env, config)?;
+
+    assert_eq!(files, vec!["src/main.c", "src/util.h"]);
+    Ok(())
+}
+
+// Requirements: output-source-filter, output-header-entries, input-compilation-database
+#[test]
+fn an_excluded_source_donates_no_dependency_file_header() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_filter_and_dep_files")?;
+    env.create_source_files(&[
+        ("src/main.c", ""),
+        ("src/util.h", ""),
+        ("third_party/zlib.c", ""),
+        ("third_party/zlib.h", ""),
+        ("main.d", "main.o: src/main.c src/util.h\n"),
+        ("zlib.d", "zlib.o: third_party/zlib.c third_party/zlib.h\n"),
+    ])?;
+    write_database(
+        &env,
+        "db.json",
+        &[
+            cmake_entry(&env, "src/main.c", &["-MF", "main.d"]),
+            cmake_entry(&env, "third_party/zlib.c", &["-MF", "zlib.d"]),
+        ],
+    )?;
+    let config =
+        "schema: 5\nheaders:\n  from: dependency-files\nfilter:\n  sources:\n    exclude: [third_party]\n";
+
+    let files = rewrite_with(&env, config)?;
+
+    assert_eq!(files, vec!["src/main.c", "src/util.h"]);
+    Ok(())
+}
