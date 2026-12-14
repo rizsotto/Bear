@@ -126,7 +126,7 @@ impl Mode {
 
                 Ok(Self::Intercept(intercept, input))
             }
-            args::Mode::Rewrite { inputs, output } => {
+            args::Mode::Rewrite { inputs, mut output } => {
                 log::debug!("Mode: replay events or a compilation database and semantic analysis");
 
                 // Before the output side exists: a missing input is the only complaint.
@@ -134,6 +134,10 @@ impl Mode {
                     .iter()
                     .map(|input| impls::InputReader::create(input, &context.current_directory))
                     .collect::<Result<Vec<_>, _>>()?;
+                // The output is already read as an input: merging it again
+                // would restore the entries this rewrite drops.
+                output.append &=
+                    !inputs.iter().any(|input| same_file(&context.current_directory, input, &output.path));
                 let suggest_no_local_lookups = true;
                 let consumer = impls::SemanticEventWriter::create(
                     output,
@@ -470,6 +474,18 @@ fn print_to_stdout(text: &str) -> ExitCode {
 fn events_when_interrupted(path: &Path) -> execution::WhenInterrupted {
     let warning = format!("the build was interrupted; {} holds the events captured so far", path.display());
     execution::WhenInterrupted { publish: true, warning }
+}
+
+/// Whether an input and the output name the same existing file. Standard
+/// input never does, and an output that does not exist has nothing to merge.
+fn same_file(current_directory: &Path, input: &Path, output: &Path) -> bool {
+    if is_stdio(input) {
+        return false;
+    }
+    match (current_directory.join(input).canonicalize(), current_directory.join(output).canonicalize()) {
+        (Ok(input), Ok(output)) => input == output,
+        _ => false,
+    }
 }
 
 /// An interrupted run that appends leaves the database as it was, so a

@@ -713,3 +713,62 @@ fn the_output_is_appended_to_by_default_and_replaced_on_request() -> Result<()> 
     }
     Ok(())
 }
+
+fn in_place_database(env: &TestEnvironment, name: &str) -> Result<()> {
+    env.create_source_files(&[("a.c", ""), ("b.c", ""), ("c.c", "")])?;
+    let unrecognized = json!({ "directory": directory(env), "file": "c.c", "arguments": ["iccarm", "c.c"] });
+    write_database(env, name, &[compile(env, "a.c"), unrecognized, compile(env, "b.c")])
+}
+
+fn assert_rewritten_in_place(env: &TestEnvironment, name: &str) -> Result<()> {
+    let entries = entries_of(env, name)?;
+    assert_eq!(entries, vec![compile(env, "a.c"), compile(env, "b.c")], "{entries:?}");
+    Ok(())
+}
+
+// Requirements: output-append, input-compilation-database
+#[test]
+fn rewriting_the_default_output_in_place_does_not_merge_it_back() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_in_place_default")?;
+    in_place_database(&env, "compile_commands.json")?;
+
+    env.run_bear_success(&[VERB, "-i", "compile_commands.json"])?;
+
+    assert_rewritten_in_place(&env, "compile_commands.json")
+}
+
+// Requirements: output-append, input-compilation-database
+#[test]
+fn rewriting_a_named_output_in_place_does_not_merge_it_back() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_in_place_named")?;
+    in_place_database(&env, "db.json")?;
+
+    env.run_bear_success(&[VERB, "-i", "./db.json", "-o", "db.json"])?;
+
+    assert_rewritten_in_place(&env, "db.json")
+}
+
+// Requirements: output-append, input-compilation-database
+#[test]
+fn rewriting_in_place_with_overwrite_gives_the_same_result() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_in_place_overwrite")?;
+    in_place_database(&env, "compile_commands.json")?;
+
+    env.run_bear_success(&[VERB, "-i", "compile_commands.json", "--overwrite"])?;
+
+    assert_rewritten_in_place(&env, "compile_commands.json")
+}
+
+// Requirements: output-append
+#[test]
+fn rewriting_into_another_file_still_merges_its_existing_content() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_other_output_merges")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    write_database(&env, "in.json", &[compile(&env, "a.c")])?;
+    write_database(&env, "out.json", &[compile(&env, "b.c")])?;
+
+    env.run_bear_success(&[VERB, "-i", "in.json", "-o", "out.json"])?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
+    Ok(())
+}
