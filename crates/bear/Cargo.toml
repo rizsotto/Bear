@@ -27,6 +27,7 @@ serde-saphyr.workspace = true
 clap.workspace = true
 log.workspace = true
 shell-words.workspace = true
+glob.workspace = true
 libc.workspace = true
 strsim.workspace = true
 

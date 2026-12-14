@@ -54,8 +54,10 @@
 
 // Re-Export the types and the loader module content.
 pub use loader::{ConfigError, Loader};
+pub(crate) use source_rule::SourceRule;
 pub use types::*;
 mod keys;
 mod loader;
+mod source_rule;
 mod types;
 mod validation;

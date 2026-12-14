@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use super::SourceRule;
 use super::types::*;
 use thiserror::Error;
 
@@ -25,6 +26,12 @@ pub enum ValidationError {
     GlobInPath { key: &'static str, idx: usize, item: String },
     #[error("{what} is not supported yet")]
     NotSupportedYet { what: String },
+    #[error("{key}[{idx}]: '{item}' is a pattern or a name; the include list takes paths only")]
+    SourceRuleNotPath { key: &'static str, idx: usize, item: String },
+    #[error("{key}[{idx}]: '{item}' is not a valid pattern: {message}")]
+    BadSourcePattern { key: &'static str, idx: usize, item: String, message: String },
+    #[error("filter.sources: '{path}' is in both the include and the exclude list")]
+    SourcePathInBothLists { path: String },
     #[error("base must be an absolute path: '{path}'")]
     BaseNotAbsolute { path: String },
     #[error("filter.duplicates is empty; list at least one field")]
@@ -91,6 +98,7 @@ impl Validator<Main> for Main {
         extend_with(&mut errors, check_hints(&config.recognize));
         extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
         extend_with(&mut errors, check_not_supported_yet(config));
+        extend_with(&mut errors, check_source_rules(&config.filter.sources));
         extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
         extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
         extend_with(&mut errors, Paths::validate(&config.entry.paths));
@@ -164,11 +172,7 @@ fn check_tool_names(items: &[String]) -> Result<(), ValidationError> {
 
 /// The keys that are read for their shape only, until the stages behind them land.
 fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
-    let lists = [
-        ("filter.sources.include", &config.filter.sources.include),
-        ("filter.sources.exclude", &config.filter.sources.exclude),
-        ("intercept.wrap", &config.intercept.wrap),
-    ];
+    let lists = [("intercept.wrap", &config.intercept.wrap)];
     let mut errors = Vec::new();
     for (key, items) in lists {
         if let Some(idx) = items.iter().position(String::is_empty) {
@@ -178,6 +182,57 @@ fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
         }
     }
     collapse(errors)
+}
+
+/// The include list holds paths. Both lists hold well-formed rules, and no
+/// path is in both. Relative paths wait for bear-7lb.6, which anchors them.
+fn check_source_rules(sources: &SourceFilter) -> Result<(), ValidationError> {
+    let mut errors = Vec::new();
+    let mut paths: [Vec<std::path::PathBuf>; 2] = [Vec::new(), Vec::new()];
+    let lists = [
+        ("filter.sources.include", &sources.include, true),
+        ("filter.sources.exclude", &sources.exclude, false),
+    ];
+    for (list, (key, items, paths_only)) in lists.into_iter().enumerate() {
+        for (idx, item) in items.iter().enumerate() {
+            if item.is_empty() {
+                errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
+                continue;
+            }
+            match SourceRule::parse(item) {
+                Err(error) => errors.push(ValidationError::BadSourcePattern {
+                    key,
+                    idx,
+                    item: item.clone(),
+                    message: error.to_string(),
+                }),
+                Ok(SourceRule::Path(path)) if !path.is_absolute() => {
+                    errors.push(ValidationError::NotSupportedYet {
+                        what: format!("{key}[{idx}]: '{item}' is relative; a relative path"),
+                    });
+                }
+                Ok(SourceRule::Path(path)) => paths[list].push(path),
+                Ok(SourceRule::Pattern { with_separator: true, .. }) if !is_absolute_pattern(item) => {
+                    errors.push(ValidationError::NotSupportedYet {
+                        what: format!("{key}[{idx}]: the relative pattern '{item}'"),
+                    });
+                }
+                Ok(_) if paths_only => {
+                    errors.push(ValidationError::SourceRuleNotPath { key, idx, item: item.clone() });
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+    for path in paths[0].iter().filter(|path| paths[1].contains(path)) {
+        errors.push(ValidationError::SourcePathInBothLists { path: path.display().to_string() });
+    }
+    collapse(errors)
+}
+
+/// A pattern with a separator is anchored when it starts at the root or with `**`.
+fn is_absolute_pattern(item: &str) -> bool {
+    std::path::Path::new(item).is_absolute() || item.starts_with("**")
 }
 
 fn check_duplicates(fields: &[OutputFields]) -> Result<(), ValidationError> {
@@ -308,7 +363,8 @@ mod tests {
     // Requirements: cli-configuration-file
     #[test]
     fn test_validate_base_must_be_absolute() {
-        let cases = [("/home/me/project", true), ("project", false)];
+        let absolute = if cfg!(windows) { r"C:\me\project" } else { "/home/me/project" };
+        let cases = [(absolute, true), ("project", false)];
 
         for (base, ok) in cases {
             let config = Main { base: Some(PathBuf::from(base)), ..Main::default() };
@@ -414,23 +470,77 @@ mod tests {
         }
     }
 
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_intercept_wrap_is_not_supported_yet() {
+        let config = Main {
+            intercept: Intercept { wrap: vec!["arm-none-eabi-gcc".to_string()], ..Intercept::default() },
+            ..Main::default()
+        };
+
+        let result = Main::validate(&config);
+
+        let message = result.expect_err("wrap").to_string();
+        assert!(message.contains("intercept.wrap") && message.contains("not supported yet"), "{message}");
+    }
+
     // Requirements: output-source-filter
     #[test]
-    fn test_source_lists_are_not_supported_yet() {
-        let cases = ["filter.sources.include", "filter.sources.exclude", "intercept.wrap"];
-
-        for key in cases {
-            let mut config = Main::default();
-            match key {
-                "filter.sources.include" => config.filter.sources.include = vec!["./src".to_string()],
-                "filter.sources.exclude" => config.filter.sources.exclude = vec!["./src".to_string()],
-                _ => config.intercept.wrap = vec!["arm-none-eabi-gcc".to_string()],
+    #[cfg(unix)]
+    fn test_check_source_rules() {
+        fn sources(include: &[&str], exclude: &[&str]) -> SourceFilter {
+            SourceFilter {
+                include: include.iter().map(|item| item.to_string()).collect(),
+                exclude: exclude.iter().map(|item| item.to_string()).collect(),
             }
+        }
 
-            let result = Main::validate(&config);
+        let cases: Vec<(&str, SourceFilter, Option<&str>)> = vec![
+            ("no rules", sources(&[], &[]), None),
+            ("paths", sources(&["/p/src", "/p/src/test/integration"], &["/p/src/test"]), None),
+            ("exclude pattern and name", sources(&[], &["moc_*.cpp", "third_party", "**/gen/*.c"]), None),
+            ("full-path pattern", sources(&[], &["/p/generated/*.cpp"]), None),
+            ("empty include", sources(&[""], &[]), Some("filter.sources.include[0]")),
+            ("empty exclude", sources(&[], &["/p", ""]), Some("filter.sources.exclude[1]")),
+            (
+                "pattern in include",
+                sources(&["moc_*.cpp"], &[]),
+                Some("filter.sources.include[0]: 'moc_*.cpp'"),
+            ),
+            (
+                "name in include",
+                sources(&["third_party"], &[]),
+                Some("filter.sources.include[0]: 'third_party'"),
+            ),
+            ("malformed pattern", sources(&[], &["/p/[abc"]), Some("filter.sources.exclude[0]: '/p/[abc'")),
+            ("same path in both", sources(&["/p/src"], &["/p/src/"]), Some("'/p/src'")),
+            ("same path after folding", sources(&["/p/src"], &["/p/x/../src"]), Some("'/p/src'")),
+            (
+                "relative path",
+                sources(&["./src"], &[]),
+                Some("filter.sources.include[0]: './src' is relative"),
+            ),
+            (
+                "relative exclude",
+                sources(&[], &["src/test"]),
+                Some("filter.sources.exclude[0]: 'src/test' is relative"),
+            ),
+            ("dot", sources(&["."], &[]), Some("is relative")),
+            ("dot dot", sources(&[], &[".."]), Some("is relative")),
+            ("relative pattern with a slash", sources(&[], &["src/*.c"]), Some("not supported yet")),
+        ];
 
-            let message = result.expect_err(key).to_string();
-            assert!(message.contains(key) && message.contains("not supported yet"), "{key}: {message}");
+        for (case, filter, expected) in cases {
+            let result = check_source_rules(&filter);
+
+            match (result, expected) {
+                (Ok(()), None) => {}
+                (Err(error), Some(text)) => {
+                    let message = error.to_string();
+                    assert!(message.contains(text), "{case}: {message}");
+                }
+                (other, _) => panic!("{case}: unexpected {other:?}"),
+            }
         }
     }
 

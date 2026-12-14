@@ -127,12 +127,14 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
         config.headers.as_ref().and_then(|headers| headers.from),
         Arc::clone(&stats),
     );
-    let source_filter_writer = FilteredOutputWriter::new(
-        synthesizer,
-        SourceEntryFilter::from(config.filter.missing_sources).with_statistics(Arc::clone(&stats)),
-        Arc::clone(&stats),
-        |s| &s.entries_filtered_by_source,
-    );
+    let source_filter = SourceEntryFilter::from(config.filter.missing_sources)
+        .with_statistics(Arc::clone(&stats))
+        .with_rules(&config.filter.sources)
+        .map_err(WriterCreationError::Configuration)?;
+    let source_filter_writer =
+        FilteredOutputWriter::new(synthesizer, source_filter, Arc::clone(&stats), |s| {
+            &s.entries_filtered_by_source
+        });
 
     Ok(source_filter_writer)
 }

@@ -22,6 +22,7 @@
 //! [`HeaderCollector`].
 
 use crate::config::HeaderStrategy;
+use crate::lexical::lexical_normalize;
 use crate::output::SerializationError;
 use crate::output::clang::Entry;
 use crate::output::statistics::OutputStatistics;
@@ -393,32 +394,6 @@ fn parse_make_prerequisites(content: &str) -> Vec<PathBuf> {
     }
 
     tokens
-}
-
-/// Lexically normalizes a path by folding `.` and `..` components without
-/// touching the filesystem. The dependency-files scope check relies on this so
-/// a `..` sequence cannot textually escape the working directory (e.g. a
-/// prerequisite of `../../shared/foo.h` resolving outside it must not pass the
-/// guard). Symlinks are deliberately not resolved: that needs disk access and
-/// would fail on directories the build has not created.
-fn lexical_normalize(path: &Path) -> PathBuf {
-    use std::path::Component;
-
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                } else {
-                    out.push("..");
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 /// Joins a directory prefix and a header file name into the header's path.

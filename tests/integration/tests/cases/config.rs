@@ -392,15 +392,14 @@ fn trim_run_drops_stale_entries_and_keeps_valid_ones() -> Result<()> {
 /// through the YAML config -> output pipeline path.
 // Requirements: output-source-filter
 #[test]
-#[ignore = "bear-7lb.5"]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
 fn source_directory_filter_config() -> Result<()> {
     let env = TestEnvironment::new("source_directory_filter")?;
 
-    // Four files across three directories: one top-level matched by `include ./src`,
-    // one excluded by `exclude ./src/test`, one re-included by a deeper
-    // `include ./src/test/integration`, and one outside every path rule (dropped,
+    // Four files across three directories: one top-level matched by `include src`,
+    // one excluded by `exclude src/test`, one re-included by a deeper
+    // `include src/test/integration`, and one outside every path rule (dropped,
     // because the include list is not empty).
     env.create_source_files(&[
         ("src/main.c", "int main() { return 0; }"),
@@ -418,7 +417,10 @@ fn source_directory_filter_config() -> Result<()> {
     .join("\n");
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    let config = r#"
+    let root = std::fs::canonicalize(env.test_dir())?;
+    let root = root.to_str().unwrap();
+    let config = format!(
+        r#"
 schema: 5
 
 intercept:
@@ -426,14 +428,15 @@ intercept:
 
 filter:
   sources:
-    include: [./src, ./src/test/integration]
-    exclude: [./src/test]
+    include: ["{root}/src", "{root}/src/test/integration"]
+    exclude: ["{root}/src/test"]
 
 entry:
   paths:
     directory: as-is
     file: as-is
-"#;
+"#
+    );
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
 
@@ -472,7 +475,6 @@ entry:
 /// hand-written sources, through the YAML config -> output pipeline path.
 // Requirements: output-source-filter
 #[test]
-#[ignore = "bear-7lb.5"]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
 fn source_file_pattern_filter_config() -> Result<()> {
@@ -526,6 +528,69 @@ entry:
     let excluded =
         db.entries().iter().any(|entry| entry.get("file").and_then(|v| v.as_str()) == Some("moc_window.cpp"));
     assert!(!excluded, "moc_window.cpp should have been excluded by the `moc_*.cpp` pattern rule");
+
+    Ok(())
+}
+
+/// Test that the source rules apply to the entries read back when appending, not
+/// only to the new ones.
+// Requirements: output-source-filter
+#[test]
+#[cfg(has_preload_library)]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn source_filter_applies_to_appended_entries() -> Result<()> {
+    let env = TestEnvironment::new("source_filter_appended_entries")?;
+    env.create_source_files(&[
+        ("a.c", "int a() { return 0; }"),
+        ("b.c", "int b() { return 0; }"),
+        ("c.c", "int c() { return 0; }"),
+    ])?;
+    let first = format!("{COMPILER_C_PATH} -c a.c -o a.o\n{COMPILER_C_PATH} -c b.c -o b.o");
+    let first_script = env.create_shell_script("first.sh", &first)?;
+    let second_script = env.create_shell_script("second.sh", &format!("{COMPILER_C_PATH} -c c.c -o c.o"))?;
+
+    env.run_bear_success(&[
+        "--output",
+        "compile_commands.json",
+        "--",
+        SHELL_PATH,
+        first_script.to_str().unwrap(),
+    ])?;
+    env.load_compilation_database("compile_commands.json")?.assert_count(2)?;
+
+    let root = std::fs::canonicalize(env.test_dir())?;
+    let config = format!(
+        r#"
+schema: 5
+
+filter:
+  sources:
+    exclude: ["{}"]
+
+entry:
+  paths:
+    directory: as-is
+    file: as-is
+"#,
+        root.join("a.c").to_str().unwrap()
+    );
+    let config_path = env.test_dir().join("config.yaml");
+    std::fs::write(&config_path, config)?;
+    env.run_bear_success(&[
+        "--output",
+        "compile_commands.json",
+        "--append",
+        "--config",
+        config_path.to_str().unwrap(),
+        "--",
+        SHELL_PATH,
+        second_script.to_str().unwrap(),
+    ])?;
+
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(2)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("b.c"))?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("c.c"))?;
 
     Ok(())
 }

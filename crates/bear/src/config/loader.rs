@@ -767,10 +767,10 @@ mod schema5_tests {
     }
 
     // The full example of ux/config-design.md 2.1, minus `entry.paths.remap`
-    // (bear-b1k.2) and with source lists left out (bear-7lb.5, "not supported
-    // yet" until then), so a drift in key names shows up here.
+    // (bear-b1k.2), so a drift in key names shows up here.
     // Requirements: cli-configuration-file
     #[test]
+    #[cfg(unix)]
     fn the_design_example_loads() {
         accepted(
             r#"
@@ -791,6 +791,9 @@ recognize:
 filter:
   tools:
     exclude: [nvcc]
+  sources:
+    include: [/home/me/project/src, /home/me/project/src/test/integration]
+    exclude: [/home/me/project/src/test, "moc_*.cpp", third_party]
   duplicates: [directory, file]
   missing_sources: drop
 

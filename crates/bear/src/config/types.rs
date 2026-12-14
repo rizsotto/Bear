@@ -184,8 +184,8 @@ pub struct ToolFilter {
     pub exclude: Vec<String>,
 }
 
-/// Keeps or drops entries by their source path. Not supported yet (bear-7lb.5):
-/// the lists are checked for their shape and must be empty.
+/// Keeps or drops entries by their source path. The include list holds paths;
+/// the exclude list holds paths, patterns and bare names (`SourceRule`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceFilter {
