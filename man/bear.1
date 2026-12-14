@@ -185,6 +185,17 @@ A database that is not valid JSON is read up to the break, with a
 warning.
 A database that is an empty JSON array gives an empty database and a
 warning.
+Give \f[CR]\-i\f[R] more than once to merge several inputs into one
+database.
+Each is told apart on its own, so databases and event files mix.
+Bear reads them in the order given, so the entries of an earlier input
+come before those of a later one.
+When two inputs hold the same file, \f[CR]filter.duplicates\f[R] decides
+which entry survives: with the default match, the earlier input\(cqs.
+Standard input may be one of them, but naming \f[CR]\-\f[R] twice is a
+usage error.
+When any input cannot be read, Bear reports it and writes nothing, and
+the previous output is unchanged.
 .TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:

@@ -102,7 +102,7 @@ bear rewrite [OPTIONS]
 
 | Flag | Description | Default |
 |---|---|---|
-| `-i, --input <FILE>` | Path of the compilation database or event file to read | `-` |
+| `-i, --input <FILE>` | Path of a compilation database or event file to read; repeat to merge several | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
 | `-a, --append` | Append result to an existing output file | - |
 | `--overwrite` | Overwrite an existing output file (the default) | - |
@@ -129,7 +129,7 @@ bear semantic [OPTIONS]
 
 | Flag | Description | Default |
 |---|---|---|
-| `-i, --input <FILE>` | Path of the compilation database or event file to read | `-` |
+| `-i, --input <FILE>` | Path of a compilation database or event file to read; repeat to merge several | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
 | `-a, --append` | Append result to an existing output file | - |
 | `--overwrite` | Overwrite an existing output file (the default) | - |

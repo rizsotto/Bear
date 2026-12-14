@@ -177,6 +177,15 @@ end-of-run warning counts them. A database that is not valid JSON is
 read up to the break, with a warning. A database that is an empty JSON
 array gives an empty database and a warning.
 
+: Give `-i` more than once to merge several inputs into one database.
+Each is told apart on its own, so databases and event files mix.
+Bear reads them in the order given, so the entries of an earlier input
+come before those of a later one. When two inputs hold the same file,
+`filter.duplicates` decides which entry survives: with the default
+match, the earlier input's. Standard input may be one of them, but
+naming `-` twice is a usage error. When any input cannot be read, Bear
+reports it and writes nothing, and the previous output is unchanged.
+
 **-o, \-\-output** *FILE*
 : Path of the compilation database to write (default:
 `compile_commands.json`). Pass `-` to write to standard output; that
