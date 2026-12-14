@@ -26,7 +26,7 @@ impl ToolEntryFilter {
 /// An entry with no readable word has no tool; the validation stage owns it.
 fn tool_of(entry: &Entry) -> Option<String> {
     let mut words = if entry.arguments.is_empty() {
-        shell_words::split(&entry.command).ok()?
+        crate::output::clang::command_line::split(&entry.command).ok()?
     } else {
         entry.arguments.clone()
     }

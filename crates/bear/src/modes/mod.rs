@@ -620,7 +620,7 @@ mod impls {
     /// environment. `None` when the entry has no word to run.
     pub(super) fn execution_of(entry: &output::clang::Entry, base: &Path) -> Option<intercept::Execution> {
         let arguments = if entry.arguments.is_empty() {
-            shell_words::split(&entry.command).ok()?
+            output::clang::command_line::split(&entry.command).ok()?
         } else {
             entry.arguments.clone()
         };
@@ -1337,6 +1337,22 @@ mod tests {
             );
             assert_eq!(from_command.working_dir, base.join("build"));
             assert!(from_command.environment.is_empty());
+        }
+
+        // Requirements: input-compilation-database
+        #[cfg(windows)]
+        #[test]
+        fn a_command_with_windows_quoting_becomes_the_right_arguments() {
+            let entry = serde_json::from_value::<crate::output::clang::Entry>(serde_json::json!({
+                "directory": "C:\\p",
+                "file": "a.c",
+                "command": r#"cl /DNAME="a b" /c C:\src\a.c"#
+            }))
+            .unwrap();
+
+            let result = impls::execution_of(&entry, Path::new("C:\\work")).unwrap();
+
+            assert_eq!(result.arguments, vec!["cl", "/DNAME=a b", "/c", r"C:\src\a.c"]);
         }
 
         // Requirements: input-compilation-database

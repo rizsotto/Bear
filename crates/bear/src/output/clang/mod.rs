@@ -6,12 +6,12 @@
 //! [JSON compilation database](https://clang.llvm.org/docs/JSONCompilationDatabase.html),
 //! along with the `EntryConverter` for creating entries from recognized calls.
 
+pub(crate) mod command_line;
 mod converter;
 mod json;
 mod path_format;
 pub(crate) mod serialization;
 
-use shell_words;
 use std::path;
 use thiserror::Error;
 
@@ -78,7 +78,7 @@ impl Entry {
         Entry {
             file: file.into(),
             arguments: Vec::default(),
-            command: shell_words::join(&arguments),
+            command: command_line::join(&arguments),
             directory: directory.into(),
             output: output.map(|o| o.into()),
         }
@@ -100,7 +100,7 @@ impl Entry {
             return Err(EntryError::CommandOrArgumentsArePresent);
         }
         if !self.command.is_empty() {
-            shell_words::split(&self.command)?;
+            command_line::split(&self.command)?;
         }
         Ok(())
     }

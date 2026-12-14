@@ -249,6 +249,27 @@ fn a_command_is_split_into_arguments() -> Result<()> {
     Ok(())
 }
 
+// Requirements: output-json-compilation-database, input-compilation-database
+#[test]
+fn a_written_command_is_read_back_as_the_same_arguments() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_command_round_trip")?;
+    env.create_source_files(&[("a.c", "")])?;
+    let arguments = ["gcc", r"-IC:\my dir\inc\", r#"-DNAME="a b""#, "-c", "a.c"];
+    let entry = json!({ "directory": directory(&env), "file": "a.c", "arguments": arguments });
+    write_database(&env, "db.json", std::slice::from_ref(&entry))?;
+    let config =
+        env.create_config("schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: command\n")?;
+    let config = config.to_str().unwrap();
+
+    env.run_bear_success(&["--config", config, VERB, "-i", "db.json", "-o", "command.json"])?;
+    let written = entries_of(&env, "command.json")?;
+    env.run_bear_success(&[VERB, "-i", "command.json", "-o", "back.json"])?;
+
+    assert!(written[0].get("command").is_some() && written[0].get("arguments").is_none());
+    assert_eq!(entries_of(&env, "back.json")?, vec![entry]);
+    Ok(())
+}
+
 // Requirements: input-compilation-database
 #[test]
 fn a_launcher_is_dropped() -> Result<()> {
