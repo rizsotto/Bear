@@ -13,6 +13,8 @@ use std::fmt;
 const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
 const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
+const MODE_CONFIG_SUBCOMMAND: &str = "config";
+const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
 /// Default for `parse-sh`'s and `semantic`'s `--input`: the `-` sentinel,
 /// meaning standard input, so these non-executing modes read a pipe with no
@@ -51,6 +53,7 @@ pub enum Mode {
     Combined { input: BuildCommand, output: BuildSemantic },
     ParseSh { input: ShScript, output: BuildSemantic },
     PrintCompilers,
+    ConfigInit,
 }
 
 /// Represents the execution of a command.
@@ -121,6 +124,7 @@ impl fmt::Display for Mode {
                 write!(f, "  Output: {}", output)
             }
             Mode::PrintCompilers => write!(f, "Print Compilers"),
+            Mode::ConfigInit => write!(f, "Config Init"),
         }
     }
 }
@@ -161,36 +165,57 @@ impl TryFrom<ArgMatches> for Arguments {
         let local_lookups = local_lookups_enabled(&matches);
         let mode = Mode::try_from(matches)?;
 
-        // `--print-compilers` only lists the compilers Bear recognizes from
-        // the static, built-in tables and consults no config, so accepting
-        // `--config` or `--set` would silently ignore it. Reject them instead.
-        if (config.is_some() || !overrides.is_empty()) && matches!(mode, Mode::PrintCompilers) {
-            return Err(ParseError::ConfigNotApplicableToPrintCompilers);
+        // These modes consult no config, so accepting `--config` or `--set`
+        // would silently ignore it. Reject them instead.
+        if config.is_some() || !overrides.is_empty() {
+            match mode {
+                Mode::PrintCompilers => {
+                    return Err(ParseError::ConfigNotApplicable { mode: "semantic --print-compilers" });
+                }
+                Mode::ConfigInit => return Err(ParseError::ConfigNotApplicable { mode: "config init" }),
+                _ => {}
+            }
         }
 
         Ok(Arguments { config, overrides, local_lookups, mode })
     }
 }
 
+/// The matches of the command and of each subcommand below it, outermost first.
+fn levels(matches: &ArgMatches) -> Vec<&ArgMatches> {
+    let mut found = vec![matches];
+    let mut current = matches;
+    while let Some((_, sub)) = current.subcommand() {
+        found.push(sub);
+        current = sub;
+    }
+    found
+}
+
 /// The configuration file named before the run mode or after it, not both.
 /// The flag is declared on each command, not global, for the same reason as
 /// `--set`.
 fn config_of(matches: &ArgMatches) -> Result<Option<String>, ParseError> {
-    let before = matches.get_one::<String>("config");
-    let after = matches.subcommand().and_then(|(_, sub)| sub.get_one::<String>("config"));
-    match (before, after) {
-        (Some(_), Some(_)) => Err(ParseError::ConfigGivenTwice),
-        (one, other) => Ok(one.or(other).cloned()),
+    let mut named =
+        levels(matches).into_iter().filter_map(|level| level.try_get_one::<String>("config").ok().flatten());
+    let first = named.next();
+    match named.next() {
+        Some(_) => Err(ParseError::ConfigGivenTwice),
+        None => Ok(first.cloned()),
     }
 }
 
-/// The overrides given before the run mode, then those given after it.
-/// The flag is declared on each command, not global: clap keeps only the
-/// deepest level of a global flag, which would lose the ones given first.
+/// The overrides in command-line order: those given before the run mode,
+/// then those given after it. The flag is declared on each command, not
+/// global: clap keeps only the deepest level of a global flag, which would
+/// lose the ones given first.
 fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
-    let before = matches.get_many::<(String, String)>("set");
-    let after = matches.subcommand().and_then(|(_, sub)| sub.get_many::<(String, String)>("set"));
-    before.into_iter().chain(after).flatten().cloned().collect()
+    levels(matches)
+        .into_iter()
+        .filter_map(|level| level.try_get_many::<(String, String)>("set").ok().flatten())
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 /// The flag exists on the `semantic` and `parse-sh` subcommands only.
@@ -237,6 +262,10 @@ impl TryFrom<ArgMatches> for Mode {
 
                 Ok(Mode::ParseSh { input: ShScript { path: input, directory }, output })
             }
+            Some((MODE_CONFIG_SUBCOMMAND, config_matches)) => match config_matches.subcommand() {
+                Some((CONFIG_INIT_SUBCOMMAND, _)) => Ok(Mode::ConfigInit),
+                _ => Err(ParseError::UnrecognizedSubcommand),
+            },
             None => {
                 let input = BuildCommand::try_from(&matches)?;
                 let output = BuildSemantic::try_from(&matches)?;
@@ -280,11 +309,8 @@ pub enum ParseError {
     UnrecognizedSubcommand,
     #[error("Missing build command")]
     MissingBuildCommand,
-    #[error(
-        "The --config and --set options do not apply to semantic --print-compilers: it only lists \
-         the compilers Bear recognizes from its built-in tables and consults no config"
-    )]
-    ConfigNotApplicableToPrintCompilers,
+    #[error("The --config and --set options do not apply to {mode}: it consults no config")]
+    ConfigNotApplicable { mode: &'static str },
     #[error("The --config option is given both before and after the run mode: name the file once")]
     ConfigGivenTwice,
 }
@@ -379,6 +405,13 @@ pub fn cli() -> Command {
                      producer) writes and produces the compilation database, e.g.:\n\n  \
                      bear semantic --input events.json",
                 ),
+        )
+        .subcommand(
+            Command::new(MODE_CONFIG_SUBCOMMAND)
+                .about("Print a starter bear.yml")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(Command::new(CONFIG_INIT_SUBCOMMAND).about("Print a starter bear.yml")),
         )
         .subcommand(
             Command::new(MODE_PARSE_SH_SUBCOMMAND)
@@ -662,10 +695,7 @@ mod test {
             let matches = cli().get_matches_from(execution.clone());
             let result = Arguments::try_from(matches);
 
-            assert!(
-                matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)),
-                "case: {execution:?}"
-            );
+            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "case: {execution:?}");
         }
     }
 
@@ -904,10 +934,7 @@ mod test {
             let matches = cli().get_matches_from(execution.clone());
             let result = Arguments::try_from(matches);
 
-            assert!(
-                matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)),
-                "case: {execution:?}"
-            );
+            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "case: {execution:?}");
         }
     }
 
@@ -953,5 +980,55 @@ mod test {
         let result = Arguments::try_from(matches);
 
         assert!(matches!(result, Err(ParseError::ConfigGivenTwice)));
+    }
+
+    // Requirements: cli-starter-configuration
+    #[test]
+    fn test_config_init_call() {
+        let matches = cli().get_matches_from(vec!["bear", "config", "init"]);
+
+        let result = Arguments::try_from(matches);
+
+        assert_eq!(
+            result.unwrap(),
+            Arguments { config: None, local_lookups: true, overrides: vec![], mode: Mode::ConfigInit }
+        );
+    }
+
+    // Requirements: cli-starter-configuration, cli-exit-codes
+    #[test]
+    fn test_config_init_rejects_a_config_file_and_an_override() {
+        for execution in
+            [vec!["bear", "-c", "a.yml", "config", "init"], vec!["bear", "--set", "a=1", "config", "init"]]
+        {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches);
+
+            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-starter-configuration, cli-exit-codes
+    #[test]
+    fn test_config_init_does_not_take_its_own_options() {
+        for execution in [
+            vec!["bear", "config", "-c", "a.yml", "init"],
+            vec!["bear", "config", "init", "-c", "a.yml"],
+            vec!["bear", "config", "init", "--set", "a=1"],
+            vec!["bear", "config", "init", "out.yml"],
+        ] {
+            let result = cli().try_get_matches_from(execution.clone());
+
+            assert!(result.is_err(), "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-exit-codes
+    #[test]
+    fn test_config_needs_a_verb() {
+        let result = cli().try_get_matches_from(vec!["bear", "config"]);
+
+        let error = result.expect_err("config without a verb is a usage error");
+        assert_eq!(error.exit_code(), 2);
     }
 }

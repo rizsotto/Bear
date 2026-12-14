@@ -28,8 +28,8 @@
 #         ./scripts/install.sh
 #     python3 scripts/generate-command-line-reference.py
 #
-# Determinism: the rendered page is a pure function of the four `--help`
-# texts (top level, intercept, semantic, parse-sh). No timestamp, hostname,
+# Determinism: the rendered page is a pure function of the `--help`
+# texts (top level and each subcommand listed in SUBCOMMANDS). No timestamp, hostname,
 # or path from the machine that ran this script is written to the page, and
 # the binary's resolved location itself never appears in the output. The
 # version string is deliberately NOT embedded: `--version` output changes on
@@ -80,7 +80,7 @@ END_MARKER = "<!-- END GENERATED -->"
 DEFAULT_BINARY = Path("/tmp/bear-review/bin/bear")
 
 # (subcommand, invocation shown in headings and usage)
-SUBCOMMANDS = ["intercept", "semantic", "parse-sh"]
+SUBCOMMANDS = ["intercept", "semantic", "parse-sh", "config", "config init"]
 
 DEFAULT_RE = re.compile(r"\s*\[default:\s*(.*?)\]\s*$")
 SECTION_HEADERS = {"Commands:", "Arguments:", "Options:"}
@@ -300,6 +300,14 @@ def render_subcommand(name: str, parsed: dict) -> list[str]:
     lines.append(parsed["description"])
     lines.append("")
     lines.extend(render_usage(parsed["usage"]))
+    if parsed["commands"]:
+        lines.append("### Subcommands")
+        lines.append("")
+        lines.append("| Command | Description |")
+        lines.append("|---|---|")
+        for cmd in parsed["commands"]:
+            lines.append(f"| `{escape_cell(cmd['name'])}` | {escape_cell(cmd['description'])} |")
+        lines.append("")
     if parsed["arguments"]:
         lines.append("### Arguments")
         lines.append("")
@@ -336,7 +344,7 @@ def main() -> int:
     try:
         top = parse_help(run_help(binary, []), "bear")
         subs = {
-            name: parse_help(run_help(binary, [name]), f"bear {name}")
+            name: parse_help(run_help(binary, name.split()), f"bear {name}")
             for name in SUBCOMMANDS
         }
     except ValueError as exc:

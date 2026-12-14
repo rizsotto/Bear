@@ -40,6 +40,8 @@ pub enum Mode {
     /// Print the compilers Bear recognizes, then exit. Consults no config
     /// and reads no input, so it is handled like parse-sh, before config load.
     PrintCompilers,
+    /// Print the starter configuration, then exit. Consults no config.
+    ConfigInit,
 }
 
 impl Mode {
@@ -57,6 +59,10 @@ impl Mode {
         if let args::Mode::PrintCompilers = mode {
             log::debug!("Mode: print recognized compilers");
             return Ok(Self::PrintCompilers);
+        }
+        if let args::Mode::ConfigInit = mode {
+            log::debug!("Mode: print the starter configuration");
+            return Ok(Self::ConfigInit);
         }
 
         let (mut config, origins) = config::Loader::load(&context, &config_path, &overrides, local_lookups)
@@ -188,7 +194,9 @@ impl Mode {
                 Ok(Self::Intercept(intercept, input))
             }
             // print-compilers is handled above, before configuration loads.
-            args::Mode::PrintCompilers => unreachable!("print-compilers handled above"),
+            args::Mode::PrintCompilers | args::Mode::ConfigInit => {
+                unreachable!("modes that load no config are handled above")
+            }
         }
     }
 
@@ -218,6 +226,10 @@ impl Mode {
                     semantic::print_compilers()
                 );
                 return Exit::Own(ExitCode::SUCCESS);
+            }
+            Self::ConfigInit => {
+                abort_on_termination(signals);
+                return Exit::Own(print_to_stdout(&config::starter()));
             }
         };
         status.unwrap_or_else(|error| {
@@ -411,6 +423,19 @@ fn socket_access(configured: Option<config::SocketAccess>, effective_uid: Option
 }
 
 /// An interrupted intercept run keeps the events captured so far.
+/// A closed pipe is the reader's choice, not an error of Bear's.
+fn print_to_stdout(text: &str) -> ExitCode {
+    use std::io::Write;
+
+    match write!(std::io::stdout().lock(), "{text}") {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            log::error!("cannot write to standard output: {error}");
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
 fn events_when_interrupted(path: &Path) -> execution::WhenInterrupted {
     let warning = format!("the build was interrupted; {} holds the events captured so far", path.display());
     execution::WhenInterrupted { publish: true, warning }
