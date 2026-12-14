@@ -359,9 +359,25 @@ fn create_collector(
             if section.and_then(|socket| socket.access).is_some() { "configured" } else { "running as root" };
         log::info!("report socket open to all users ({reason})");
     }
-    // An explicit setting fails loudly instead of being replaced by TCP.
-    let fallback = section.is_none();
-    Collector::new(&bases, access, fallback).map_err(ConfigurationError::CollectorCreation)
+    // A configured directory fails loudly instead of being replaced by TCP.
+    let fallback = loopback_fallback(section);
+    let (collector, address) =
+        Collector::new(&bases, access, fallback).map_err(ConfigurationError::CollectorCreation)?;
+    let configured = section.and_then(|socket| socket.access);
+    if warns_on_fallback(configured, matches!(address, intercept::wire::Address::Tcp(_))) {
+        log::warn!("reporting over the loopback interface: the owner-only socket access does not apply");
+    }
+    Ok((collector, address))
+}
+
+/// The loopback interface cannot enforce an access the configuration asked for explicitly.
+fn warns_on_fallback(configured: Option<config::SocketAccess>, fell_back: bool) -> bool {
+    fell_back && configured == Some(config::SocketAccess::Owner)
+}
+
+/// Only a configured socket directory turns the loopback fallback off.
+fn loopback_fallback(section: Option<&config::Socket>) -> bool {
+    section.and_then(|socket| socket.dir.as_ref()).is_none()
 }
 
 /// The directories to try for the socket directory, in order.
@@ -842,6 +858,40 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::path::PathBuf;
+
+    // Requirements: interception-report-channel
+    #[test]
+    fn loopback_fallback_is_off_only_with_a_dir() {
+        let dir = Some(PathBuf::from("/var/run"));
+        let access = Some(config::SocketAccess::Owner);
+        let cases = [
+            ("absent", None, true),
+            ("empty", Some(config::Socket { dir: None, access: None }), true),
+            ("access only", Some(config::Socket { dir: None, access }), true),
+            ("dir only", Some(config::Socket { dir: dir.clone(), access: None }), false),
+            ("dir and access", Some(config::Socket { dir, access }), false),
+        ];
+
+        for (name, section, expected) in cases {
+            assert_eq!(loopback_fallback(section.as_ref()), expected, "case: {name}");
+        }
+    }
+
+    // Requirements: interception-report-channel
+    #[test]
+    fn only_a_configured_owner_access_warns_on_fallback() {
+        use config::SocketAccess::{All, Owner};
+        let cases = [
+            ("unset, fell back", None, true, false),
+            ("owner, fell back", Some(Owner), true, true),
+            ("all, fell back", Some(All), true, false),
+            ("owner, socket works", Some(Owner), false, false),
+        ];
+
+        for (name, configured, fell_back, expected) in cases {
+            assert_eq!(warns_on_fallback(configured, fell_back), expected, "case: {name}");
+        }
+    }
 
     // Requirements: output-append, input-events-format
     #[test]

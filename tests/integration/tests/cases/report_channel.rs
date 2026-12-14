@@ -173,6 +173,31 @@ fn long_runtime_directory_is_skipped() -> Result<()> {
     Ok(())
 }
 
+/// A socket directory that cannot hold a socket is an error that names it. The build does not
+/// run, and Bear does not report over the loopback interface instead.
+// Requirements: interception-report-channel
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn socket_dir_that_cannot_hold_a_socket_is_an_error() -> Result<()> {
+    for mechanism in MECHANISMS {
+        if !preload_available(mechanism) {
+            continue;
+        }
+        let env = TestEnvironment::new(&format!("report_socket_dir_error_{mechanism}"))?;
+        env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+        let long = short_dir(&"d".repeat(120))?;
+        let config = config_for(mechanism, &format!("  socket:\n    dir: {}\n", long.path().display()));
+
+        let result = run(&env, &config, "$CC -c test.c\n", &[])?;
+
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "case {mechanism}: bear succeeded:\n{stderr}");
+        assert!(stderr.contains(long.path().to_str().unwrap()), "case {mechanism}: {stderr}");
+        assert!(!env.test_dir().join("compile_commands.json").exists(), "case {mechanism}: output written");
+    }
+    Ok(())
+}
+
 /// A build step in its own network namespace has no loopback, but shares the file system.
 // Requirements: interception-report-channel
 #[test]

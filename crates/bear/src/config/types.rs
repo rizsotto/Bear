@@ -69,8 +69,8 @@ pub struct Intercept {
 impl Intercept {
     /// The `socket` section, or `None` when it is absent or has no key.
     ///
-    /// An empty section counts as absent, so it does not turn off the
-    /// fallback to the loopback interface.
+    /// An empty section counts as absent. Only `dir` turns off the fallback
+    /// to the loopback interface; the caller decides that.
     pub fn effective_socket(&self) -> Option<&Socket> {
         self.socket.as_ref().filter(|socket| socket.dir.is_some() || socket.access.is_some())
     }
