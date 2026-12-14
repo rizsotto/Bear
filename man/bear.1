@@ -337,7 +337,7 @@ The example below shows every section:
 .IP
 .EX
 schema\f[B]:\f[R] 5
-base\f[B]:\f[R] /home/me/project\f[I]        # absolute only\f[R]
+base\f[B]:\f[R] /home/me/project\f[I]        # absolute only; default: the directory of the file\f[R]
 intercept\f[B]:\f[R]
   mode\f[B]:\f[R] wrapper\f[I]               # default: preload on Linux and the BSDs\f[R]
   socket\f[B]:\f[R]\f[I]                     # not on Windows\f[R]
@@ -378,7 +378,17 @@ A schema 4 file is rejected with a message that points to the migration
 guide.
 .SS base
 An absolute path.
-It is read, and checked to be absolute, but no key uses it yet.
+Relative paths and relative patterns in the file
+(\f[CR]filter.sources\f[R]) start from it.
+Without it they start from the directory that holds the file, for a file
+named with \f[CR]\-\-config\f[R] and for a found file alike.
+A file found in the user configuration directory belongs to no project
+and has no such directory, so it needs \f[CR]base\f[R] when it holds a
+relative path or pattern; without it Bear stops before any work and
+names the file and the setting.
+Absolute paths, and patterns that start with \f[CR]**\f[R], ignore it.
+\f[CR]recognize\f[R] and \f[CR]filter.tools.exclude\f[R] are not joined:
+they match as the build wrote them.
 .SS intercept
 Controls the interception method (see DESCRIPTION for the trade\-offs):
 .IP \(bu 2
@@ -527,7 +537,7 @@ A bare name (no \f[CR]/\f[R], no pattern character) matches a file or
 directory of that name at any depth, also in the directories above the
 project: \f[CR]build\f[R] drops every file of a project checked out
 under \f[CR]/build\f[R].
-To mean one directory, write its path.
+To mean one directory, write its path, such as \f[CR]./build\f[R].
 Paths decide first: of the path rules that contain the file, the deepest
 one decides, an include rule keeps it and an exclude rule drops it,
 whatever the order of the lists.
@@ -542,9 +552,9 @@ Paths are compared after \f[CR]entry.paths\f[R] formatting and before
 remapping.
 An empty item, a malformed pattern, a pattern or a name in the include
 list, or the same path in both lists is an error.
-Relative paths and relative patterns with a \f[CR]/\f[R] are not
-supported yet and are an error; write absolute paths or patterns that
-start with \f[CR]**/\f[R].
+A relative path, and a relative pattern with a \f[CR]/\f[R], starts from
+the directory of the file, or from \f[CR]base\f[R] (see base).
+\f[CR]src/test\f[R] and \f[CR]./src/test\f[R] mean the same.
 .IP \(bu 2
 \f[B]duplicates\f[R]: A list of entry fields to compare
 (\f[CR]file\f[R], \f[CR]arguments\f[R], \f[CR]directory\f[R],
@@ -760,6 +770,11 @@ locations, in order; the first file found is loaded:
 .TP
 \f[B]\f[CB]./bear.yml\f[B]\f[R]
 The current working directory.
+.TP
+\f[B]\f[CB]../bear.yml\f[B]\f[R], and so on up to the file system root
+Each parent directory, nearest first.
+Run from a subdirectory of the project, Bear finds the file at the
+project root.
 .TP
 \f[B]\f[CB]$XDG_CONFIG_HOME/bear.yml\f[B]\f[R], \f[B]\f[CB]$XDG_CONFIG_HOME/Bear/bear.yml\f[B]\f[R] (Unix)
 When \f[CR]$XDG_CONFIG_HOME\f[R] is set.

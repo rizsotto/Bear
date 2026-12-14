@@ -96,6 +96,16 @@ Every rule:
 - Paths are compared after path formatting (`output-path-format`) and
   before any path remapping.
 
+Relative rules:
+
+- **Given** a configuration file `/p/bear.yml` with an exclude rule
+  `./src/test` and an exclude pattern `gen/*.c`, **when** Bear runs in
+  `/p/build` and a build compiles `/p/src/test/u.c` and `/p/gen/x.c`,
+  **then** both are dropped. A relative rule starts from the directory
+  that holds the file (`cli-configuration-file`).
+- **Given** the rules `src/test` and `./src/test`, **when** Bear applies
+  them, **then** they mean the same.
+
 Rules Bear rejects when it loads the configuration:
 
 - **Given** a rule with an empty path, **when** Bear loads the
@@ -119,7 +129,6 @@ Rules Bear rejects when it loads the configuration:
 - Symlinks are not resolved. A rule for `/real/path` does not match a
   file reached through `/symlink/path`. The symlink-resolving path
   format (`output-path-format`) resolves paths before matching.
-- The criteria above use absolute paths in rules and patterns.
 - For a one-unit invocation whose sources span an included and an
   excluded directory, only the source in `file` counts. Real builds do
   not produce such input, so the gap has no test.

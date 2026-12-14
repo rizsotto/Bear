@@ -24,15 +24,23 @@ Which file is used:
   **then** it reads that file, and no file found by search is read.
 - **Given** no file named on the command line, **when** Bear runs,
   **then** it searches for a file named `bear.yml`: first in the
-  directory Bear runs in, then in the user's configuration directory
-  (on Unix the XDG base directory, on Windows the local and then the
-  roaming application data directory), each directly and in a `Bear`
+  directory Bear runs in, then in each directory above it up to the file
+  system root, then in the user's configuration directory (on Unix the
+  XDG base directory, on Windows the local and then the roaming
+  application data directory), each directly and in a `Bear`
   subdirectory. The first file found is used. The man page lists the
   exact locations.
+- **Given** a `bear.yml` only in a parent of the directory Bear runs in,
+  **when** Bear runs, **then** the parent's file is read.
+- **Given** a `bear.yml` in the directory Bear runs in and another in a
+  parent, **when** Bear runs, **then** the nearest one is read.
 - **Given** a `bear.yml` in the directory Bear runs in and another in
   the user's configuration directory, **when** Bear runs, **then** only
   the one in the directory Bear runs in is read. Files are never
   merged.
+- **Given** a `bear.yml` in a parent of the directory Bear runs in and
+  another in the user's configuration directory, **when** Bear runs,
+  **then** only the parent's file is read.
 - **Given** an environment variable that names a configuration
   directory but is set to an empty value, **when** Bear searches,
   **then** the variable counts as unset.
@@ -82,6 +90,27 @@ A file Bear cannot use:
 - Every diagnostic about the configuration names the file the value
   came from. A value given as a one-off override on the command line is
   named by that override instead.
+
+Relative paths in the file:
+
+- **Given** a relative path or pattern in a file, **when** Bear applies
+  it, **then** it starts from the directory that holds the file. This
+  holds for a file named on the command line and for a found file
+  alike, so a file in a parent of the directory Bear runs in means the
+  same from any subdirectory.
+- **Given** a file that sets an absolute base directory, **when** Bear
+  applies a relative path or pattern from it, **then** it starts from
+  that directory instead.
+- **Given** an absolute path, or a pattern that starts with `**`,
+  **when** Bear applies it, **then** the base directory is not used.
+- **Given** a file found in the user's configuration directory that
+  holds a relative path or pattern and sets no base directory, **when**
+  Bear runs, **then** it exits non-zero before any work starts. The
+  diagnostic names the file and the setting that is missing.
+- **Given** a relative path or pattern given as a one-off override on
+  the command line, **when** Bear applies it, **then** it starts from
+  the directory Bear runs in. No test covers this yet, because the
+  override does not exist yet.
 
 What a file leaves out:
 

@@ -11,7 +11,10 @@ canonical source for every key, accepted value, and default is the
 ## Where the file is found
 
 Without `--config`, Bear searches for `bear.yml` in the current working
-directory first, then the platform's per-user configuration directory
+directory first, then in each directory above it up to the file system
+root, nearest first. Run from a subdirectory of your project, Bear finds
+the file at the project root. If none is found, it looks in the
+platform's per-user configuration directory
 (the XDG locations on Linux and the BSDs, `%LOCALAPPDATA%` /
 `%APPDATA%` on Windows). The first file found is loaded; the rest are
 not consulted. The exhaustive, ordered list of paths is the man page's
@@ -38,8 +41,15 @@ the closest known key when one is close.
 base: /home/me/project
 ```
 
-An absolute path. Bear reads it and checks that it is absolute. No key
-uses it yet.
+An absolute path. Relative paths and patterns in the file
+(`filter.sources`) start from it. Without it they start from the
+directory that holds the file, whether you named the file with
+`--config` or Bear found it. A file in the user configuration directory
+belongs to no project, so it needs `base` when it holds a relative path
+or pattern. Without it Bear stops before any work and names the file and
+the setting. Absolute paths, and patterns that start with `**`, ignore
+`base`. `recognize` and `filter.tools.exclude` are not joined: they
+match as the build wrote them.
 
 ## intercept
 
@@ -144,7 +154,7 @@ missing and duplicate entries.
   - A bare name (no `/`), such as `third_party`. It matches a file or
     directory of that name at any depth, also in the directories above
     the project: `build` drops every file of a project checked out
-    under `/build`. To mean one directory, write its path.
+    under `/build`. To mean one directory, write its path, such as `./build`.
 
   Paths decide first. Of the path rules that contain the file, the
   deepest one decides: an include rule keeps it, an exclude rule drops
@@ -155,8 +165,9 @@ missing and duplicate entries.
   does not bring it back. Matching is case-sensitive on every platform.
   It works on the path text: a relative `file` is joined to the entry's
   `directory` and `.` and `..` are folded, and symlinks are not
-  resolved. Relative paths in rules are not supported yet and are an
-  error. Default: none.
+  resolved. A relative path, or a relative pattern with a `/`, starts from
+  the directory of the file, or from `base`; `src/test` and `./src/test`
+  mean the same. Default: none.
 - **`filter.duplicates`**: list of entry fields to compare: `file`,
   `arguments`, `directory`, `command`, `output`. Two entries are
   duplicates when all configured fields match; the first occurrence is

@@ -195,8 +195,8 @@ intercept:
   mode: wrapper
 ```
 
-Bear finds `bear.yml` in the current working directory on its own, so no
-flag is needed; naming it explicitly with `--config bear.yml` works the
+Bear finds `bear.yml` in the current directory or any parent on its own,
+so no flag is needed; naming it explicitly with `--config bear.yml` works the
 same way. This same file selects wrapper mode as the interception method
 on every platform, including Linux and the BSDs, where preload is
 otherwise the default. [Configure Bear](../reference/configuration.md) covers the

@@ -314,7 +314,7 @@ close. The example below shows every section:
 
 ```yaml
 schema: 5
-base: /home/me/project        # absolute only
+base: /home/me/project        # absolute only; default: the directory of the file
 intercept:
   mode: wrapper               # default: preload on Linux and the BSDs
   socket:                     # not on Windows
@@ -353,8 +353,15 @@ message that points to the migration guide.
 
 ## base
 
-An absolute path. It is read, and checked to be absolute, but no key
-uses it yet.
+An absolute path. Relative paths and relative patterns in the file
+(`filter.sources`) start from it. Without it they start from the
+directory that holds the file, for a file named with `--config` and for
+a found file alike. A file found in the user configuration directory
+belongs to no project and has no such directory, so it needs `base` when
+it holds a relative path or pattern; without it Bear stops before any
+work and names the file and the setting. Absolute paths, and patterns
+that start with `**`, ignore it. `recognize` and `filter.tools.exclude`
+are not joined: they match as the build wrote them.
 
 ## intercept
 
@@ -465,9 +472,9 @@ does not cross a `/`; a `**` component does. A bare name (no `/`, no
 pattern character) matches a file or directory of that name at any
 depth, also in the directories above the project: `build` drops every
 file of a project checked out under `/build`. To mean one directory,
-write its path. Paths decide first: of the path rules that contain the file, the
-deepest one decides, an include rule keeps it and an exclude rule drops
-it, whatever the order of the lists. A non-empty include list drops
+write its path, such as `./build`. Paths decide first: of the path rules
+that contain the file, the deepest one decides, an include rule keeps it
+and an exclude rule drops it, whatever the order of the lists. A non-empty include list drops
 every file outside it: a file no path rule contains is dropped, and kept
 otherwise. Patterns
 and bare names are allowed in the exclude list only. They run after the
@@ -476,9 +483,9 @@ Matching is case-sensitive on every platform and does not touch the file
 system: symlinks are not resolved. Paths are compared after
 `entry.paths` formatting and before remapping. An empty item, a
 malformed pattern, a pattern or a name in the include list, or the same
-path in both lists is an error. Relative paths and relative patterns
-with a `/` are not supported yet and are an error; write absolute paths
-or patterns that start with `**/`.
+path in both lists is an error. A relative path, and a
+relative pattern with a `/`, starts from the directory of the file, or
+from `base` (see base). `src/test` and `./src/test` mean the same.
 - **duplicates**: A list of entry fields to compare (`file`,
 `arguments`, `directory`, `command`, `output`). Two entries are
 duplicates when all of the configured fields match; the first occurrence
@@ -657,6 +664,10 @@ locations, in order; the first file found is loaded:
 
 **`./bear.yml`**
 : The current working directory.
+
+**`../bear.yml`**, and so on up to the file system root
+: Each parent directory, nearest first. Run from a subdirectory of the
+project, Bear finds the file at the project root.
 
 **`$XDG_CONFIG_HOME/bear.yml`**, **`$XDG_CONFIG_HOME/Bear/bear.yml`** (Unix)
 : When `$XDG_CONFIG_HOME` is set.
