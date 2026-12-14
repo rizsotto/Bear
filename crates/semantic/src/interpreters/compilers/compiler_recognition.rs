@@ -303,7 +303,8 @@ impl ProgramMatcher {
 
 /// The lookup tables shared by [`CompilerHints`] and [`ProgramMatcher`]. A
 /// lookup tries, in order: an exact path match, as written, then as
-/// resolved; a name, matched against the file name in any directory; a name
+/// resolved (never for a bare program, which has no directory to resolve
+/// in); a name, matched against the file name in any directory; a name
 /// pattern, matched the same way; the file name of a path item, for a bare
 /// invocation only (when `bare_fallback`). Within one rank the first item
 /// added wins.
@@ -369,26 +370,29 @@ impl<V: Copy + PartialEq> ProgramTable<V> {
     }
 
     fn lookup(&self, executable_path: &Path) -> Option<V> {
-        if let Some(&value) = self.exact.get(executable_path) {
-            return Some(value);
-        }
-
-        if self.local_lookups
-            && let Ok(canonical_path) = executable_path.canonicalize()
-            && (self.bare_fallback || !is_launcher_path(&canonical_path))
-            && let Some(&value) = self.exact.get(&canonical_path)
-        {
-            return Some(value);
-        }
-
         let file_name = executable_path.file_name()?;
+        let is_bare = executable_path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
+
+        if !is_bare {
+            if let Some(&value) = self.exact.get(executable_path) {
+                return Some(value);
+            }
+
+            if self.local_lookups
+                && let Ok(canonical_path) = executable_path.canonicalize()
+                && (self.bare_fallback || !is_launcher_path(&canonical_path))
+                && let Some(&value) = self.exact.get(&canonical_path)
+            {
+                return Some(value);
+            }
+        }
+
         if let Some(name) = file_name.to_str()
             && let Some(value) = self.lookup_by_name(name)
         {
             return Some(value);
         }
 
-        let is_bare = executable_path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
         if is_bare { self.bare.get(&bare_key(file_name)).copied() } else { None }
     }
 
@@ -1177,6 +1181,18 @@ mod tests {
 
             assert!(sut.matches(path("bin/gcc"), path("/elsewhere")), "local lookups: {local_lookups}");
         }
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_bare_program_is_never_looked_up_by_exact_or_resolved_path() {
+        let mut sut = ProgramTable::new(true, true);
+        sut.exact.insert(path("gcc").to_path_buf(), 1);
+        sut.add_name("gcc", 2);
+
+        let result = sut.lookup(path("gcc"));
+
+        assert_eq!(result, Some(2));
     }
 
     // Requirements: output-tool-filter
