@@ -6,7 +6,6 @@ use std::ffi::OsString;
 use crate::{Execution, Interpreter, RecognizeResult};
 
 const COREUTILS_MESSAGE: &str = "coreutils executable";
-const COMPILER_MESSAGE: &str = "compiler specified in config to ignore";
 
 /// A tool to ignore a command execution by executable filename.
 ///
@@ -21,12 +20,6 @@ impl IgnoreByPath {
     pub(super) fn new() -> Self {
         let filenames = COREUTILS_FILES.iter().map(OsString::from).collect();
         Self { filenames, reason: COREUTILS_MESSAGE }
-    }
-
-    pub(super) fn from(compilers: impl IntoIterator<Item = impl AsRef<std::path::Path>>) -> Self {
-        let filenames =
-            compilers.into_iter().filter_map(|p| p.as_ref().file_name().map(OsString::from)).collect();
-        Self { filenames, reason: COMPILER_MESSAGE }
     }
 }
 
@@ -157,7 +150,6 @@ const COREUTILS_FILES: [&str; 106] = [
 #[cfg(test)]
 mod test {
     use std::collections::HashMap;
-    use std::path::PathBuf;
 
     use super::*;
 
@@ -195,19 +187,5 @@ mod test {
         );
         let sut = IgnoreByPath::new();
         assert!(matches!(sut.recognize(input), RecognizeResult::NotRecognized(_)));
-    }
-
-    #[test]
-    fn test_compiler_ignore_matches_on_filename() {
-        let compilers = vec![PathBuf::from("/usr/bin/gcc")];
-        let sut = IgnoreByPath::from(&compilers);
-
-        let input = Execution::from_strings(
-            "/opt/toolchain/bin/gcc",
-            vec!["gcc", "-c", "foo.c"],
-            "/home/user",
-            HashMap::new(),
-        );
-        assert!(matches!(sut.recognize(input), RecognizeResult::Ignored { .. }));
     }
 }

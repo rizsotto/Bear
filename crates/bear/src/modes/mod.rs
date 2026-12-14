@@ -13,7 +13,7 @@ use crate::environment;
 use crate::{args, config, output};
 use intercept_supervisor::context;
 use intercept_supervisor::{Collector, SignalSource, SocketAccess, abort, abort_on_termination};
-use semantic::{CompilerHints, CompilerRecognizer, HintError};
+use semantic::{CompilerHints, CompilerRecognizer, HintError, ProgramMatcher};
 use std::path::Path;
 use std::process::{ExitCode, ExitStatus};
 use std::sync::Arc;
@@ -79,7 +79,11 @@ impl Mode {
         // starts. This is also the only place that sees both the config types
         // and the semantic types, so it owns the conversion between them.
         let hints = compiler_hints(&config.recognize, local_lookups, &origins.name_of("recognize"))?;
-        check_excluded_tools(&config.filter.tools.exclude, &origins.name_of("filter.tools.exclude"))?;
+        let tools = excluded_tools(
+            &config.filter.tools.exclude,
+            local_lookups,
+            &origins.name_of("filter.tools.exclude"),
+        )?;
 
         match mode {
             args::Mode::Intercept { input, output } => {
@@ -108,6 +112,7 @@ impl Mode {
                     output,
                     &config,
                     hints,
+                    tools,
                     suggest_no_local_lookups,
                     inline_response_files,
                 )
@@ -136,6 +141,7 @@ impl Mode {
                     output,
                     &config,
                     hints,
+                    tools,
                     suggest_no_local_lookups,
                     inline_response_files,
                 )
@@ -166,6 +172,7 @@ impl Mode {
                     output,
                     &config,
                     hints,
+                    tools,
                     suggest_no_local_lookups,
                     inline_response_files,
                 )
@@ -285,16 +292,35 @@ fn compiler_hints(
     Ok(hints)
 }
 
+/// Converts the `filter.tools.exclude` items into the semantic matcher.
+///
 /// A launcher is dropped from every entry, so excluding one would drop nothing.
 /// A masquerade path (`/usr/lib/ccache/gcc`) is a compiler by its file name and is valid.
-fn check_excluded_tools(items: &[String], file: &str) -> Result<(), ConfigurationError> {
+fn excluded_tools(
+    items: &[String],
+    local_lookups: bool,
+    file: &str,
+) -> Result<ProgramMatcher, ConfigurationError> {
+    let mut matcher =
+        if local_lookups { ProgramMatcher::new() } else { ProgramMatcher::without_local_lookups() };
     for item in items {
         let name = Path::new(item).file_name().and_then(|name| name.to_str()).unwrap_or(item);
         if semantic::is_launcher_name(name) {
             return Err(ConfigurationError::ExcludedLauncher { file: file.to_string(), item: item.clone() });
         }
+        if config::is_path(item) {
+            matcher.add_path(Path::new(item));
+        } else if config::is_pattern(item) {
+            matcher.add_name_pattern(item).map_err(|error| {
+                ConfigurationError::InvalidConfiguration(format!(
+                    "{file}: filter.tools.exclude item '{item}': not a valid name pattern: {error}"
+                ))
+            })?;
+        } else {
+            matcher.add_name(item);
+        }
     }
-    Ok(())
+    Ok(matcher)
 }
 
 /// Opens the collector, then builds the environment the build runs in.
@@ -398,10 +424,9 @@ mod impls {
     use crate::{args, config, output, parse_sh};
     use intercept_supervisor::Collector;
     use intercept_supervisor::{Outcome, SuperviseError};
-    use semantic::CompilerHints;
+    use semantic::{CompilerHints, ProgramMatcher};
     use std::collections::HashMap;
     use std::io::IsTerminal;
-    use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::mpsc::{Receiver, SyncSender};
     use std::{fs, io};
@@ -744,18 +769,16 @@ mod impls {
             output: args::BuildSemantic,
             config: &config::Main,
             hints: CompilerHints,
+            tools: ProgramMatcher,
             suggest_no_local_lookups: bool,
             inline_response_files: bool,
         ) -> Result<Self, WriterCreationError> {
-            let ignored: Vec<PathBuf> = config.filter.tools.exclude.iter().map(PathBuf::from).collect();
-
             let interpreter = semantic::interpreters::create(
                 hints,
-                ignored,
                 inline_response_files,
                 config.entry.fields.arguments.from_environment,
             );
-            let writer = output::OutputWriter::try_from((&output, config))?
+            let writer = output::OutputWriter::new(&output, config, tools)?
                 .suggesting_no_local_lookups(suggest_no_local_lookups);
 
             Ok(Self { interpreter: Box::new(interpreter), writer })

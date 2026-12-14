@@ -17,6 +17,7 @@ mod statistics;
 mod writers;
 
 use crate::{args, config};
+use semantic::ProgramMatcher;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -36,19 +37,19 @@ pub struct OutputWriter {
     suggest_no_local_lookups: bool,
 }
 
-impl TryFrom<(&args::BuildSemantic, &config::Main)> for OutputWriter {
-    type Error = WriterCreationError;
-
-    fn try_from(value: (&args::BuildSemantic, &config::Main)) -> Result<Self, Self::Error> {
-        let (args, config) = value;
+impl OutputWriter {
+    /// Builds the writer. `tools` lists the tools whose entries are dropped.
+    pub fn new(
+        args: &args::BuildSemantic,
+        config: &config::Main,
+        tools: ProgramMatcher,
+    ) -> Result<Self, WriterCreationError> {
         let stats = OutputStatistics::new();
-        let writer = writers::create_pipeline(args, config, Arc::clone(&stats))?;
+        let writer = writers::create_pipeline(args, config, tools, Arc::clone(&stats))?;
 
         Ok(Self { writer, stats, suggest_no_local_lookups: false })
     }
-}
 
-impl OutputWriter {
     /// Names `--no-local-lookups` in the empty-output error. Set it only for
     /// the modes that accept the option.
     pub fn suggesting_no_local_lookups(mut self, suggest: bool) -> Self {
@@ -180,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn test_output_writer_try_from_and_write() {
+    fn test_output_writer_new_and_write() {
         let dir = tempfile::tempdir().unwrap();
         let output_path = dir.path().join("compile_commands.json");
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
@@ -189,7 +190,7 @@ mod tests {
             ..Default::default()
         };
 
-        let writer = OutputWriter::try_from((&args, &config)).unwrap();
+        let writer = OutputWriter::new(&args, &config, ProgramMatcher::new()).unwrap();
 
         let stats = writer.statistics().clone();
 
@@ -213,7 +214,7 @@ mod tests {
         };
         let config = config::Main::default();
 
-        let result = OutputWriter::try_from((&args, &config));
+        let result = OutputWriter::new(&args, &config, ProgramMatcher::new());
         assert!(result.is_err());
     }
 

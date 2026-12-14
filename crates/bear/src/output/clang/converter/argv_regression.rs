@@ -46,7 +46,7 @@ mod fixture {
         ) -> Recognized {
             let environment: HashMap<&str, &str> = environment.iter().copied().collect();
             let execution = Execution::from_strings(executable, argv.to_vec(), self.directory(), environment);
-            let interpreter = create(CompilerHints::new(), vec![], inline_response_files, true);
+            let interpreter = create(CompilerHints::new(), inline_response_files, true);
             match interpreter.recognize(execution) {
                 RecognizeResult::Recognized(recognized) => recognized,
                 other => panic!("expected Recognized for {argv:?}, got {other:?}"),

@@ -4,9 +4,10 @@
 //!
 //! This module provides the [`EntryFilter`] trait and a generic
 //! [`FilteredOutputWriter`] that removes entries from the stream based on
-//! pluggable filter implementations (missing sources, duplicate detection).
+//! pluggable filter implementations (tools, missing sources, duplicate detection).
 
 pub(crate) mod source;
+pub(crate) mod tools;
 pub(crate) mod unique;
 
 use super::IteratorWriter;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(crate) use source::SourceEntryFilter;
+pub(crate) use tools::ToolEntryFilter;
 pub(crate) use unique::DuplicateEntryFilter;
 
 /// A trait for filtering compilation database entries.

@@ -72,11 +72,12 @@ entry:
 
 /// Test tool exclusion
 /// Verifies that tools listed in filter.tools.exclude are dropped
+// Requirements: output-tool-filter
 #[test]
 #[cfg(has_preload_library)]
 #[cfg(all(has_executable_compiler_c, has_executable_compiler_cxx, has_executable_shell))]
-fn compiler_ignore_config() -> Result<()> {
-    let env = TestEnvironment::new("compiler_ignore")?;
+fn tool_exclude_drops_the_excluded_compiler() -> Result<()> {
+    let env = TestEnvironment::new("tool_exclude_compiler")?;
 
     // Create source files for both C and C++
     env.create_source_files(&[
@@ -131,6 +132,96 @@ filter:
 
     db.assert_contains(&matcher)?;
 
+    Ok(())
+}
+
+/// Writes `events.json` with one compile event per `(executable, arguments)` pair,
+/// run from the test directory.
+fn write_tool_events(env: &TestEnvironment, calls: &[(&str, &[&str])]) -> Result<()> {
+    use serde_json::json;
+
+    let directory = env.test_dir().to_str().unwrap().to_string();
+    let events: Vec<String> = calls
+        .iter()
+        .map(|(executable, arguments)| {
+            json!({
+                "executable": executable,
+                "arguments": arguments,
+                "working_dir": directory,
+                "environment": {}
+            })
+            .to_string()
+        })
+        .collect();
+    env.create_source_files(&[("events.json", &(events.join("\n") + "\n"))])
+}
+
+fn replay_with_excluded_tool(env: &TestEnvironment, extra: &[&str]) -> Result<()> {
+    let config_path = env.create_config("schema: 5\n\nfilter:\n  tools:\n    exclude: [nvcc]\n")?;
+    let mut args = vec!["--config", config_path.to_str().unwrap()];
+    args.extend(["semantic", "--input", "events.json", "--output", "compile_commands.json"]);
+    args.extend(extra);
+    env.run_bear_success(&args)?;
+    Ok(())
+}
+
+/// An excluded tool loses its entries, whatever the directory it ran from.
+// Requirements: output-tool-filter
+#[test]
+fn tool_exclude_drops_the_entries_of_the_named_tool() -> Result<()> {
+    let env = TestEnvironment::new("tool_exclude_named")?;
+    env.create_source_files(&[("a.c", ""), ("k.cu", "")])?;
+    write_tool_events(
+        &env,
+        &[
+            ("/usr/bin/gcc", &["gcc", "-c", "a.c"]),
+            ("/usr/local/cuda/bin/nvcc", &["/usr/local/cuda/bin/nvcc", "-c", "k.cu"]),
+        ],
+    )?;
+
+    replay_with_excluded_tool(&env, &[])?;
+
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["a.c"]);
+    Ok(())
+}
+
+/// The tool of `ccache nvcc -c k.cu` is the compiler after the launcher.
+// Requirements: output-tool-filter
+#[test]
+fn tool_exclude_drops_the_compiler_behind_a_launcher() -> Result<()> {
+    let env = TestEnvironment::new("tool_exclude_launcher")?;
+    env.create_source_files(&[("a.c", ""), ("k.cu", "")])?;
+    write_tool_events(
+        &env,
+        &[("/usr/bin/gcc", &["gcc", "-c", "a.c"]), ("/usr/bin/ccache", &["ccache", "nvcc", "-c", "k.cu"])],
+    )?;
+
+    replay_with_excluded_tool(&env, &[])?;
+
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["a.c"]);
+    Ok(())
+}
+
+/// An entry already in the database passes the list like a new one.
+// Requirements: output-tool-filter, output-append
+#[test]
+fn tool_exclude_drops_an_appended_entry_of_the_excluded_tool() -> Result<()> {
+    let env = TestEnvironment::new("tool_exclude_append")?;
+    env.create_source_files(&[("a.c", ""), ("old.c", ""), ("old.cu", "")])?;
+    write_tool_events(&env, &[("/usr/bin/gcc", &["gcc", "-c", "a.c"])])?;
+    let directory = env.test_dir().to_str().unwrap().to_string();
+    let existing = serde_json::json!([
+        {"directory": directory, "file": "old.c", "arguments": ["gcc", "-c", "old.c"]},
+        {"directory": directory, "file": "old.cu", "arguments": ["/opt/cuda/bin/nvcc", "-c", "old.cu"]},
+    ]);
+    env.create_source_files(&[("compile_commands.json", &existing.to_string())])?;
+
+    replay_with_excluded_tool(&env, &["--append"])?;
+
+    let result = env.load_compilation_database("compile_commands.json")?;
+    assert_eq!(files_in(&result), ["a.c", "old.c"]);
     Ok(())
 }
 

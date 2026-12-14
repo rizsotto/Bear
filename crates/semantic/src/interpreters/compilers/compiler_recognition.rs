@@ -76,7 +76,7 @@ impl CompilerRecognizer {
     /// Creates a recognizer with an injectable probe. Used by tests to swap
     /// in a fake probe that does not fork+exec.
     pub(crate) fn with_probe(hints: CompilerHints, probe: Box<dyn CompilerProbe>) -> Self {
-        Self { local_lookups: hints.local_lookups, hints, probe }
+        Self { local_lookups: hints.table.local_lookups, hints, probe }
     }
 
     /// Recognizes the compiler type from an executable path.
@@ -114,27 +114,7 @@ impl CompilerRecognizer {
     /// Looks up a hint for the given executable path. The ranks are in
     /// [`CompilerHints`].
     fn lookup_hint(&self, executable_path: &Path) -> Option<CompilerType> {
-        let hints = &self.hints;
-        if let Some(&compiler_type) = hints.exact.get(executable_path) {
-            return Some(compiler_type);
-        }
-
-        if self.local_lookups
-            && let Ok(canonical_path) = executable_path.canonicalize()
-            && let Some(&compiler_type) = hints.exact.get(&canonical_path)
-        {
-            return Some(compiler_type);
-        }
-
-        let file_name = executable_path.file_name()?;
-        if let Some(name) = file_name.to_str()
-            && let Some(compiler_type) = hints.lookup_by_name(name)
-        {
-            return Some(compiler_type);
-        }
-
-        let is_bare = executable_path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
-        if is_bare { hints.bare.get(&bare_key(file_name)).copied() } else { None }
+        self.hints.table.lookup(executable_path)
     }
 
     /// Canonicalize `executable_path` and ask the probe to classify it.
@@ -204,11 +184,7 @@ pub enum HintError {
 /// Within one rank the first hint added wins, which is the configuration order.
 #[derive(Clone, Debug)]
 pub struct CompilerHints {
-    exact: HashMap<PathBuf, CompilerType>,
-    names: Vec<(String, CompilerType)>,
-    patterns: Vec<(glob::Pattern, CompilerType)>,
-    bare: HashMap<OsString, CompilerType>,
-    local_lookups: bool,
+    table: ProgramTable<CompilerType>,
 }
 
 impl Default for CompilerHints {
@@ -220,13 +196,7 @@ impl Default for CompilerHints {
 impl CompilerHints {
     /// An empty hint table: recognition falls back to probe and regex only.
     pub fn new() -> Self {
-        Self {
-            exact: HashMap::new(),
-            names: Vec::new(),
-            patterns: Vec::new(),
-            bare: HashMap::new(),
-            local_lookups: true,
-        }
+        Self { table: ProgramTable::new(true, true) }
     }
 
     /// An empty hint table for input from another machine. Nothing is
@@ -234,7 +204,7 @@ impl CompilerHints {
     /// `--version` probe runs, and a `cc`, `c++` or `CC` without a hint is
     /// recognized as the Clang family.
     pub fn without_local_lookups() -> Self {
-        Self { local_lookups: false, ..Self::new() }
+        Self { table: ProgramTable::new(false, true) }
     }
 
     /// Adds a hint for one program, by path.
@@ -247,14 +217,128 @@ impl CompilerHints {
     /// and a warning is logged.
     pub fn add_path(&mut self, path: &Path, spelling: &str) -> Result<(), HintError> {
         let compiler_type = spelling.parse::<CompilerType>()?;
+        self.table.add_path(path, compiler_type);
+        Ok(())
+    }
 
-        if let Some(name) = path.file_name() {
+    /// Adds a hint for every program with this file name, in any directory.
+    pub fn add_name(&mut self, name: &str, spelling: &str) -> Result<(), HintError> {
+        self.table.add_name(name, spelling.parse()?);
+        Ok(())
+    }
+
+    /// Adds a hint for every program whose file name matches the glob
+    /// `pattern`, in any directory.
+    pub fn add_name_pattern(&mut self, pattern: &str, spelling: &str) -> Result<(), HintError> {
+        let compiler_type = spelling.parse::<CompilerType>()?;
+        self.table.add_name_pattern(pattern, compiler_type)?;
+        Ok(())
+    }
+}
+
+/// Matches programs by path, name or name pattern, for the callers that ask
+/// only whether a program is listed, not what it is. The matching is the one
+/// the compiler hints use (see [`CompilerHints`]), with one difference: a
+/// path matches that path only, so a bare invocation of its file name does
+/// not match.
+///
+/// Masquerade links resolve to the launcher binary, so a resolved path that
+/// is a launcher is never compared: such a path matches as written only, or
+/// excluding `/usr/lib/ccache/gcc` would also match `/usr/lib/ccache/g++`.
+#[derive(Clone, Debug)]
+pub struct ProgramMatcher {
+    table: ProgramTable<()>,
+}
+
+impl Default for ProgramMatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProgramMatcher {
+    /// An empty matcher: nothing matches.
+    pub fn new() -> Self {
+        Self { table: ProgramTable::new(true, false) }
+    }
+
+    /// An empty matcher for input from another machine: paths are matched
+    /// as written, nothing is resolved on this machine.
+    pub fn without_local_lookups() -> Self {
+        Self { table: ProgramTable::new(false, false) }
+    }
+
+    /// Matches one program, by path. It need not exist.
+    pub fn add_path(&mut self, path: &Path) {
+        self.table.add_path(path, ());
+    }
+
+    /// Matches every program with this file name, in any directory.
+    pub fn add_name(&mut self, name: &str) {
+        self.table.add_name(name, ());
+    }
+
+    /// Matches every program whose file name matches the glob `pattern`,
+    /// in any directory.
+    pub fn add_name_pattern(&mut self, pattern: &str) -> Result<(), HintError> {
+        self.table.add_name_pattern(pattern, ())?;
+        Ok(())
+    }
+
+    /// Whether `program` is listed. A bare `program` is matched by name
+    /// only. A relative one with a directory part is matched as written,
+    /// then resolved against `directory`, the working directory of the
+    /// call, never against Bear's own.
+    pub fn matches(&self, program: &Path, directory: &Path) -> bool {
+        let has_directory_part = program.parent().is_some_and(|parent| !parent.as_os_str().is_empty());
+        if !has_directory_part {
+            self.table.lookup_name(program).is_some()
+        } else if program.is_relative() {
+            self.table.exact.contains_key(program) || self.table.lookup(&directory.join(program)).is_some()
+        } else {
+            self.table.lookup(program).is_some()
+        }
+    }
+}
+
+/// The lookup tables shared by [`CompilerHints`] and [`ProgramMatcher`]. A
+/// lookup tries, in order: an exact path match, as written, then as
+/// resolved; a name, matched against the file name in any directory; a name
+/// pattern, matched the same way; the file name of a path item, for a bare
+/// invocation only (when `bare_fallback`). Within one rank the first item
+/// added wins.
+#[derive(Clone, Debug)]
+struct ProgramTable<V> {
+    exact: HashMap<PathBuf, V>,
+    names: Vec<(String, V)>,
+    patterns: Vec<(glob::Pattern, V)>,
+    bare: HashMap<OsString, V>,
+    local_lookups: bool,
+    bare_fallback: bool,
+}
+
+impl<V: Copy + PartialEq> ProgramTable<V> {
+    fn new(local_lookups: bool, bare_fallback: bool) -> Self {
+        Self {
+            exact: HashMap::new(),
+            names: Vec::new(),
+            patterns: Vec::new(),
+            bare: HashMap::new(),
+            local_lookups,
+            bare_fallback,
+        }
+    }
+
+    fn add_path(&mut self, path: &Path, value: V) {
+        if self.bare_fallback
+            && let Some(name) = path.file_name()
+        {
             match self.bare.entry(bare_key(name)) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(compiler_type);
+                    entry.insert(value);
                 }
                 std::collections::hash_map::Entry::Occupied(entry) => {
-                    if *entry.get() != compiler_type {
+                    if *entry.get() != value {
                         log::warn!(
                             "compiler config: '{}' shares the filename '{}' with an earlier \
                              entry of a different type; the earlier entry classifies bare \
@@ -266,34 +350,56 @@ impl CompilerHints {
                 }
             }
         }
-        self.exact.entry(path.to_path_buf()).or_insert(compiler_type);
+        self.exact.entry(path.to_path_buf()).or_insert(value);
         if self.local_lookups
             && let Ok(canonical) = path.canonicalize()
+            && (self.bare_fallback || !is_launcher_path(&canonical))
         {
-            self.exact.entry(canonical).or_insert(compiler_type);
+            self.exact.entry(canonical).or_insert(value);
+        }
+    }
+
+    fn add_name(&mut self, name: &str, value: V) {
+        self.names.push((name.to_string(), value));
+    }
+
+    fn add_name_pattern(&mut self, pattern: &str, value: V) -> Result<(), glob::PatternError> {
+        self.patterns.push((glob::Pattern::new(pattern)?, value));
+        Ok(())
+    }
+
+    fn lookup(&self, executable_path: &Path) -> Option<V> {
+        if let Some(&value) = self.exact.get(executable_path) {
+            return Some(value);
         }
 
-        Ok(())
+        if self.local_lookups
+            && let Ok(canonical_path) = executable_path.canonicalize()
+            && (self.bare_fallback || !is_launcher_path(&canonical_path))
+            && let Some(&value) = self.exact.get(&canonical_path)
+        {
+            return Some(value);
+        }
+
+        let file_name = executable_path.file_name()?;
+        if let Some(name) = file_name.to_str()
+            && let Some(value) = self.lookup_by_name(name)
+        {
+            return Some(value);
+        }
+
+        let is_bare = executable_path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
+        if is_bare { self.bare.get(&bare_key(file_name)).copied() } else { None }
     }
 
-    /// Adds a hint for every program with this file name, in any directory.
-    pub fn add_name(&mut self, name: &str, spelling: &str) -> Result<(), HintError> {
-        self.names.push((name.to_string(), spelling.parse()?));
-        Ok(())
-    }
-
-    /// Adds a hint for every program whose file name matches the glob
-    /// `pattern`, in any directory.
-    pub fn add_name_pattern(&mut self, pattern: &str, spelling: &str) -> Result<(), HintError> {
-        let compiler_type = spelling.parse::<CompilerType>()?;
-        self.patterns.push((glob::Pattern::new(pattern)?, compiler_type));
-        Ok(())
-    }
-
-    /// The first name hint, then the first pattern hint, that matches the
+    /// The first name, then the first pattern, that matches the
     /// file name. On Windows the case is ignored and a `.exe` suffix is
     /// optional, as for the built-in patterns.
-    fn lookup_by_name(&self, file_name: &str) -> Option<CompilerType> {
+    fn lookup_name(&self, program: &Path) -> Option<V> {
+        self.lookup_by_name(program.file_name()?.to_str()?)
+    }
+
+    fn lookup_by_name(&self, file_name: &str) -> Option<V> {
         let stripped = if cfg!(windows) { strip_exe_suffix(file_name) } else { None };
         let candidates = [Some(file_name), stripped];
 
@@ -304,8 +410,8 @@ impl CompilerHints {
             .names
             .iter()
             .find(|(hint, _)| candidates.iter().flatten().any(|candidate| equal(hint, candidate)));
-        if let Some((_, compiler_type)) = by_name {
-            return Some(*compiler_type);
+        if let Some((_, value)) = by_name {
+            return Some(*value);
         }
 
         let options = glob::MatchOptions {
@@ -318,8 +424,12 @@ impl CompilerHints {
             .find(|(pattern, _)| {
                 candidates.iter().flatten().any(|candidate| pattern.matches_with(candidate, options))
             })
-            .map(|(_, compiler_type)| *compiler_type)
+            .map(|(_, value)| *value)
     }
+}
+
+fn is_launcher_path(path: &Path) -> bool {
+    path.file_name().and_then(|name| name.to_str()).is_some_and(super::launcher::is_launcher_name)
 }
 
 /// The key of a bare file name. On Windows the case is ignored and a `.exe`
@@ -999,6 +1109,135 @@ mod tests {
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
 
         assert_eq!(sut.recognize(&target), Some(CompilerType::compiler("gcc")));
+    }
+
+    fn matcher(items: &[&str]) -> ProgramMatcher {
+        let mut matcher = ProgramMatcher::without_local_lookups();
+        for item in items {
+            if item.contains('/') {
+                matcher.add_path(Path::new(item));
+            } else if item.contains('*') {
+                matcher.add_name_pattern(item).unwrap();
+            } else {
+                matcher.add_name(item);
+            }
+        }
+        matcher
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_matches_a_name_or_pattern_in_any_directory() {
+        let sut = matcher(&["nvcc", "icc*"]);
+
+        let cases = [
+            ("/usr/local/cuda/bin/nvcc", true),
+            ("nvcc", true),
+            ("/opt/bin/icc-2024", true),
+            ("/usr/bin/gcc", false),
+        ];
+        for (program, expected) in cases {
+            assert_eq!(sut.matches(path(program), path("/work")), expected, "{program}");
+        }
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_path_matches_only_that_path() {
+        let sut = matcher(&["/usr/lib/ccache/gcc"]);
+
+        let cases = [
+            ("/usr/lib/ccache/gcc", true),
+            ("/usr/lib/ccache/g++", false),
+            ("/usr/bin/gcc", false),
+            ("gcc", false),
+        ];
+        for (program, expected) in cases {
+            assert_eq!(sut.matches(path(program), path("/work")), expected, "{program}");
+        }
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_resolves_a_relative_program_against_the_directory() {
+        let sut = matcher(&["/work/bin/nvcc"]);
+
+        assert!(sut.matches(path("./bin/nvcc"), path("/work")));
+        assert!(!sut.matches(path("./bin/nvcc"), path("/elsewhere")));
+        assert!(!sut.matches(path("nvcc"), path("/work")));
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_matches_a_relative_path_item_as_written() {
+        for local_lookups in [true, false] {
+            let mut sut =
+                if local_lookups { ProgramMatcher::new() } else { ProgramMatcher::without_local_lookups() };
+            sut.add_path(path("bin/gcc"));
+
+            assert!(sut.matches(path("bin/gcc"), path("/elsewhere")), "local lookups: {local_lookups}");
+        }
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_matches_a_bare_program_by_name_only() {
+        let by_path = matcher(&["/x/bin/gcc"]);
+        let by_name = matcher(&["gcc"]);
+
+        assert!(!by_path.matches(path("gcc"), path("/elsewhere")));
+        assert!(by_name.matches(path("gcc"), path("/elsewhere")));
+    }
+
+    // Requirements: output-tool-filter
+    #[cfg(unix)]
+    #[test]
+    fn test_program_matcher_does_not_match_masquerades_through_the_launcher_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("ccache");
+        std::fs::write(&launcher, "").unwrap();
+        let gcc = dir.path().join("gcc");
+        let gxx = dir.path().join("g++");
+        std::os::unix::fs::symlink(&launcher, &gcc).unwrap();
+        std::os::unix::fs::symlink(&launcher, &gxx).unwrap();
+        let mut sut = ProgramMatcher::new();
+        sut.add_path(&gcc);
+
+        assert!(sut.matches(&gcc, dir.path()));
+        assert!(!sut.matches(&gxx, dir.path()));
+        assert!(!sut.matches(&launcher, dir.path()));
+    }
+
+    // Requirements: output-tool-filter
+    #[cfg(unix)]
+    #[test]
+    fn test_program_matcher_resolves_a_link_to_a_compiler() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("real-nvcc");
+        let link = dir.path().join("nvcc-link");
+        std::fs::write(&target, "").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mut sut = ProgramMatcher::new();
+        sut.add_path(&link);
+
+        assert!(sut.matches(&target, dir.path()));
+    }
+
+    // Requirements: output-tool-filter
+    #[cfg(windows)]
+    #[test]
+    fn test_program_matcher_ignores_case_and_exe_on_windows() {
+        let sut = matcher(&["nvcc"]);
+
+        assert!(sut.matches(path("C:/cuda/NVCC.EXE"), path("C:/work")));
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_program_matcher_rejects_a_bad_pattern() {
+        let mut sut = ProgramMatcher::new();
+
+        assert!(sut.add_name_pattern("[abc").is_err());
     }
 
     #[test]

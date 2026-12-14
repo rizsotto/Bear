@@ -46,6 +46,8 @@
 //! - [`Argument`], [`Role`], [`FileType`] - one item and what
 //!   it means
 //! - [`PassEffect`] - how an argument affects the compilation pipeline
+//! - [`ProgramMatcher`] - which executables a caller listed, by path, name
+//!   or name pattern, with the matching the hints use
 //! - [`CompilerHints`] - caller-supplied overrides for which executables are
 //!   which compiler, built from the `compilers:` configuration section
 
@@ -60,7 +62,9 @@ pub mod testing;
 
 pub(crate) use interpretation::Interpretation;
 pub use interpretation::{Argument, CompilerPass, FileType, PassEffect, Role, SourceMode, Step};
-pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer, HintError};
+pub use interpreters::compilers::compiler_recognition::{
+    CompilerHints, CompilerRecognizer, HintError, ProgramMatcher,
+};
 pub use interpreters::compilers::identity::SpellingError;
 pub use interpreters::compilers::{is_launcher_name, print_compilers};
 pub use interpreters::matchers::{is_c_family_source, is_header_file, looks_like_a_source_file};

@@ -163,4 +163,27 @@ mod tests {
 
         assert!(result.is_empty(), "names alone must not count as a configured list");
     }
+
+    /// The wrap set comes from `recognize` alone: a tool that is also in the
+    /// tool filter stays wrapped, so only its entries are dropped.
+    // Requirements: output-tool-filter
+    #[test]
+    fn excluding_a_tool_keeps_it_in_the_wrap_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("nvcc");
+        std::fs::write(&tool, "").unwrap();
+        let tool = tool.display().to_string();
+        let config = config::Main {
+            recognize: vec![hint(&tool)],
+            filter: config::Filter {
+                tools: config::ToolFilter { exclude: vec![tool.clone()] },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let result = wrapped_executables(&config.recognize);
+
+        assert_eq!(result, vec![PathBuf::from(&tool)]);
+    }
 }

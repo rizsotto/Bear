@@ -176,20 +176,16 @@ fn check_socket(intercept: &Intercept, unix: bool) -> Result<(), ValidationError
 }
 
 /// A name or a path, as `recognize.match` and `filter.tools.exclude` take.
-/// A path need not exist. A name pattern must compile for `recognize`;
-/// `filter.tools.exclude` does not take one yet.
+/// A path need not exist. A name pattern must compile.
 fn check_name_or_path(key: &'static str, idx: usize, item: &str) -> Result<(), ValidationError> {
     if item.is_empty() {
         return Err(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
     }
     match (is_path(item), is_pattern(item)) {
         (true, true) => Err(ValidationError::GlobInPath { key, idx, item: item.to_string() }),
-        (false, true) if key == "recognize" => glob::Pattern::new(item).map(drop).map_err(|error| {
+        (false, true) => glob::Pattern::new(item).map(drop).map_err(|error| {
             ValidationError::BadSourcePattern { key, idx, item: item.to_string(), message: error.to_string() }
         }),
-        (false, true) => {
-            Err(ValidationError::NotSupportedYet { what: format!("{key}[{idx}]: the name pattern '{item}'") })
-        }
         _ => Ok(()),
     }
 }

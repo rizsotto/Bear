@@ -25,10 +25,12 @@ use crate::{args, config};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use semantic::ProgramMatcher;
+
 use append::AppendClangOutputWriter;
 use converter::ConverterClangOutputWriter;
 use file::ClangOutputWriter;
-use filtering::{DuplicateEntryFilter, FilteredOutputWriter, SourceEntryFilter};
+use filtering::{DuplicateEntryFilter, FilteredOutputWriter, SourceEntryFilter, ToolEntryFilter};
 use stdout::ClangStdoutOutputWriter;
 use synthesis::HeaderEntrySynthesizer;
 use validating::ValidatingOutputWriter;
@@ -48,13 +50,16 @@ pub(crate) trait IteratorWriter<T> {
     fn write(self, items: impl Iterator<Item = T>) -> Result<(), SerializationError>;
 }
 
-/// The shared validating/deduplicating/synthesizing/source-filtering stack
+/// The shared validating/deduplicating/synthesizing/source- and tool-filtering stack
 /// that sits between a base writer and the final format converter. Both the
 /// file pipeline and the stdout pipeline build this identically, so
 /// filtering and formatting behave the same regardless of the sink.
 type FilteredStack<Base> = FilteredOutputWriter<
-    HeaderEntrySynthesizer<FilteredOutputWriter<ValidatingOutputWriter<Base>, DuplicateEntryFilter>>,
-    SourceEntryFilter,
+    FilteredOutputWriter<
+        HeaderEntrySynthesizer<FilteredOutputWriter<ValidatingOutputWriter<Base>, DuplicateEntryFilter>>,
+        SourceEntryFilter,
+    >,
+    ToolEntryFilter,
 >;
 
 /// The assembled writer pipeline type for Clang compilation databases
@@ -106,13 +111,14 @@ impl SemanticCommandWriter {
     }
 }
 
-/// Builds the shared validating/deduplicating/synthesizing/source-filtering
-/// stack on top of `base_writer`. Used by both the file and stdout branches
-/// of [`create_pipeline`] so dedup, header synthesis, and source filtering
-/// behave identically regardless of the sink.
+/// Builds the shared validating/deduplicating/synthesizing/source- and
+/// tool-filtering stack on top of `base_writer`. Used by both the file and stdout branches
+/// of [`create_pipeline`] so dedup, header synthesis, and source and tool
+/// filtering behave identically regardless of the sink.
 fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
     base_writer: Base,
     config: &config::Main,
+    tools: ProgramMatcher,
     stats: Arc<OutputStatistics>,
 ) -> Result<FilteredStack<Base>, WriterCreationError> {
     let validating_writer = ValidatingOutputWriter::new(base_writer, Arc::clone(&stats));
@@ -136,7 +142,14 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
             &s.entries_filtered_by_source
         });
 
-    Ok(source_filter_writer)
+    let tool_filter_writer = FilteredOutputWriter::new(
+        source_filter_writer,
+        ToolEntryFilter::new(tools),
+        Arc::clone(&stats),
+        |s| &s.entries_filtered_by_tool,
+    );
+
+    Ok(tool_filter_writer)
 }
 
 /// Assembles the full output writer pipeline from configuration.
@@ -151,17 +164,20 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
 /// stages:
 /// 1. Convert semantic commands to compilation database entries
 /// 2. Append entries from an existing database (if configured)
-/// 3. Missing source filtering
-/// 4. Header entry synthesis (if configured; clones a donor translation
+/// 3. Tool filtering (`tools` lists the excluded tools; appended entries
+///    pass it too)
+/// 4. Missing source filtering
+/// 5. Header entry synthesis (if configured; clones a donor translation
 ///    unit's arguments onto sibling header files)
-/// 5. Duplicate entry filtering
-/// 6. Entry validation (drop invalid entries with a warning; earlier filters
+/// 6. Duplicate entry filtering
+/// 7. Entry validation (drop invalid entries with a warning; earlier filters
 ///    never see an entry that will be dropped here)
-/// 7. Serialization to the temp file of an [`AtomicFile`], which the caller
+/// 8. Serialization to the temp file of an [`AtomicFile`], which the caller
 ///    commits once the run succeeded
 pub(crate) fn create_pipeline(
     args: &args::BuildSemantic,
     config: &config::Main,
+    tools: ProgramMatcher,
     stats: Arc<OutputStatistics>,
 ) -> Result<SemanticCommandWriter, WriterCreationError> {
     if is_stdio(&args.path) {
@@ -170,7 +186,7 @@ pub(crate) fn create_pipeline(
         }
 
         let base_writer = ClangStdoutOutputWriter::new(Arc::clone(&stats));
-        let source_filter_writer = build_filtered_stack(base_writer, config, Arc::clone(&stats))?;
+        let source_filter_writer = build_filtered_stack(base_writer, config, tools, Arc::clone(&stats))?;
         let formatted_writer =
             ConverterClangOutputWriter::new(source_filter_writer, &config.entry, Arc::clone(&stats));
 
@@ -185,7 +201,7 @@ pub(crate) fn create_pipeline(
 
     let (output, file) = AtomicFile::create(final_path)?;
     let base_writer = ClangOutputWriter::new(file, Arc::clone(&stats));
-    let source_filter_writer = build_filtered_stack(base_writer, config, Arc::clone(&stats))?;
+    let source_filter_writer = build_filtered_stack(base_writer, config, tools, Arc::clone(&stats))?;
     let append_writer =
         AppendClangOutputWriter::new(source_filter_writer, final_path, args.append, Arc::clone(&stats))?;
     let formatted_writer = ConverterClangOutputWriter::new(append_writer, &config.entry, Arc::clone(&stats));
@@ -260,7 +276,7 @@ mod tests {
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
-        let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
+        let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
 
         let commands = vec![make_recognized("file1.c"), make_recognized("file2.c")];
 
@@ -285,7 +301,7 @@ mod tests {
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
-        let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
+        let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
 
         let commands =
             vec![make_recognized("file1.c"), make_recognized("file1.c"), make_recognized("file2.c")];
@@ -306,7 +322,7 @@ mod tests {
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
-        let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
+        let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
 
         let present = dir.path().join("present.c");
         let commands = vec![make_recognized(present.to_str().unwrap()), make_recognized("/gone/gone.c")];
@@ -321,6 +337,96 @@ mod tests {
         assert!(!content.contains("gone.c"));
     }
 
+    fn excluding(name: &str) -> ProgramMatcher {
+        let mut tools = ProgramMatcher::new();
+        tools.add_name(name);
+        tools
+    }
+
+    fn recognized_by(program: &str, directory: &str, file: &str) -> semantic::Recognized {
+        Recognized::from_strings(
+            directory,
+            program,
+            vec![
+                (Item::Compiler, vec![program]),
+                (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
+                (Item::Input(FileType::Source), vec![file]),
+            ],
+        )
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_create_pipeline_drops_an_excluded_tool_and_counts_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let output_path = dir.path().join("compile_commands.json");
+        let args = args::BuildSemantic { path: output_path.clone(), append: false };
+        let stats = OutputStatistics::new();
+        let pipeline =
+            create_pipeline(&args, &keep_missing_sources(), excluding("nvcc"), Arc::clone(&stats)).unwrap();
+
+        let commands = vec![
+            recognized_by("/usr/bin/gcc", "/home/user", "a.c"),
+            recognized_by("/usr/local/cuda/bin/nvcc", "/home/user", "k.cu"),
+        ];
+        pipeline.write(commands.into_iter()).unwrap().commit().unwrap();
+
+        let content = std::fs::read_to_string(&output_path).unwrap();
+        assert!(content.contains("a.c"), "{content}");
+        assert!(!content.contains("k.cu"), "{content}");
+        assert_eq!(stats.entries_filtered_by_tool.load(Ordering::Relaxed), 1);
+        assert_eq!(stats.entries_written.load(Ordering::Relaxed), 1);
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_create_pipeline_drops_an_appended_entry_of_an_excluded_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let output_path = dir.path().join("compile_commands.json");
+        let directory = dir.path().to_str().unwrap();
+        let existing = serde_json::json!([
+            {"directory": directory, "file": "old.cu", "arguments": ["/opt/cuda/bin/nvcc", "-c", "old.cu"]},
+            {"directory": directory, "file": "old.c", "arguments": ["gcc", "-c", "old.c"]},
+        ]);
+        std::fs::write(&output_path, existing.to_string()).unwrap();
+        let args = args::BuildSemantic { path: output_path.clone(), append: true };
+        let stats = OutputStatistics::new();
+        let pipeline =
+            create_pipeline(&args, &keep_missing_sources(), excluding("nvcc"), Arc::clone(&stats)).unwrap();
+
+        pipeline.write(std::iter::empty()).unwrap().commit().unwrap();
+
+        let content = std::fs::read_to_string(&output_path).unwrap();
+        assert!(content.contains("old.c"), "{content}");
+        assert!(!content.contains("old.cu"), "{content}");
+        assert_eq!(stats.entries_filtered_by_tool.load(Ordering::Relaxed), 1);
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn test_create_pipeline_filters_tools_before_header_synthesis() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.c"), "").unwrap();
+        std::fs::write(dir.path().join("a.h"), "").unwrap();
+        let directory = dir.path().to_str().unwrap();
+        let config = config::Main {
+            headers: Some(config::Headers { from: Some(config::HeaderStrategy::Siblings) }),
+            ..keep_missing_sources()
+        };
+        let cases = [("gcc", true), ("/usr/bin/nvcc", false)];
+        for (tool, header_expected) in cases {
+            let output_path = dir.path().join(format!("{}.json", tool.replace('/', "_")));
+            let args = args::BuildSemantic { path: output_path.clone(), append: false };
+            let pipeline =
+                create_pipeline(&args, &config, excluding("nvcc"), OutputStatistics::new()).unwrap();
+
+            pipeline.write(std::iter::once(recognized_by(tool, directory, "a.c"))).unwrap().commit().unwrap();
+
+            let content = std::fs::read_to_string(&output_path).unwrap();
+            assert_eq!(content.contains("a.h"), header_expected, "{tool}: {content}");
+        }
+    }
+
     #[test]
     fn test_create_pipeline_empty_input() {
         let dir = tempfile::tempdir().unwrap();
@@ -329,7 +435,7 @@ mod tests {
         let args = args::BuildSemantic { path: output_path.clone(), append: false };
         let stats = OutputStatistics::new();
 
-        let pipeline = create_pipeline(&args, &config, Arc::clone(&stats)).unwrap();
+        let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
         pipeline.write(std::iter::empty()).unwrap().commit().unwrap();
 
         assert!(output_path.exists());

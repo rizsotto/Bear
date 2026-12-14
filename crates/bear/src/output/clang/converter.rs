@@ -503,7 +503,7 @@ mod tests {
         );
         // The same wiring the driver builds: no hints, nothing ignored, and
         // the default argument handling.
-        let interpreter = semantic::interpreters::create(CompilerHints::new(), vec![], false, true);
+        let interpreter = semantic::interpreters::create(CompilerHints::new(), false, true);
         let RecognizeResult::Recognized(recognized) = interpreter.recognize(execution) else {
             panic!("{executable} invocation must be recognized as a compiler command");
         };

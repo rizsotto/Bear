@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 ///   `entries_dropped_missing_directory`
 /// - **AppendClangOutputWriter**: `entries_read_from_existing`, `entries_dropped_invalid_existing`
 /// - **UniqueOutputWriter**: `duplicates_detected`
+/// - **ToolFilterOutputWriter**: `entries_filtered_by_tool`
 /// - **SourceFilterOutputWriter**: `entries_filtered_by_source`, and
 ///   `entries_dropped_missing_source` for the existence check
 /// - **HeaderEntrySynthesizer**: entries_synthesized
@@ -50,6 +51,9 @@ pub struct OutputStatistics {
 
     /// Number of duplicate entries detected and removed.
     pub duplicates_detected: AtomicUsize,
+
+    /// Number of entries dropped because their tool is excluded.
+    pub entries_filtered_by_tool: AtomicUsize,
 
     /// Number of entries filtered out based on source file location rules.
     pub entries_filtered_by_source: AtomicUsize,
@@ -85,6 +89,7 @@ impl fmt::Display for OutputStatistics {
         let from_existing = self.entries_read_from_existing.load(Ordering::Relaxed);
         let invalid_existing = self.entries_dropped_invalid_existing.load(Ordering::Relaxed);
         let duplicates = self.duplicates_detected.load(Ordering::Relaxed);
+        let by_tool = self.entries_filtered_by_tool.load(Ordering::Relaxed);
         let filtered = self.entries_filtered_by_source.load(Ordering::Relaxed);
         let missing = self.entries_dropped_missing_source.load(Ordering::Relaxed);
         let synthesized = self.entries_synthesized.load(Ordering::Relaxed);
@@ -97,6 +102,7 @@ impl fmt::Display for OutputStatistics {
         writeln!(f, "  current entries: {}", produced)?;
         writeln!(f, "  previous entries: {} (invalid, dropped: {})", from_existing, invalid_existing)?;
         writeln!(f, "  filtered entries by duplicate: {}", duplicates)?;
+        writeln!(f, "  filtered entries by tool: {}", by_tool)?;
         writeln!(f, "  filtered entries by source: {} (source file missing: {})", filtered, missing)?;
         writeln!(f, "  synthesized header entries: {}", synthesized)?;
         writeln!(f, "  dropped entries (missing working directory): {}", missing_directory)?;
@@ -124,6 +130,7 @@ mod tests {
         stats.entries_read_from_existing.store(5, Ordering::Relaxed);
         stats.entries_dropped_invalid_existing.store(2, Ordering::Relaxed);
         stats.duplicates_detected.store(3, Ordering::Relaxed);
+        stats.entries_filtered_by_tool.store(6, Ordering::Relaxed);
         stats.entries_filtered_by_source.store(2, Ordering::Relaxed);
         stats.entries_dropped_missing_source.store(1, Ordering::Relaxed);
         stats.entries_synthesized.store(4, Ordering::Relaxed);
@@ -137,6 +144,7 @@ mod tests {
         assert!(output.contains("current entries: 15"));
         assert!(output.contains("previous entries: 5 (invalid, dropped: 2)"));
         assert!(output.contains("filtered entries by duplicate: 3"));
+        assert!(output.contains("filtered entries by tool: 6"));
         assert!(output.contains("filtered entries by source: 2 (source file missing: 1)"));
         assert!(output.contains("synthesized header entries: 4"));
         assert!(output.contains("dropped entries (missing working directory): 3"));

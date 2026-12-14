@@ -889,10 +889,16 @@ mod schema5_tests {
 
     // Requirements: output-tool-filter
     #[test]
-    fn tool_exclude_name_pattern_is_not_supported_yet() {
-        let message = rejected("schema: 5\nfilter:\n  tools:\n    exclude: [\"nv*\"]\n", true);
+    fn tool_exclude_accepts_a_name_pattern() {
+        accepted("schema: 5\nfilter:\n  tools:\n    exclude: [\"nv*\"]\n");
+    }
 
-        assert!(message.contains("not supported yet"), "{message}");
+    // Requirements: output-tool-filter
+    #[test]
+    fn tool_exclude_rejects_a_name_pattern_that_does_not_compile() {
+        let message = rejected("schema: 5\nfilter:\n  tools:\n    exclude: [\"[abc\"]\n", true);
+
+        assert!(message.contains("[abc"), "{message}");
     }
 
     // Requirements: output-tool-filter
