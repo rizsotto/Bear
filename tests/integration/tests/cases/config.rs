@@ -2532,7 +2532,9 @@ fn named_config_starts_relative_rules_at_its_own_directory() -> Result<()> {
 #[test]
 fn base_replaces_the_directory_of_the_file() -> Result<()> {
     let env = TestEnvironment::new("config_base_anchor")?;
-    let other = std::fs::canonicalize(env.test_dir())?.join("other");
+    // Canonical for the macOS /var symlink, without the Windows verbatim prefix.
+    let root = std::fs::canonicalize(env.test_dir())?.display().to_string();
+    let other = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root)).join("other");
     write_at(
         &env.test_dir().join("bear.yml"),
         &format!(
