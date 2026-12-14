@@ -81,8 +81,8 @@ works on every platform, but the build has to pick the wrapper up: a
 **-c, \-\-config** *FILE*
 : Path of the configuration file. It controls the interception method,
 compiler recognition, source filtering, duplicate handling, and output
-formatting (see CONFIGURATION). Given before a subcommand it applies to
-that subcommand too.
+formatting (see CONFIGURATION). May be given before or after a
+subcommand, once. Not accepted with `--print-compilers`.
 
 **\-\-set** *KEY=VALUE*
 : Override one configuration key for this run, on top of the file (see

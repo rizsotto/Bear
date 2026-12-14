@@ -22,6 +22,9 @@ Which file is used:
 
 - **Given** a file named on the command line, **when** Bear runs,
   **then** it reads that file, and no file found by search is read.
+- **Given** a file named on the command line, **when** it is named before
+  or after the run mode, **then** it is read the same. The file may be
+  named once. Naming it twice is a malformed command line.
 - **Given** no file named on the command line, **when** Bear runs,
   **then** it searches for a file named `bear.yml`: first in the
   directory Bear runs in, then in each directory above it up to the file

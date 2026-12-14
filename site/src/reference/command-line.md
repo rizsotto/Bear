@@ -80,6 +80,7 @@ bear intercept [OPTIONS] --output <FILE> -- <BUILD_COMMAND>...
 | Flag | Description | Default |
 |---|---|---|
 | `-o, --output <FILE>` | Path of the event file to write | - |
+| `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
@@ -101,6 +102,7 @@ bear semantic [OPTIONS]
 | `--overwrite` | Overwrite an existing output file (the default) | - |
 | `--print-compilers` | Print the compilers Bear recognizes and exit | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
@@ -128,6 +130,7 @@ bear parse-sh [OPTIONS]
 | `--overwrite` | Overwrite an existing output file (the default) | - |
 | `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
