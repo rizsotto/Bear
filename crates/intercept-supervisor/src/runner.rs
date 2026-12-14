@@ -75,7 +75,8 @@ impl BuildEnvironment {
     /// # Arguments
     ///
     /// * `path` - Path to the wrapper executable
-    /// * `executables` - List of executables to create wrappers for
+    /// * `requested` - Names and paths to wrap in addition to the PATH scan, in
+    ///   order of precedence
     /// * `address` - Socket address for interceptor communication
     ///
     /// # Returns
@@ -84,7 +85,7 @@ impl BuildEnvironment {
     /// if validation fails or wrapper setup encounters errors.
     pub fn create_as_wrapper(
         context: &context::Context,
-        executables: &[std::path::PathBuf],
+        requested: &[String],
         address: Address,
         is_compiler: impl Fn(&Path) -> bool,
     ) -> Result<Self, ConfigurationError> {
@@ -97,11 +98,6 @@ impl BuildEnvironment {
             &context.current_directory,
             address,
         )?;
-
-        // Register executables from config
-        for executable in executables {
-            wrapper_dir_builder.register_executable(executable.clone())?;
-        }
 
         // Register executables from environment variables that point to compiler programs
         // and immediately update the final environment with wrapper paths. Values may
@@ -144,11 +140,33 @@ impl BuildEnvironment {
             environment_overrides.insert(key.clone(), override_value);
         }
 
-        // PATH-based discovery (only if no config executables)
-        if executables.is_empty() {
-            for candidate in Self::compiler_candidates(context, is_compiler) {
-                wrapper_dir_builder.register_executable(candidate)?;
+        // The first program registered under a file name wins, so the order is
+        // the precedence: variables above, then the requested items, then the scan.
+        for item in requested {
+            let Some(program_path) = Self::resolve_requested(context, item) else {
+                log::info!("not wrapping {item}: not found");
+                continue;
+            };
+            let name = program_path.file_name().map(|name| name.to_string_lossy().into_owned());
+            if let Some(winner) = name.as_deref().and_then(|name| wrapper_dir_builder.registered(name)) {
+                // A name only asks for a program of that name, which is there.
+                let is_path = Path::new(item).parent().is_some_and(|dir| !dir.as_os_str().is_empty());
+                if is_path && *winner != program_path {
+                    log::warn!(
+                        "not wrapping {}: {} is already wrapped for {}",
+                        program_path.display(),
+                        name.as_deref().unwrap_or_default(),
+                        winner.display(),
+                    );
+                }
+                continue;
             }
+            wrapper_dir_builder.register_executable(program_path)?;
+        }
+
+        // The scan always runs, with the built-in names only.
+        for candidate in Self::compiler_candidates(context, is_compiler) {
+            wrapper_dir_builder.register_executable(candidate)?;
         }
 
         // Finalize wrapper directory (writes config file)
@@ -197,6 +215,15 @@ impl BuildEnvironment {
                 }
             })
             .filter(move |path| is_executable_file(path) && !is_masquerade_link(path) && predicate(path))
+    }
+
+    /// Resolves a requested item, a name or a path, to an existing program.
+    ///
+    /// A name is looked up on PATH. A path must be an existing file. Either
+    /// way a masquerade link is stepped past, as for a compiler variable.
+    fn resolve_requested(context: &context::Context, item: &str) -> Option<PathBuf> {
+        let program = Self::resolve_program_path(context, item)?;
+        program.is_file().then_some(program)
     }
 
     /// Resolves a program env var value to an absolute executable path.
@@ -832,7 +859,8 @@ mod test {
         let [cc_path, clang_path, gcc_path, gxx_path] = [&paths[0], &paths[1], &paths[2], &paths[3]];
         let fx = fx.with_env("CC", &gcc_path.to_string_lossy()).with_env("CXX", &gxx_path.to_string_lossy());
 
-        let executables = vec![cc_path.clone(), clang_path.clone()];
+        let executables =
+            vec![cc_path.to_string_lossy().into_owned(), clang_path.to_string_lossy().into_owned()];
         let address = fixture::test_address();
         let result =
             BuildEnvironment::create_as_wrapper(&fx.context(), &executables, address.clone(), |_| true)
@@ -893,32 +921,100 @@ mod test {
         assert!(wrapper_config.get_executable("notacompiler").is_none());
     }
 
-    // Configured executables replace the PATH scan rather than adding to it.
-    // This is the contract, not an oversight: see
-    // `interception-wrapper-mechanism`.
+    fn exe(name: &str) -> String {
+        if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+    }
+
+    fn registered(build_env: &BuildEnvironment, name: &str) -> Option<PathBuf> {
+        build_env._wrapper_directory.as_ref().unwrap().config().get_executable(name).cloned()
+    }
+
     // Requirements: interception-wrapper-mechanism
     #[test]
-    fn test_path_discovery_skipped_with_executables() {
-        let compiler = if cfg!(unix) { "gcc" } else { "gcc.exe" };
+    fn test_requested_items_do_not_turn_the_path_scan_off() {
         let mut fx = fixture::Fixture::new().with_preload_supported(true);
-        fx.add_compiler_on_path(compiler);
+        fx.add_compiler_on_path(&exe("gcc"));
+        let custom = fx.add_compiler_off_path(&exe("custom-gcc"));
+        let requested = vec![custom.to_string_lossy().into_owned()];
 
-        let custom_compiler = PathBuf::from("/usr/bin/custom-gcc");
+        let build_env =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &requested, fixture::test_address(), |path| {
+                path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("gcc"))
+            })
+            .expect("should succeed with requested items");
+
+        assert_eq!(registered(&build_env, "custom-gcc"), Some(custom));
+        assert!(registered(&build_env, "gcc").is_some(), "the PATH scan must still run");
+    }
+
+    // Requirements: interception-wrapper-mechanism
+    #[test]
+    fn test_requested_name_is_resolved_on_path() {
+        let mut fx = fixture::Fixture::new();
+        let tool = fx.add_compiler_on_path(&exe("my-tool"));
 
         let build_env = BuildEnvironment::create_as_wrapper(
             &fx.context(),
-            std::slice::from_ref(&custom_compiler),
+            &["my-tool".to_string()],
             fixture::test_address(),
-            |_| true,
+            |_| false,
         )
-        .expect("should succeed with explicit executables");
+        .unwrap();
 
-        let wrapper_config = build_env._wrapper_directory.as_ref().unwrap().config();
-        assert!(wrapper_config.get_executable("custom-gcc").is_some());
-        assert!(
-            wrapper_config.get_executable(compiler).is_none(),
-            "PATH discovery should be skipped when explicit executables are provided",
-        );
+        assert_eq!(registered(&build_env, "my-tool"), Some(tool));
+    }
+
+    // Requirements: interception-wrapper-mechanism
+    #[test]
+    fn test_requested_item_that_is_not_found_is_skipped() {
+        let fx = fixture::Fixture::new().with_path_string("");
+        let missing = std::env::temp_dir().join("bear-no-such-dir").join(exe("gone-cc"));
+        let requested = vec![missing.to_string_lossy().into_owned(), "nowhere-tool".to_string()];
+
+        let build_env =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &requested, fixture::test_address(), |_| {
+                false
+            })
+            .expect("a missing item must not fail the run");
+
+        assert!(registered(&build_env, "gone-cc").is_none());
+        assert!(registered(&build_env, "nowhere-tool").is_none());
+    }
+
+    // Requirements: interception-wrapper-mechanism
+    #[test]
+    fn test_requested_item_wins_over_the_path_scan_of_the_same_name() {
+        let mut fx = fixture::Fixture::new();
+        fx.add_compiler_on_path(&exe("cc"));
+        let chosen = fx.add_compiler_off_path(&exe("cc"));
+        let requested = vec![chosen.to_string_lossy().into_owned()];
+
+        let build_env =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &requested, fixture::test_address(), |_| true)
+                .unwrap();
+
+        assert_eq!(registered(&build_env, "cc"), Some(chosen));
+    }
+
+    // A program named by a compiler variable wins a clash on the file name.
+    // Unix-only for the same reason as `test_env_var_absolute_path_passed_through`.
+    // Requirements: interception-wrapper-mechanism
+    #[cfg(unix)]
+    #[test]
+    fn test_compiler_variable_wins_a_clash_with_a_requested_item() {
+        let mut fx = fixture::Fixture::new().with_path_string("/usr/bin");
+        let from_variable = fx.add_compiler_off_path("dup-cc");
+        let requested_path = fx.add_compiler_off_path("dup-cc");
+        let fx = fx.with_env("CC", &from_variable.to_string_lossy());
+        let requested = vec![requested_path.to_string_lossy().into_owned()];
+
+        let build_env =
+            BuildEnvironment::create_as_wrapper(&fx.context(), &requested, fixture::test_address(), |_| {
+                false
+            })
+            .unwrap();
+
+        assert_eq!(registered(&build_env, "dup-cc"), Some(from_variable));
     }
 
     // U1: resolve_program_path finds bare name via PATH

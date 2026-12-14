@@ -482,22 +482,9 @@ fn wrapper_mode_leaves_cargo_variables_alone() -> Result<()> {
     Ok(())
 }
 
-/// An explicitly configured compiler list REPLACES PATH-based discovery in
-/// wrapper mode; it does not extend it. When the user configures at least one
-/// compiler for interception, exactly those are wrapped and the PATH scan is
-/// skipped, so a compiler the build finds on PATH but the user did not
-/// configure is left alone. That is the contract, not an oversight: the
-/// configured list is how a user narrows interception to the toolchain they
-/// care about, and a scan that ran anyway would silently widen it again.
-///
-/// One run cannot show this. "Nothing was intercepted" also holds when the
-/// build script is broken, so the test runs the SAME build script twice and
-/// varies only the configuration: with no `recognize:` entry the PATH scan
-/// wraps the compiler and the source appears in the database; with one entry
-/// naming an unrelated executable the scan is skipped and the source does not
-/// appear. A failure on the first case means discovery broke; a failure on
-/// the second means the scan is no longer being skipped, and interception
-/// now reaches beyond what the user configured.
+/// A hint for an unusual compiler does not turn the PATH scan off (issue
+/// #460): the build runs `cc` by its bare name, and that call still has an
+/// entry, with and without the hint.
 ///
 /// The build must call the compiler by its bare name, resolved through PATH.
 /// Compilers named in the compiler environment variables are registered in
@@ -507,10 +494,10 @@ fn wrapper_mode_leaves_cargo_variables_alone() -> Result<()> {
 #[test]
 #[cfg(target_family = "unix")]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
-fn wrapper_mode_configured_compilers_replace_path_discovery() -> Result<()> {
+fn wrapper_mode_hint_for_an_unusual_compiler_keeps_path_discovery() -> Result<()> {
     // Every `program_env` key. Bear registers a wrapper for these regardless
-    // of the configured list, so one left set by the host would wrap the
-    // compiler in the configured run and mask the contrast.
+    // of the configuration, so one left set by the host would wrap the
+    // compiler in both runs and hide a scan that was switched off.
     const COMPILER_ENV_VARS: [&str; 27] = [
         "CC",
         "CXX",
@@ -541,18 +528,21 @@ fn wrapper_mode_configured_compilers_replace_path_discovery() -> Result<()> {
         "ASM-ATT",
     ];
 
-    let env = TestEnvironment::new("wrapper_configured_compilers")?;
-    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    let env = TestEnvironment::new("wrapper_hint_keeps_path_discovery")?;
+    env.create_source_files(&[
+        ("test.c", "int main() { return 0; }"),
+        ("hinted.c", "int main() { return 0; }"),
+    ])?;
 
-    // Bare name, resolved by the shell through PATH -- the only invocation
-    // shape that distinguishes the two configurations.
-    let build = format!("{} -c test.c -o test.o\n", filename_of(COMPILER_C_PATH));
+    // A compiler stand-in that only the hint can make an entry for.
+    let decoy = env.create_shell_script("decoy-cc", "exit 0")?;
+
+    // Both run by bare name, resolved through PATH, the only shape the wrapper
+    // can see. The decoy is not on PATH: only its wrapper makes it findable,
+    // so without the hint the first call fails and the build goes on.
+    let build =
+        format!("decoy-cc -c hinted.c -o hinted.o\n{} -c test.c -o test.o\n", filename_of(COMPILER_C_PATH));
     let script = env.create_shell_script("build.sh", &build)?;
-
-    // A configured path is registered without asking whether it is a
-    // compiler. The build never invokes this one; its only job is to make
-    // the configured list non-empty.
-    let decoy = env.create_shell_script("decoy-cc", "exit 1")?;
 
     let control_config = r#"
 schema: 5
@@ -576,11 +566,11 @@ recognize:
     );
 
     let cases = [
-        ("control: no configured compilers, PATH scan runs", control_config, "control.json", true),
-        ("configured compiler list, PATH scan skipped", configured_config, "configured.json", false),
+        ("control: no hint", control_config, "control.json", false),
+        ("a hint for an unusual compiler", configured_config, "configured.json", true),
     ];
 
-    for (case, config, output, expected) in cases {
+    for (case, config, output, hinted) in cases {
         let config_path = env.test_dir().join(format!("{output}.config.yaml"));
         std::fs::write(&config_path, &config)?;
 
@@ -610,21 +600,233 @@ recognize:
             .entries()
             .iter()
             .any(|entry| entry.get("file").and_then(|v| v.as_str()).is_some_and(|f| f.ends_with("test.c")));
-        assert_eq!(
-            intercepted,
-            expected,
-            "[{case}] expected test.c to be {} in the database. {}\nentries: {:#?}",
-            if expected { "present" } else { "absent" },
-            if expected {
-                "An empty configured list must fall back to the PATH scan, which wraps the compiler."
-            } else {
-                "A non-empty configured list replaces the PATH scan; wrapping anything else means \
-                 interception now reaches beyond what the user configured."
-            },
-            result.entries()
-        );
+        assert!(intercepted, "[{case}] expected test.c in the database, got: {:#?}", result.entries());
+        let hinted_seen = result
+            .entries()
+            .iter()
+            .any(|entry| entry.get("file").and_then(|v| v.as_str()).is_some_and(|f| f.ends_with("hinted.c")));
+        assert_eq!(hinted_seen, hinted, "[{case}] hinted.c in the database: {:#?}", result.entries());
     }
 
+    Ok(())
+}
+
+/// Runs Bear in wrapper mode with `config`, the build script and extra
+/// environment variables. The output goes to `db.json`.
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn run_wrapper_build(
+    env: &TestEnvironment,
+    config: &str,
+    script: &std::path::Path,
+    vars: &[(&str, &str)],
+) -> Result<std::process::Output> {
+    let config_path = env.create_config(config)?;
+    let mut cmd = env.command_bear();
+    cmd.current_dir(env.test_dir()).env("RUST_LOG", "info");
+    for (key, value) in vars {
+        cmd.env(key, value);
+    }
+    cmd.args([
+        "--config",
+        config_path.to_str().unwrap(),
+        "--output",
+        "db.json",
+        "--",
+        SHELL_PATH,
+        script.to_str().unwrap(),
+    ]);
+    Ok(cmd.output()?)
+}
+
+/// `PATH` with `dir` in front of the host's value.
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn path_with_first(dir: &std::path::Path) -> String {
+    format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default())
+}
+
+/// `PATH` is `tools/` and the host's value, and the build runs `my-gcc.sh`
+/// by its bare name. Nothing recognizes that script by its name, so only a
+/// hint that matches its name can make an entry, and only the extra list
+/// can make Bear wrap it (the pattern wraps nothing).
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_extra_list_wraps_a_name_the_scan_misses() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_extra_name")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    std::fs::create_dir(env.test_dir().join("tools"))?;
+    env.create_build_script("tools/my-gcc.sh", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let script = env.create_shell_script("build.sh", "my-gcc.sh -c test.c\n")?;
+    let path = path_with_first(&env.test_dir().join("tools"));
+    let hint = "recognize:\n  - match: 'my-gcc.*'\n    as: gcc\n";
+    let cases = [
+        ("pattern hint only", format!("schema: 5\nintercept:\n  mode: wrapper\n{hint}"), 0),
+        (
+            "name in the extra list",
+            format!("schema: 5\nintercept:\n  mode: wrapper\n  wrap: [my-gcc.sh]\n{hint}"),
+            1,
+        ),
+    ];
+
+    for (case, config, expected) in cases {
+        let run = run_wrapper_build(&env, &config, &script, &[("PATH", &path)])?;
+
+        assert!(run.status.success(), "[{case}] {}", String::from_utf8_lossy(&run.stderr));
+        env.load_compilation_database("db.json")?.assert_count(expected)?;
+    }
+    Ok(())
+}
+
+/// The build puts `late/` on PATH itself, after Bear started, so only an
+/// absolute path in the extra list can wrap `late-cc`.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_extra_list_wraps_a_program_the_build_adds_to_path() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_extra_absolute")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    std::fs::create_dir(env.test_dir().join("late"))?;
+    let late = env.create_build_script("late/late-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let build = format!("PATH=\"$PATH:{}\"\nlate-cc -c test.c\n", env.test_dir().join("late").display());
+    let script = env.create_shell_script("build.sh", &build)?;
+    let config = format!(
+        "schema: 5\nintercept:\n  mode: wrapper\n  wrap: ['{}']\nrecognize:\n  - match: late-cc\n    as: gcc\n",
+        late.display()
+    );
+
+    let run = run_wrapper_build(&env, &config, &script, &[])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    env.load_compilation_database("db.json")?.assert_count(1)?;
+    Ok(())
+}
+
+/// A hint that matches every name must not wrap the shell: the wrap set
+/// comes from the built-in names, not from the hints.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn wrapper_mode_match_everything_hint_does_not_wrap_the_shell() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_match_everything")?;
+    let script =
+        env.create_shell_script("build.sh", "for f in .bear/*; do echo \"${f##*/}\"; done > wrapped.txt\n")?;
+    let config = "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: '*'\n    as: gcc\n";
+
+    let run = run_wrapper_build(&env, config, &script, &[])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let wrapped = env.read_file("wrapped.txt")?;
+    let names: Vec<&str> = wrapped.lines().collect();
+    let compiler = filename_of(COMPILER_C_PATH);
+    let shell = filename_of(SHELL_PATH);
+    assert!(names.contains(&compiler.as_str()), "the scan must still wrap {compiler}: {names:?}");
+    assert!(!names.contains(&shell.as_str()), "the shell must not be wrapped: {names:?}");
+    Ok(())
+}
+
+/// A plain name hint wraps the first program with that name on PATH, and the
+/// call that the build makes through PATH is recorded with that program.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_name_hint_wraps_the_first_program_on_path() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_name_hint_first")?;
+    env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
+    for dir in ["first", "second"] {
+        std::fs::create_dir(env.test_dir().join(dir))?;
+    }
+    let first = env.create_build_script("first/my-cc.sh", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    env.create_build_script("second/my-cc.sh", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let script = env.create_shell_script("build.sh", "my-cc.sh -c test.c\n")?;
+    let path = format!(
+        "{}:{}",
+        env.test_dir().join("first").display(),
+        path_with_first(&env.test_dir().join("second"))
+    );
+    let config = "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: my-cc.sh\n    as: gcc\n";
+
+    let run = run_wrapper_build(&env, config, &script, &[("PATH", &path)])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let db = env.load_compilation_database("db.json")?;
+    db.assert_count(1)?;
+    let entry = &db.entries()[0];
+    let text = entry.to_string();
+    assert!(text.contains(&first.display().to_string()), "expected the first program: {text}");
+    Ok(())
+}
+
+/// A name item that a variable already wrapped under that name is satisfied,
+/// so a normal run says nothing.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_name_item_satisfied_by_a_variable_is_silent() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_name_silent")?;
+    std::fs::create_dir(env.test_dir().join("a"))?;
+    std::fs::create_dir(env.test_dir().join("b"))?;
+    let winner = env.create_build_script("a/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    env.create_build_script("b/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let script = env.create_shell_script("build.sh", "exit 0\n")?;
+    let path = path_with_first(&env.test_dir().join("b"));
+    let config = "schema: 5\nintercept:\n  mode: wrapper\n  wrap: [dup-cc]\nrecognize:\n  - match: dup-cc\n    as: gcc\n";
+
+    let run = run_wrapper_build(&env, config, &script, &[("CC", winner.to_str().unwrap()), ("PATH", &path)])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!stderr.contains("not wrapping"), "{stderr}");
+    Ok(())
+}
+
+/// An extra item that is not found is skipped, and a normal run says nothing.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_extra_item_that_is_not_found_is_skipped_quietly() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_extra_missing")?;
+    let script = env.create_shell_script("build.sh", "exit 0\n")?;
+    let config =
+        "schema: 5\nintercept:\n  mode: wrapper\n  wrap: [/nonexistent/sdk/bin/cc, no-such-tool-xyz]\n";
+
+    let run = run_wrapper_build(&env, config, &script, &[("RUST_LOG", "warn")])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!stderr.contains("no-such-tool-xyz") && !stderr.contains("/nonexistent"), "{stderr}");
+    Ok(())
+}
+
+/// A compiler variable wins a clash on the file name with an extra item,
+/// and Bear says the item was not wrapped.
+// Requirements: interception-wrapper-mechanism
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(has_executable_shell)]
+fn wrapper_mode_compiler_variable_wins_a_clash_and_the_loser_is_reported() -> Result<()> {
+    let env = TestEnvironment::new("wrapper_clash")?;
+    for dir in ["a", "b"] {
+        std::fs::create_dir(env.test_dir().join(dir))?;
+    }
+    let winner = env.create_build_script("a/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let loser = env.create_build_script("b/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
+    let script = env.create_shell_script("build.sh", "exit 0\n")?;
+    let config = format!("schema: 5\nintercept:\n  mode: wrapper\n  wrap: ['{}']\n", loser.display());
+
+    let run = run_wrapper_build(&env, &config, &script, &[("CC", winner.to_str().unwrap())])?;
+
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("not wrapping") && stderr.contains(&loser.display().to_string()), "{stderr}");
+    assert!(stderr.contains(&format!("dup-cc -> {}", winner.display())), "{stderr}");
     Ok(())
 }
 

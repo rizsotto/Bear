@@ -34,9 +34,9 @@ impl BuildEnvironment {
     /// # Arguments
     ///
     /// * `intercept` - The interception configuration specifying the mode
-    /// * `hints` - The `recognize` items (the ones that are paths are wrapped)
+    /// * `hints` - The `recognize` items (the ones that are not patterns are wrapped)
     /// * `address` - The socket address where the interceptor should report executions
-    /// * `is_compiler` - Predicate used for PATH-based compiler discovery
+    /// * `is_compiler` - Predicate used for PATH-based compiler discovery (built-in names only)
     ///
     /// # Returns
     ///
@@ -51,8 +51,8 @@ impl BuildEnvironment {
     ) -> Result<Self, ConfigurationError> {
         let inner = match intercept.mode {
             config::InterceptMode::Wrapper => {
-                let executables = wrapped_executables(hints);
-                runner::BuildEnvironment::create_as_wrapper(context, &executables, address, is_compiler)?
+                let requested = requested_programs(hints, &intercept.wrap);
+                runner::BuildEnvironment::create_as_wrapper(context, &requested, address, is_compiler)?
             }
             config::InterceptMode::Preload => runner::BuildEnvironment::create_as_preload(context, address)?,
         };
@@ -72,28 +72,17 @@ impl BuildEnvironment {
     }
 }
 
-/// The configured executables to wrap in wrapper mode: the `recognize`
-/// items that are paths to an existing file.
+/// The programs to wrap in wrapper mode besides the PATH scan, in order of
+/// precedence: `recognize` items that are paths, then the ones that are
+/// names, then the `intercept.wrap` items.
 ///
-/// A hint need not exist, since recognition works on any machine, but a
-/// wrapper for a missing file cannot be made. Such an item is skipped. A
-/// name is not a path to an executable, so it adds nothing here. A
-/// configuration that only names tools yields an empty list, which leaves
-/// the supervisor free to discover compilers on PATH. A non-empty list
-/// replaces that scan (see `interception-wrapper-mechanism`).
-fn wrapped_executables(hints: &[config::Hint]) -> Vec<PathBuf> {
-    hints
-        .iter()
-        .filter(|hint| hint.is_path())
-        .map(|hint| PathBuf::from(&hint.match_))
-        .filter(|path| {
-            let exists = path.is_file();
-            if !exists {
-                log::debug!("not wrapping {}: no such file", path.display());
-            }
-            exists
-        })
-        .collect()
+/// Items are passed as written. The supervisor finds them, and skips one it
+/// cannot find, since a hint need not exist on this machine. A name pattern
+/// has nothing to name a wrapper after, so it adds nothing here.
+fn requested_programs(hints: &[config::Hint], wrap: &[String]) -> Vec<String> {
+    let items = hints.iter().map(|hint| hint.match_.as_str()).filter(|item| !config::is_pattern(item));
+    let (paths, names): (Vec<&str>, Vec<&str>) = items.partition(|item| config::is_path(item));
+    paths.into_iter().chain(names).map(str::to_string).chain(wrap.iter().cloned()).collect()
 }
 
 /// Creates an [`intercept::Execution`] from a build command with automatic
@@ -127,41 +116,46 @@ mod tests {
         config::Hint { match_: item.to_string(), as_: Some("gcc".to_string()) }
     }
 
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
     // Requirements: interception-wrapper-mechanism, recognition-compiler-names
     #[test]
-    fn only_the_hints_that_are_existing_paths_are_wrapped() {
-        let dir = tempfile::tempdir().unwrap();
-        let present = dir.path().join("mycc");
-        std::fs::write(&present, "").unwrap();
-        let present = present.display().to_string();
-        let missing = dir.path().join("gone").display().to_string();
+    fn requested_programs_drop_patterns_and_keep_names_and_paths() {
+        let path = std::env::temp_dir().join("mycc").display().to_string();
         let cases = [
-            ("nothing configured", vec![], vec![]),
-            ("one path", vec![hint(&present)], vec![present.clone()]),
-            ("a missing path", vec![hint(&missing)], vec![]),
-            ("a name", vec![hint("my-gcc.sh")], vec![]),
-            ("one of each", vec![hint("my-gcc.sh"), hint(&missing), hint(&present)], vec![present.clone()]),
+            ("nothing configured", vec![], vec![], vec![]),
+            ("one path", vec![hint(&path)], vec![], vec![path.clone()]),
+            ("a name", vec![hint("my-gcc.sh")], vec![], vec!["my-gcc.sh".to_string()]),
+            ("a pattern", vec![hint("arm-*-gcc")], vec![], vec![]),
+            ("match everything", vec![hint("*")], vec![], vec![]),
+            (
+                "a missing path is not checked here",
+                vec![hint("/gone/cc")],
+                vec![],
+                vec!["/gone/cc".to_string()],
+            ),
         ];
 
-        for (case, hints, expected) in cases {
-            let result = wrapped_executables(&hints);
+        for (case, hints, wrap, expected) in cases {
+            let result = requested_programs(&hints, &wrap);
 
-            let expected: Vec<PathBuf> = expected.into_iter().map(PathBuf::from).collect();
             assert_eq!(result, expected, "case: {case}");
         }
     }
 
-    /// A configuration that only names tools must not switch interception
-    /// over to the configured list, because that would silently stop the
-    /// PATH scan and leave the real compilers unwrapped.
+    /// Hint paths come first, then hint names, then the extra items, so a
+    /// path wins a clash on the file name before a name does.
     // Requirements: interception-wrapper-mechanism
     #[test]
-    fn naming_tools_leaves_path_discovery_enabled() {
-        let hints = vec![hint("my-gcc.sh"), hint("other-cc")];
+    fn requested_programs_order_hint_paths_hint_names_then_wrap_items() {
+        let hints = vec![hint("my-gcc.sh"), hint("/opt/a/cc"), hint("arm-*-gcc"), hint("/opt/b/ld")];
+        let wrap = strings(&["late-cc", "/opt/c/late-ld"]);
 
-        let result = wrapped_executables(&hints);
+        let result = requested_programs(&hints, &wrap);
 
-        assert!(result.is_empty(), "names alone must not count as a configured list");
+        assert_eq!(result, strings(&["/opt/a/cc", "/opt/b/ld", "my-gcc.sh", "late-cc", "/opt/c/late-ld"]));
     }
 
     /// The wrap set comes from `recognize` alone: a tool that is also in the
@@ -169,10 +163,7 @@ mod tests {
     // Requirements: output-tool-filter
     #[test]
     fn excluding_a_tool_keeps_it_in_the_wrap_set() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = dir.path().join("nvcc");
-        std::fs::write(&tool, "").unwrap();
-        let tool = tool.display().to_string();
+        let tool = std::env::temp_dir().join("nvcc").display().to_string();
         let config = config::Main {
             recognize: vec![hint(&tool)],
             filter: config::Filter {
@@ -182,8 +173,8 @@ mod tests {
             ..Default::default()
         };
 
-        let result = wrapped_executables(&config.recognize);
+        let result = requested_programs(&config.recognize, &config.intercept.wrap);
 
-        assert_eq!(result, vec![PathBuf::from(&tool)]);
+        assert_eq!(result, vec![tool]);
     }
 }

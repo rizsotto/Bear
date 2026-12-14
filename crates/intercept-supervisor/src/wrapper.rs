@@ -202,6 +202,11 @@ impl WrapperDirectoryBuilder {
         })
     }
 
+    /// The real executable already registered under this file name, if any.
+    pub fn registered(&self, name: &str) -> Option<&PathBuf> {
+        self.config.get_executable(name)
+    }
+
     /// Registers an executable to be wrapped.
     ///
     /// This method checks for filename uniqueness and creates the hard link (or file copy on Windows) immediately.

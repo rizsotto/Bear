@@ -26,8 +26,10 @@ pub enum ValidationError {
     DuplicateHint { idx: usize, item: String },
     #[error("{key}[{idx}]: '{item}' is a path, it cannot hold glob characters")]
     GlobInPath { key: &'static str, idx: usize, item: String },
-    #[error("{what} is not supported yet")]
-    NotSupportedYet { what: String },
+    #[error(
+        "intercept.wrap[{idx}]: '{item}' is a relative path or a pattern; write a name or an absolute path"
+    )]
+    WrapItemNotNameOrAbsolutePath { idx: usize, item: String },
     #[error(
         "{key}[{idx}]: '{item}' is relative, and a file in the user configuration directory has no project to start from; set base or write an absolute path"
     )]
@@ -71,7 +73,7 @@ impl ValidationError {
             | Self::RelativeWithoutBase { key, .. }
             | Self::SourceRuleNotPath { key, .. }
             | Self::BadSourcePattern { key, .. } => key.to_string(),
-            Self::NotSupportedYet { what } => text(what),
+            Self::WrapItemNotNameOrAbsolutePath { .. } => "intercept.wrap".to_string(),
             Self::NeedsLocalFiles { key } => text(key),
             Self::SourcePathInBothLists { .. } => "filter.sources".to_string(),
             Self::BaseNotAbsolute { .. } => "base".to_string(),
@@ -147,7 +149,7 @@ fn validate_main(config: &Main, starts: Starts) -> Result<(), ValidationError> {
     }
     extend_with(&mut errors, check_hints(&config.recognize));
     extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
-    extend_with(&mut errors, check_not_supported_yet(config));
+    extend_with(&mut errors, check_wrap_items(&config.intercept.wrap));
     extend_with(&mut errors, check_source_rules(&config.filter.sources, starts));
     extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
     extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
@@ -215,15 +217,15 @@ fn check_tool_names(items: &[String]) -> Result<(), ValidationError> {
     collapse(errors)
 }
 
-/// The keys that are read for their shape only, until the stages behind them land.
-fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
-    let lists = [("intercept.wrap", &config.intercept.wrap)];
+/// The extra programs to wrap are names or absolute paths. A relative path
+/// or a pattern has nothing to resolve against or to name a wrapper after.
+fn check_wrap_items(wrap: &[String]) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
-    for (key, items) in lists {
-        if let Some(idx) = items.iter().position(String::is_empty) {
-            errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
-        } else if !items.is_empty() {
-            errors.push(ValidationError::NotSupportedYet { what: key.to_string() });
+    for (idx, item) in wrap.iter().enumerate() {
+        if item.is_empty() {
+            errors.push(ValidationError::EmptyString { field: format!("intercept.wrap[{idx}]") });
+        } else if is_pattern(item) || (is_path(item) && !Path::new(item).is_absolute()) {
+            errors.push(ValidationError::WrapItemNotNameOrAbsolutePath { idx, item: item.clone() });
         }
     }
     collapse(errors)
@@ -515,18 +517,55 @@ mod tests {
         }
     }
 
-    // Requirements: cli-configuration-file
+    // Requirements: cli-configuration-file, interception-wrapper-mechanism
     #[test]
-    fn test_intercept_wrap_is_not_supported_yet() {
+    fn test_intercept_wrap_takes_names_and_absolute_paths() {
+        let absolute = std::env::temp_dir().join("arm-none-eabi-gcc").display().to_string();
         let config = Main {
-            intercept: Intercept { wrap: vec!["arm-none-eabi-gcc".to_string()], ..Intercept::default() },
+            intercept: Intercept {
+                wrap: vec!["arm-none-eabi-gcc".to_string(), absolute],
+                ..Intercept::default()
+            },
             ..Main::default()
         };
 
         let result = Main::validate(&config);
 
-        let message = result.expect_err("wrap").to_string();
-        assert!(message.contains("intercept.wrap") && message.contains("not supported yet"), "{message}");
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    // Requirements: cli-configuration-file, interception-wrapper-mechanism
+    #[test]
+    fn test_intercept_wrap_rejects_relative_paths_and_patterns() {
+        let cases = ["./gcc", "tools/gcc", "arm-*-gcc", "gcc?", "[gcc"];
+
+        for item in cases {
+            let config = Main {
+                intercept: Intercept { wrap: vec![item.to_string()], ..Intercept::default() },
+                ..Main::default()
+            };
+
+            let result = Main::validate(&config);
+
+            let error = result.expect_err(item);
+            let message = error.to_string();
+            assert!(message.contains("intercept.wrap[0]") && message.contains(item), "{item}: {message}");
+            assert_eq!(error.key(), "intercept.wrap", "case: {item}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_intercept_wrap_rejects_an_empty_item() {
+        let config = Main {
+            intercept: Intercept { wrap: vec![String::new()], ..Intercept::default() },
+            ..Main::default()
+        };
+
+        let result = Main::validate(&config);
+
+        let message = result.expect_err("empty").to_string();
+        assert!(message.contains("intercept.wrap[0]"), "{message}");
     }
 
     // Requirements: output-source-filter
@@ -780,11 +819,7 @@ mod tests {
                 },
                 "filter.sources.include",
             ),
-            (ValidationError::NotSupportedYet { what: "intercept.wrap".into() }, "intercept.wrap"),
-            (
-                ValidationError::NotSupportedYet { what: "recognize[0]: the name pattern 'a*'".into() },
-                "recognize[0]",
-            ),
+            (ValidationError::WrapItemNotNameOrAbsolutePath { idx: 0, item: "a".into() }, "intercept.wrap"),
             (ValidationError::NeedsLocalFiles { key: "entry.paths.file: canonical" }, "entry.paths.file"),
             (ValidationError::HeadersWithoutFrom, "headers"),
         ];

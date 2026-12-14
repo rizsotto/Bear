@@ -89,7 +89,7 @@ impl Mode {
             args::Mode::Intercept { input, output } => {
                 log::debug!("Mode: intercept build and write events");
 
-                let (producer, build) = prepare_build(&context, &config, &hints)?;
+                let (producer, build) = prepare_build(&context, &config)?;
 
                 let consumer = impls::RawEventWriter::create(&output.path)
                     .map_err(ConfigurationError::ConsumerCreation)?;
@@ -163,7 +163,7 @@ impl Mode {
                     ));
                 }
 
-                let (producer, build) = prepare_build(&context, &config, &hints)?;
+                let (producer, build) = prepare_build(&context, &config)?;
 
                 // Read before the consumer exists: it may create files beside the output.
                 let (append, path, existed) = (output.append, output.path.clone(), output.path.exists());
@@ -330,10 +330,11 @@ fn excluded_tools(
 fn prepare_build(
     context: &context::Context,
     config: &config::Main,
-    hints: &CompilerHints,
 ) -> Result<(Collector, environment::BuildEnvironment), ConfigurationError> {
     let (collector, address) = create_collector(context, &config.intercept)?;
-    let recognizer = CompilerRecognizer::new_with_hints(hints.clone());
+    // The scan wraps by the built-in names only. A user hint must not widen it:
+    // a `match: "*"` would otherwise wrap the shell.
+    let recognizer = CompilerRecognizer::new_with_hints(CompilerHints::new());
     let build = environment::BuildEnvironment::create(
         context,
         &config.intercept,
