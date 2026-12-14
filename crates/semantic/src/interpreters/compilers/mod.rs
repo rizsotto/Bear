@@ -272,8 +272,8 @@ mod tests {
         #[test]
         fn end_to_end_config_based_compiler_hints() {
             let mut hints = CompilerHints::new();
-            hints.add(Path::new("/custom/path/my-gcc"), Some("gcc")).unwrap();
-            hints.add(Path::new("/opt/clang/bin/clang++"), Some("clang")).unwrap();
+            hints.add_path(Path::new("/custom/path/my-gcc"), "gcc").unwrap();
+            hints.add_path(Path::new("/opt/clang/bin/clang++"), "clang").unwrap();
 
             let sut = CompilerInterpreter::new_with_hints(hints);
             let custom_gcc =

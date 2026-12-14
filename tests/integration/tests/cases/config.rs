@@ -2104,6 +2104,107 @@ recognize:
     Ok(())
 }
 
+/// Runs `bear parse-sh -i build.log` with a configuration made of `recognize`
+/// items, `(match, as)`, and the given build log.
+fn parse_with_hints(env: &TestEnvironment, hints: &[(&str, &str)], log: &str) -> Result<BearOutput> {
+    let mut yaml = String::from("schema: 5\nrecognize:\n");
+    for (text, family) in hints {
+        yaml.push_str(&format!("  - match: '{text}'\n    as: {family}\n"));
+    }
+    let config = env.create_config(&yaml)?;
+    env.create_source_files(&[("build.log", log)])?;
+    env.run_bear(&["--config", config.to_str().unwrap(), "parse-sh", "-i", "build.log"])
+}
+
+// Requirements: recognition-compiler-names
+#[test]
+fn name_hint_matches_the_file_name_in_any_directory() -> Result<()> {
+    let env = TestEnvironment::new("config_hint_name_any_directory")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", ""), ("c.c", "")])?;
+    let log = "my-gcc.sh -c a.c\n./my-gcc.sh -c b.c\n/any/dir/my-gcc.sh -c c.c\n";
+
+    let result = parse_with_hints(&env, &[("my-gcc.sh", "gcc")], log)?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(3)?;
+    Ok(())
+}
+
+// Requirements: recognition-compiler-names
+#[test]
+fn name_pattern_hint_matches_the_file_name() -> Result<()> {
+    let env = TestEnvironment::new("config_hint_name_pattern")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", ""), ("c.c", ""), ("z.c", "")])?;
+    // As Clang, `-Xclang` takes `z.c`; as GCC, `z.c` would be a source too.
+    let log = "xtensa-esp32-elf-gcc -Xclang z.c -c a.c\n/opt/esp/bin/xtensa-esp32s3-elf-gcc -Xclang z.c -c b.c\nxtensa-esp32-elf-gcc.sh -c c.c\n";
+
+    let result = parse_with_hints(&env, &[("xtensa-*-elf-gcc", "clang")], log)?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(2)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("a.c".to_string()))?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("b.c".to_string()))?;
+    Ok(())
+}
+
+// Requirements: recognition-compiler-names
+//
+// `-Xclang` takes the next argument in Clang and not in GCC. With `x.c` after
+// it, GCC sees a second source file and Clang does not (`z.c`, `x.c`, `y.c`).
+#[test]
+fn the_most_specific_hint_decides_the_family() -> Result<()> {
+    let env = TestEnvironment::new("config_hint_rank")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", ""), ("c.c", ""), ("x.c", ""), ("y.c", ""), ("z.c", "")])?;
+    let log = "/opt/a/gcc -Xclang z.c -c a.c\n/usr/bin/gcc -Xclang x.c -c b.c\ngcc -Xclang y.c -c c.c\n";
+
+    let result = parse_with_hints(&env, &[("/opt/a/gcc", "clang"), ("gcc", "gcc")], log)?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(5)?;
+    let files: Vec<&str> = db.entries().iter().filter_map(|entry| entry["file"].as_str()).collect();
+    for (name, expected) in
+        [("a.c", true), ("b.c", true), ("c.c", true), ("x.c", true), ("y.c", true), ("z.c", false)]
+    {
+        assert_eq!(files.iter().any(|file| file.ends_with(name)), expected, "{name}: {files:?}");
+    }
+    Ok(())
+}
+
+// Requirements: recognition-compiler-names, recognition-ambiguous-name-probe
+#[test]
+fn two_path_hints_with_one_file_name_warn_and_the_first_classifies_the_bare_name() -> Result<()> {
+    let env = TestEnvironment::new("config_hint_shared_file_name")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let log = "cc -Xclang b.c -c a.c\n";
+
+    let result = parse_with_hints(&env, &[("/opt/a/cc", "clang"), ("/opt/b/cc", "gcc")], log)?;
+
+    result.assert_success()?;
+    let stderr = result.stderr();
+    assert!(stderr.contains("shares the filename 'cc'"), "{stderr}");
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("a.c".to_string()))?;
+    Ok(())
+}
+
+// Requirements: recognition-compiler-names
+#[test]
+fn a_broken_name_pattern_stops_the_run_and_names_the_file() -> Result<()> {
+    let env = TestEnvironment::new("config_hint_bad_pattern")?;
+
+    let result = parse_with_hints(&env, &[("[abc", "gcc")], "gcc -c a.c\n")?;
+
+    result.assert_failure()?;
+    let stderr = result.stderr();
+    assert!(stderr.contains("[abc"), "{stderr}");
+    assert!(stderr.contains("config.yml"), "{stderr}");
+    Ok(())
+}
+
 // Requirements: cli-input-from-another-machine, recognition-compiler-names
 //
 // A hint path need not exist, with the option or without it. With the

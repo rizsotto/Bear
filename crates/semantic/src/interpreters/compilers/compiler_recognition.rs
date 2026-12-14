@@ -11,6 +11,7 @@ use super::launcher::LAUNCHER_NAMES;
 use super::probe::{CompilerProbe, default_probe};
 use regex_lite::Regex;
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -32,11 +33,9 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 /// Recognizes the compiler type for an executable path, using a layered
 /// strategy:
 ///
-/// 1. **Hint lookup** -- driver-supplied [`CompilerHints`] entries
-///    (canonicalized) are checked first; a hit short-circuits both probe and
-///    regex. A bare executable spelling also matches a configured entry by
-///    filename, because configured paths need not exist on this machine and builds
-///    often spell only the name.
+/// 1. **Hint lookup** -- driver-supplied [`CompilerHints`] entries are
+///    checked first, most specific first (see [`CompilerHints`]); a hit
+///    short-circuits both probe and regex.
 /// 2. **Probe**: for ambiguous basenames (`cc`, `c++`, `CC`) the binary is
 ///    invoked with `--version` and classified by signature. Memoization
 ///    of probe results lives in the probe itself (see
@@ -47,7 +46,7 @@ const AMBIGUOUS_NAMES: &[&str] = &["cc", "c++", "CC"];
 ///    intentionally omitted from the regex; if the probe declines,
 ///    recognition returns `None` rather than guessing.
 pub struct CompilerRecognizer {
-    hints: HashMap<PathBuf, CompilerType>,
+    hints: CompilerHints,
     local_lookups: bool,
     probe: Box<dyn CompilerProbe>,
 }
@@ -77,7 +76,7 @@ impl CompilerRecognizer {
     /// Creates a recognizer with an injectable probe. Used by tests to swap
     /// in a fake probe that does not fork+exec.
     pub(crate) fn with_probe(hints: CompilerHints, probe: Box<dyn CompilerProbe>) -> Self {
-        Self { hints: hints.entries, local_lookups: hints.local_lookups, probe }
+        Self { local_lookups: hints.local_lookups, hints, probe }
     }
 
     /// Recognizes the compiler type from an executable path.
@@ -112,30 +111,30 @@ impl CompilerRecognizer {
         self.recognize_by_regex(executable_path)
     }
 
-    /// Looks up a hint for the given executable path.
-    ///
-    /// Tries both the original path and its canonicalized version. The map
-    /// also carries the configured paths' filenames as keys, so a bare
-    /// spelling matches directly; a path spelling cannot collide with a
-    /// filename key because [`Path`] equality is component-wise.
+    /// Looks up a hint for the given executable path. The ranks are in
+    /// [`CompilerHints`].
     fn lookup_hint(&self, executable_path: &Path) -> Option<CompilerType> {
-        // Try original path first
-        if let Some(&compiler_type) = self.hints.get(executable_path) {
+        let hints = &self.hints;
+        if let Some(&compiler_type) = hints.exact.get(executable_path) {
             return Some(compiler_type);
         }
 
-        if !self.local_lookups {
-            return None;
-        }
-
-        // Try canonicalized path
-        if let Ok(canonical_path) = executable_path.canonicalize()
-            && let Some(&compiler_type) = self.hints.get(&canonical_path)
+        if self.local_lookups
+            && let Ok(canonical_path) = executable_path.canonicalize()
+            && let Some(&compiler_type) = hints.exact.get(&canonical_path)
         {
             return Some(compiler_type);
         }
 
-        None
+        let file_name = executable_path.file_name()?;
+        if let Some(name) = file_name.to_str()
+            && let Some(compiler_type) = hints.lookup_by_name(name)
+        {
+            return Some(compiler_type);
+        }
+
+        let is_bare = executable_path.parent().is_none_or(|parent| parent.as_os_str().is_empty());
+        if is_bare { hints.bare.get(&bare_key(file_name)).copied() } else { None }
     }
 
     /// Canonicalize `executable_path` and ask the probe to classify it.
@@ -181,16 +180,34 @@ impl Default for CompilerRecognizer {
     }
 }
 
-/// Builds the hint lookup table a [`CompilerRecognizer`] consults first.
+/// Why a hint could not be added.
+#[derive(Debug, thiserror::Error)]
+pub enum HintError {
+    #[error(transparent)]
+    Spelling(#[from] SpellingError),
+    #[error("not a valid name pattern: {0}")]
+    Pattern(#[from] glob::PatternError),
+}
+
+/// Builds the hint lookup tables a [`CompilerRecognizer`] consults first.
 ///
-/// The driver adds one configured compiler at a time -- a path plus the
-/// optional `as:` spelling the user wrote -- so the configuration schema
-/// never crosses into this module. Insertion order is the configuration
-/// order, which is what the first-wins rule for colliding filenames is
-/// defined against.
+/// The driver adds one configured hint at a time, as a path, a name or a
+/// name pattern plus the `as:` spelling the user wrote, so the configuration
+/// schema never crosses into this module. When hints overlap, the most
+/// specific wins, in this order:
+///
+/// 1. an exact path match, as written, then as resolved
+/// 2. a name, matched against the file name in any directory
+/// 3. a name pattern, matched the same way
+/// 4. the file name of a path hint, for a bare invocation only
+///
+/// Within one rank the first hint added wins, which is the configuration order.
 #[derive(Clone, Debug)]
 pub struct CompilerHints {
-    entries: HashMap<PathBuf, CompilerType>,
+    exact: HashMap<PathBuf, CompilerType>,
+    names: Vec<(String, CompilerType)>,
+    patterns: Vec<(glob::Pattern, CompilerType)>,
+    bare: HashMap<OsString, CompilerType>,
     local_lookups: bool,
 }
 
@@ -203,7 +220,13 @@ impl Default for CompilerHints {
 impl CompilerHints {
     /// An empty hint table: recognition falls back to probe and regex only.
     pub fn new() -> Self {
-        Self { entries: HashMap::new(), local_lookups: true }
+        Self {
+            exact: HashMap::new(),
+            names: Vec::new(),
+            patterns: Vec::new(),
+            bare: HashMap::new(),
+            local_lookups: true,
+        }
     }
 
     /// An empty hint table for input from another machine. Nothing is
@@ -214,38 +237,19 @@ impl CompilerHints {
         Self { local_lookups: false, ..Self::new() }
     }
 
-    /// Resolves `spelling` and records the resulting hint for `path`.
+    /// Adds a hint for one program, by path.
     ///
-    /// The entry contributes two keys: its canonicalized path, and its bare
-    /// filename -- builds often invoke a configured compiler by name alone,
-    /// and the filename key lets the hint reach those spellings. When two
-    /// entries share a filename but disagree on the type, the first wins and
-    /// a warning is logged.
-    ///
-    /// # Compiler type resolution
-    ///
-    /// 1. **Explicit spelling**: `Some(spelling)` resolves to that type, or
-    ///    fails with [`SpellingError`] when it names no known compiler.
-    /// 2. **Pattern matching**: `None` matches the filename against the
-    ///    default recognition patterns.
-    /// 3. **Fallback**: if no pattern matches, the `gcc` family. Unreachable
-    ///    for a spelling the user actually wrote.
-    ///
-    /// # Path canonicalization
-    ///
-    /// `path` is canonicalized for the path key; when canonicalization fails
-    /// (e.g. the path does not exist) the original is used. This matches
-    /// paths that are spelled differently but name the same executable. A
-    /// table from [`CompilerHints::without_local_lookups`] keeps the
-    /// spelling as written.
-    pub fn add(&mut self, path: &Path, spelling: Option<&str>) -> Result<(), SpellingError> {
-        let compiler_type = match spelling {
-            Some(spelling) => spelling.parse::<CompilerType>()?,
-            None => Self::guess_from_filename(path),
-        };
+    /// The path is matched as written and, with local lookups, as resolved
+    /// (the resolved path falls back to the one written when the file does
+    /// not exist). Its file name also matches a bare invocation, because
+    /// builds often spell only the name. When two paths share a file name
+    /// but disagree on the family, the first classifies bare invocations
+    /// and a warning is logged.
+    pub fn add_path(&mut self, path: &Path, spelling: &str) -> Result<(), HintError> {
+        let compiler_type = spelling.parse::<CompilerType>()?;
 
         if let Some(name) = path.file_name() {
-            match self.entries.entry(PathBuf::from(name)) {
+            match self.bare.entry(bare_key(name)) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(compiler_type);
                 }
@@ -262,26 +266,76 @@ impl CompilerHints {
                 }
             }
         }
-        // A path with a directory part never collides with a filename key,
-        // since `Path` equality is component-wise.
-        let key = if self.local_lookups {
-            path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-        } else {
-            path.to_path_buf()
-        };
-        self.entries.insert(key, compiler_type);
+        self.exact.entry(path.to_path_buf()).or_insert(compiler_type);
+        if self.local_lookups
+            && let Ok(canonical) = path.canonicalize()
+        {
+            self.exact.entry(canonical).or_insert(compiler_type);
+        }
 
         Ok(())
     }
 
-    /// Guesses a compiler type for an entry that named no `as:` spelling, by
-    /// matching its filename against the default recognition patterns and
-    /// falling back to the `gcc` family.
-    fn guess_from_filename(path: &Path) -> CompilerType {
-        let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
-
-        match_default_patterns(filename).unwrap_or(CompilerType::compiler("gcc"))
+    /// Adds a hint for every program with this file name, in any directory.
+    pub fn add_name(&mut self, name: &str, spelling: &str) -> Result<(), HintError> {
+        self.names.push((name.to_string(), spelling.parse()?));
+        Ok(())
     }
+
+    /// Adds a hint for every program whose file name matches the glob
+    /// `pattern`, in any directory.
+    pub fn add_name_pattern(&mut self, pattern: &str, spelling: &str) -> Result<(), HintError> {
+        let compiler_type = spelling.parse::<CompilerType>()?;
+        self.patterns.push((glob::Pattern::new(pattern)?, compiler_type));
+        Ok(())
+    }
+
+    /// The first name hint, then the first pattern hint, that matches the
+    /// file name. On Windows the case is ignored and a `.exe` suffix is
+    /// optional, as for the built-in patterns.
+    fn lookup_by_name(&self, file_name: &str) -> Option<CompilerType> {
+        let stripped = if cfg!(windows) { strip_exe_suffix(file_name) } else { None };
+        let candidates = [Some(file_name), stripped];
+
+        let equal = |hint: &str, candidate: &str| {
+            if cfg!(windows) { hint.eq_ignore_ascii_case(candidate) } else { hint == candidate }
+        };
+        let by_name = self
+            .names
+            .iter()
+            .find(|(hint, _)| candidates.iter().flatten().any(|candidate| equal(hint, candidate)));
+        if let Some((_, compiler_type)) = by_name {
+            return Some(*compiler_type);
+        }
+
+        let options = glob::MatchOptions {
+            case_sensitive: !cfg!(windows),
+            require_literal_separator: false,
+            require_literal_leading_dot: false,
+        };
+        self.patterns
+            .iter()
+            .find(|(pattern, _)| {
+                candidates.iter().flatten().any(|candidate| pattern.matches_with(candidate, options))
+            })
+            .map(|(_, compiler_type)| *compiler_type)
+    }
+}
+
+/// The key of a bare file name. On Windows the case is ignored and a `.exe`
+/// suffix is optional, as for name hints.
+fn bare_key(name: &std::ffi::OsStr) -> OsString {
+    if !cfg!(windows) {
+        return name.to_os_string();
+    }
+    let lossy = name.to_string_lossy();
+    OsString::from(strip_exe_suffix(&lossy).unwrap_or(&lossy).to_ascii_lowercase())
+}
+
+fn strip_exe_suffix(file_name: &str) -> Option<&str> {
+    let split = file_name.len().checked_sub(".exe".len())?;
+    let suffix = file_name.get(split..)?;
+    suffix.eq_ignore_ascii_case(".exe").then(|| &file_name[..split])
 }
 
 // ----- Pattern infrastructure -----------------------------------------
@@ -376,14 +430,25 @@ mod tests {
         Path::new(s)
     }
 
-    /// Builds a hint table from `(path, spelling)` pairs, the way the driver
-    /// does for the configured hints.
-    fn hints_for(entries: &[(&str, Option<&str>)]) -> CompilerHints {
-        let mut hints = CompilerHints::new();
-        for (path, spelling) in entries {
-            hints.add(Path::new(path), *spelling).expect("test spellings must resolve");
+    /// Adds `(match, spelling)` pairs the way the driver does: a match with a
+    /// separator is a path, one with a pattern character a name pattern, any
+    /// other a name.
+    fn fill(mut hints: CompilerHints, entries: &[(&str, &str)]) -> CompilerHints {
+        for (text, spelling) in entries {
+            let added = if text.contains('/') {
+                hints.add_path(Path::new(text), spelling)
+            } else if text.contains(['*', '?', '[']) {
+                hints.add_name_pattern(text, spelling)
+            } else {
+                hints.add_name(text, spelling)
+            };
+            added.expect("test hints must be valid");
         }
         hints
+    }
+
+    fn hints_for(entries: &[(&str, &str)]) -> CompilerHints {
+        fill(CompilerHints::new(), entries)
     }
 
     /// Asserts each `(name, expected)` case against `recognizer`, naming the
@@ -590,7 +655,7 @@ mod tests {
 
     #[test]
     fn test_recognize_with_config_hints() {
-        let hints = hints_for(&[("custom-gcc-wrapper", Some("gcc")), ("weird-clang-name", Some("clang"))]);
+        let hints = hints_for(&[("custom-gcc-wrapper", "gcc"), ("weird-clang-name", "clang")]);
 
         let recognizer = CompilerRecognizer::new_with_hints(hints);
 
@@ -609,7 +674,7 @@ mod tests {
         // The configured path is absolute (validation requires it to exist
         // on real hosts); the build spells only the name. NoProbe declines
         // everything and `cc` has no regex, so a hit proves the hint.
-        let hints = hints_for(&[("/opt/toolchain/cc", Some("clang"))]);
+        let hints = hints_for(&[("/opt/toolchain/cc", "clang")]);
 
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
 
@@ -621,7 +686,7 @@ mod tests {
     fn test_config_hint_does_not_filename_match_path_spellings() {
         // A path spelling names one concrete binary; it must not borrow the
         // classification of a differently-located configured entry.
-        let hints = hints_for(&[("/opt/toolchain/cc", Some("clang"))]);
+        let hints = hints_for(&[("/opt/toolchain/cc", "clang")]);
 
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
 
@@ -629,12 +694,178 @@ mod tests {
         assert_eq!(sut.recognize(path("./cc")), None);
     }
 
+    fn gcc() -> Option<CompilerType> {
+        Some(CompilerType::compiler("gcc"))
+    }
+
+    fn clang() -> Option<CompilerType> {
+        Some(CompilerType::compiler("clang"))
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_name_hint_matches_the_file_name_in_any_directory() {
+        let sut = offline_recognizer(hints_for(&[("my-gcc.sh", "gcc")]));
+
+        assert_cases(
+            &sut,
+            &[
+                ("my-gcc.sh", gcc()),
+                ("./my-gcc.sh", gcc()),
+                ("/any/dir/my-gcc.sh", gcc()),
+                ("my-gcc.sh.bak", None),
+                ("other-my-gcc.sh", None),
+            ],
+        );
+    }
+
+    // Requirements: recognition-compiler-names
+    #[cfg(windows)]
+    #[test]
+    fn test_name_hint_matches_with_an_exe_suffix_on_windows() {
+        let sut = offline_recognizer(hints_for(&[("my-gcc", "gcc")]));
+
+        assert_cases(&sut, &[("my-gcc.exe", gcc()), ("MY-GCC.EXE", gcc()), ("C:\\tools\\my-gcc.exe", gcc())]);
+    }
+
+    // Requirements: recognition-compiler-names
+    #[cfg(windows)]
+    #[test]
+    fn test_path_hint_matches_a_bare_name_ignoring_case_and_exe_on_windows() {
+        let sut = offline_recognizer(hints_for(&[("C:/tc/gcc.exe", "clang")]));
+
+        assert_cases(&sut, &[("gcc", clang()), ("GCC.EXE", clang()), ("gcc.exe", clang())]);
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_name_pattern_hint_matches_the_file_name_in_any_directory() {
+        let sut = offline_recognizer(hints_for(&[("xtensa-*-elf-gcc", "clang")]));
+
+        assert_cases(
+            &sut,
+            &[
+                ("xtensa-esp32-elf-gcc", clang()),
+                ("./xtensa-esp32-elf-gcc", clang()),
+                ("/opt/esp/bin/xtensa-esp32s3-elf-gcc", clang()),
+                ("xtensa-esp32-elf-gcc.sh", None),
+            ],
+        );
+    }
+
+    // Requirements: recognition-compiler-names, recognition-ambiguous-name-probe
+    #[test]
+    fn test_name_pattern_hint_classifies_a_cross_prefixed_ambiguous_name() {
+        let sut = offline_recognizer(hints_for(&[("*-linux-gnu-cc", "gcc")]));
+
+        assert_cases(&sut, &[("aarch64-linux-gnu-cc", gcc()), ("/usr/bin/aarch64-linux-gnu-cc", gcc())]);
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_most_specific_hint_wins() {
+        let hints =
+            hints_for(&[("/opt/a/gcc", "clang"), ("gcc", "gcc"), ("g*", "clang"), ("/opt/b/gcc-y", "flang")]);
+        let sut = offline_recognizer(hints);
+
+        assert_cases(
+            &sut,
+            &[
+                ("/opt/a/gcc", clang()),
+                ("/usr/bin/gcc", gcc()),
+                ("gcc", gcc()),
+                ("gfoo", clang()),
+                ("gcc-x", clang()),
+                ("/usr/bin/gcc-x", clang()),
+            ],
+        );
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_a_name_beats_a_pattern_and_a_pattern_beats_a_path_file_name() {
+        let hints = hints_for(&[("/opt/a/tool-x", "flang"), ("tool-*", "clang"), ("tool-x", "gcc")]);
+        let sut = offline_recognizer(hints);
+
+        assert_cases(
+            &sut,
+            &[
+                ("/usr/bin/tool-x", gcc()),
+                ("/usr/bin/tool-y", clang()),
+                ("/opt/a/tool-x", Some(CompilerType::compiler("flang"))),
+            ],
+        );
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_first_name_and_first_pattern_win_within_a_rank() {
+        let names = offline_recognizer(hints_for(&[("tool", "gcc"), ("tool", "clang")]));
+        let patterns = offline_recognizer(hints_for(&[("a*", "gcc"), ("*b", "clang")]));
+
+        assert_eq!(names.recognize(path("/x/tool")), gcc());
+        assert_eq!(patterns.recognize(path("/x/ab")), gcc());
+        assert_eq!(patterns.recognize(path("/x/cb")), clang());
+    }
+
+    // Requirements: recognition-compiler-names
+    #[cfg(unix)]
+    #[test]
+    fn test_first_path_hint_wins_when_two_paths_resolve_to_one_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real-tool");
+        let first = dir.path().join("first-link");
+        let second = dir.path().join("second-link");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, &first).unwrap();
+        std::os::unix::fs::symlink(&real, &second).unwrap();
+        let mut hints = CompilerHints::new();
+        hints.add_path(&first, "gcc").unwrap();
+        hints.add_path(&second, "clang").unwrap();
+
+        let sut = offline_recognizer(hints);
+
+        assert_eq!(sut.recognize(&real), gcc());
+        assert_eq!(sut.recognize(&first), gcc());
+        assert_eq!(sut.recognize(&second), clang());
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_a_name_hint_matches_without_local_lookups() {
+        let hints = fill(
+            CompilerHints::without_local_lookups(),
+            &[("my-gcc.sh", "gcc"), ("xtensa-*-elf-gcc", "gcc")],
+        );
+        let sut = offline_recognizer(hints);
+
+        assert_cases(&sut, &[("/any/dir/my-gcc.sh", gcc()), ("xtensa-esp32-elf-gcc", gcc())]);
+    }
+
+    // Requirements: recognition-ambiguous-name-probe
+    #[test]
+    fn test_a_name_hint_turns_the_probe_off_for_every_directory() {
+        let sut = offline_recognizer(hints_for(&[("cc", "gcc")]));
+
+        assert_cases(&sut, &[("cc", gcc()), ("/usr/bin/cc", gcc()), ("./cc", gcc())]);
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn test_hint_builder_rejects_a_bad_spelling_or_pattern() {
+        let mut hints = CompilerHints::new();
+
+        assert!(hints.add_name("my-gcc", "not-a-compiler").is_err());
+        assert!(hints.add_name_pattern("my-*", "not-a-compiler").is_err());
+        assert!(hints.add_name_pattern("[abc", "gcc").is_err());
+    }
+
     // Requirements: recognition-compiler-names
     #[test]
     fn test_config_hint_beats_name_recognition_of_another_family() {
         // `f95` is a gcc name; the hint must override it for both the
         // configured full path and the bare spelling.
-        let hints = hints_for(&[("/opt/toolchain/f95", Some("flang"))]);
+        let hints = hints_for(&[("/opt/toolchain/f95", "flang")]);
         let unhinted = CompilerRecognizer::with_probe(CompilerHints::new(), Box::new(NoProbe));
 
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
@@ -649,7 +880,7 @@ mod tests {
     // Requirements: recognition-ambiguous-name-probe
     #[test]
     fn test_conflicting_filename_hints_first_entry_wins() {
-        let hints = hints_for(&[("/opt/a/cc", Some("clang")), ("/opt/b/cc", Some("gcc"))]);
+        let hints = hints_for(&[("/opt/a/cc", "clang"), ("/opt/b/cc", "gcc")]);
 
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
 
@@ -664,7 +895,7 @@ mod tests {
     fn test_hint_builder_rejects_an_unknown_spelling() {
         let mut hints = CompilerHints::new();
 
-        let result = hints.add(path("/opt/toolchain/cc"), Some("not-a-compiler"));
+        let result = hints.add_path(path("/opt/toolchain/cc"), "not-a-compiler");
         assert!(result.is_err(), "an unknown spelling must not build a hint");
         assert!(result.unwrap_err().to_string().contains("unknown compiler id"));
     }
@@ -706,7 +937,7 @@ mod tests {
     #[test]
     fn test_without_local_lookups_hint_beats_the_clang_default() {
         let mut hints = CompilerHints::without_local_lookups();
-        hints.add(path("/opt/toolchain/cc"), Some("gcc")).unwrap();
+        hints.add_path(path("/opt/toolchain/cc"), "gcc").unwrap();
 
         let sut = offline_recognizer(hints);
 
@@ -721,7 +952,7 @@ mod tests {
     #[test]
     fn test_without_local_lookups_matches_by_path_or_bare_file_name_only() {
         let mut hints = CompilerHints::without_local_lookups();
-        hints.add(path("/opt/other/bin/cc"), Some("gcc")).unwrap();
+        hints.add_path(path("/opt/other/bin/cc"), "gcc").unwrap();
 
         let sut = offline_recognizer(hints);
 
@@ -745,7 +976,7 @@ mod tests {
         std::fs::write(&target, "").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let mut hints = CompilerHints::without_local_lookups();
-        hints.add(&link, Some("gcc")).unwrap();
+        hints.add_path(&link, "gcc").unwrap();
 
         let sut = offline_recognizer(hints);
 
@@ -763,7 +994,7 @@ mod tests {
         std::fs::write(&target, "").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let mut hints = CompilerHints::new();
-        hints.add(&link, Some("gcc")).unwrap();
+        hints.add_path(&link, "gcc").unwrap();
 
         let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
 
@@ -812,37 +1043,6 @@ mod tests {
             ("cc1foo", None),
             ("foo-cc1", None),
         ]);
-    }
-
-    #[test]
-    fn test_hint_type_resolution_per_entry() {
-        let hints = hints_for(&[
-            // Entry with an explicit spelling - should use that type
-            ("custom-wrapper", Some("clang")),
-            // Entry without a spelling but matching a default pattern - should guess Clang
-            ("clang++", None),
-            // Entry without a spelling and no pattern match - should fall back to GCC
-            ("unknown-compiler", None),
-            // Another entry without a spelling, matching the Fortran pattern
-            ("gfortran", None),
-        ]);
-
-        let recognizer = CompilerRecognizer::new_with_hints(hints);
-
-        // Test explicit 'as' field is used
-        assert_eq!(recognizer.recognize(path("custom-wrapper")), Some(CompilerType::compiler("clang")));
-
-        // Test pattern matching works when 'as' is None
-        assert_eq!(recognizer.recognize(path("clang++")), Some(CompilerType::compiler("clang")));
-
-        // Test fallback to GCC when no pattern matches
-        assert_eq!(recognizer.recognize(path("unknown-compiler")), Some(CompilerType::compiler("gcc")));
-
-        // Test a name the builder never saw falls back to the regex pattern
-        assert_eq!(recognizer.recognize(path("unhinted-gcc")), Some(CompilerType::compiler("gcc")));
-
-        // Test Fortran pattern matching when 'as' is None
-        assert_eq!(recognizer.recognize(path("gfortran")), Some(CompilerType::compiler("gcc")));
     }
 
     #[test]
@@ -1280,7 +1480,7 @@ mod tests {
     // Requirements: recognition-ambiguous-name-probe
     #[test]
     fn config_hint_beats_probe_and_suppresses_it_for_cray_prgenv_cc() {
-        let hints = hints_for(&[("CC", Some("cray_cc"))]);
+        let hints = hints_for(&[("CC", "cray_cc")]);
         let probe = Box::new(FakeProbe::new().answer("CC", CompilerType::compiler("clang")));
         let probe_ptr: *const FakeProbe = &*probe;
         let recognizer = CompilerRecognizer::with_probe(hints, probe);
@@ -1311,7 +1511,7 @@ mod tests {
     fn config_hint_beats_probe_and_suppresses_it() {
         // The user's compilers: entry must win, and the probe must not run
         // when a hint already classifies the path.
-        let hints = hints_for(&[("cc", Some("gcc"))]);
+        let hints = hints_for(&[("cc", "gcc")]);
         let probe = Box::new(FakeProbe::new().answer("cc", CompilerType::compiler("clang")));
         // Take a raw pointer to the FakeProbe so we can read the call count
         // after handing ownership to the recognizer. Safe because the

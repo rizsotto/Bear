@@ -60,7 +60,7 @@ pub mod testing;
 
 pub(crate) use interpretation::Interpretation;
 pub use interpretation::{Argument, CompilerPass, FileType, PassEffect, Role, SourceMode, Step};
-pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer};
+pub use interpreters::compilers::compiler_recognition::{CompilerHints, CompilerRecognizer, HintError};
 pub use interpreters::compilers::identity::SpellingError;
 pub use interpreters::compilers::{is_launcher_name, print_compilers};
 pub use interpreters::matchers::{is_c_family_source, is_header_file, looks_like_a_source_file};

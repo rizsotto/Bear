@@ -146,6 +146,11 @@ pub fn is_path(item: &str) -> bool {
     item.contains('/') || item.contains(std::path::MAIN_SEPARATOR)
 }
 
+/// A name with a glob character (`*`, `?`, `[`) is a name pattern.
+pub fn is_pattern(item: &str) -> bool {
+    item.contains(['*', '?', '['])
+}
+
 /// Every way an entry can be dropped.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]

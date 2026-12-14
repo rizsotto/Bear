@@ -957,6 +957,7 @@ name = "semantic"
 version = "4.3.1"
 dependencies = [
  "compilers-codegen",
+ "glob",
  "intercept",
  "libc",
  "log",

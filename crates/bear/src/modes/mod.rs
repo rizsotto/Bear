@@ -13,8 +13,7 @@ use crate::environment;
 use crate::{args, config, output};
 use intercept_supervisor::context;
 use intercept_supervisor::{Collector, SignalSource, SocketAccess, abort, abort_on_termination};
-use semantic::SpellingError;
-use semantic::{CompilerHints, CompilerRecognizer};
+use semantic::{CompilerHints, CompilerRecognizer, HintError};
 use std::path::Path;
 use std::process::{ExitCode, ExitStatus};
 use std::sync::Arc;
@@ -252,7 +251,7 @@ pub enum ConfigurationError {
         file: String,
         item: String,
         #[source]
-        source: SpellingError,
+        source: HintError,
     },
     #[error("{file}: filter.tools.exclude item '{item}' is a launcher; list the compiler it runs instead")]
     ExcludedLauncher { file: String, item: String },
@@ -268,8 +267,19 @@ fn compiler_hints(
 ) -> Result<CompilerHints, ConfigurationError> {
     let mut hints = if local_lookups { CompilerHints::new() } else { CompilerHints::without_local_lookups() };
     for item in items {
-        hints.add(Path::new(&item.match_), item.as_.as_deref()).map_err(|source| {
-            ConfigurationError::CompilerSpelling { file: file.to_string(), item: item.match_.clone(), source }
+        // Validation rejects a hint without a family before this runs.
+        let spelling = item.as_.as_deref().unwrap_or_default();
+        let added = if item.is_path() {
+            hints.add_path(Path::new(&item.match_), spelling)
+        } else if config::is_pattern(&item.match_) {
+            hints.add_name_pattern(&item.match_, spelling)
+        } else {
+            hints.add_name(&item.match_, spelling)
+        };
+        added.map_err(|source| ConfigurationError::CompilerSpelling {
+            file: file.to_string(),
+            item: item.match_.clone(),
+            source,
         })?;
     }
     Ok(hints)

@@ -27,6 +27,7 @@ intercept = { path = "../intercept" }
 thiserror.workspace = true
 log.workspace = true
 regex-lite.workspace = true
+glob.workspace = true
 libc.workspace = true
 
 [build-dependencies]

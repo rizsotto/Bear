@@ -874,8 +874,23 @@ mod schema5_tests {
 
     // Requirements: recognition-compiler-names
     #[test]
-    fn hint_name_glob_is_not_supported_yet() {
-        let message = rejected("schema: 5\nrecognize:\n  - match: \"xtensa-*-elf-gcc\"\n    as: gcc\n", true);
+    fn hint_accepts_a_name_pattern() {
+        accepted("schema: 5\nrecognize:\n  - match: \"xtensa-*-elf-gcc\"\n    as: gcc\n");
+    }
+
+    // Requirements: recognition-compiler-names
+    #[test]
+    fn hint_with_a_broken_name_pattern_is_an_error() {
+        let message = rejected("schema: 5\nrecognize:\n  - match: \"[abc\"\n    as: gcc\n", true);
+
+        assert!(message.contains("[abc"), "{message}");
+        assert!(message.contains("recognize"), "{message}");
+    }
+
+    // Requirements: output-tool-filter
+    #[test]
+    fn tool_exclude_name_pattern_is_not_supported_yet() {
+        let message = rejected("schema: 5\nfilter:\n  tools:\n    exclude: [\"nv*\"]\n", true);
 
         assert!(message.contains("not supported yet"), "{message}");
     }

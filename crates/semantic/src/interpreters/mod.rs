@@ -122,7 +122,7 @@ mod test {
         // Only the ignored path reaches `create`; the other configured
         // compiler contributes a hint, which does not suppress recognition.
         let mut hints = CompilerHints::new();
-        hints.add(&PathBuf::from("/usr/bin/clang"), None).unwrap();
+        hints.add_path(&PathBuf::from("/usr/bin/clang"), "clang").unwrap();
 
         let interpreter = create(hints, vec![PathBuf::from("/usr/bin/gcc")], false, true);
 

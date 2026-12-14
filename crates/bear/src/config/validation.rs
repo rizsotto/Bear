@@ -175,18 +175,18 @@ fn check_socket(intercept: &Intercept, unix: bool) -> Result<(), ValidationError
     }
 }
 
-fn has_glob_characters(item: &str) -> bool {
-    item.contains(['*', '?', '['])
-}
-
 /// A name or a path, as `recognize.match` and `filter.tools.exclude` take.
-/// A path need not exist. Name patterns wait for bear-7lb.14.
+/// A path need not exist. A name pattern must compile for `recognize`;
+/// `filter.tools.exclude` does not take one yet.
 fn check_name_or_path(key: &'static str, idx: usize, item: &str) -> Result<(), ValidationError> {
     if item.is_empty() {
         return Err(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
     }
-    match (is_path(item), has_glob_characters(item)) {
+    match (is_path(item), is_pattern(item)) {
         (true, true) => Err(ValidationError::GlobInPath { key, idx, item: item.to_string() }),
+        (false, true) if key == "recognize" => glob::Pattern::new(item).map(drop).map_err(|error| {
+            ValidationError::BadSourcePattern { key, idx, item: item.to_string(), message: error.to_string() }
+        }),
         (false, true) => {
             Err(ValidationError::NotSupportedYet { what: format!("{key}[{idx}]: the name pattern '{item}'") })
         }
@@ -377,7 +377,8 @@ mod tests {
                 Some("listed twice"),
             ),
             ("glob in a path", vec![hint("/opt/*/cc", Some("gcc"))], Some("glob characters")),
-            ("name pattern", vec![hint("arm-*-gcc", Some("gcc"))], Some("not supported yet")),
+            ("name pattern", vec![hint("arm-*-gcc", Some("gcc"))], None),
+            ("bad name pattern", vec![hint("[abc", Some("gcc"))], Some("not a valid pattern")),
             ("empty match", vec![hint("", Some("gcc"))], Some("empty string")),
         ];
 
