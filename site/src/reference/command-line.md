@@ -62,8 +62,8 @@ Bear is a tool that generates a compilation database for clang tooling.
 | `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Append result to an existing output file | - |
-| `--overwrite` | Overwrite an existing output file (the default) | - |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
 | `-h, --help` | Print help | - |
 | `-V, --version` | Print version | - |
 
@@ -104,8 +104,8 @@ bear rewrite [OPTIONS]
 |---|---|---|
 | `-i, --input <FILE>` | Path of a compilation database or event file to read; repeat to merge several | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Append result to an existing output file | - |
-| `--overwrite` | Overwrite an existing output file (the default) | - |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
 | `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
@@ -131,8 +131,8 @@ bear semantic [OPTIONS]
 |---|---|---|
 | `-i, --input <FILE>` | Path of a compilation database or event file to read; repeat to merge several | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Append result to an existing output file | - |
-| `--overwrite` | Overwrite an existing output file (the default) | - |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
 | `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
@@ -159,8 +159,8 @@ bear parse-sh [OPTIONS]
 |---|---|---|
 | `-i, --input <FILE>` | Path of the shell text to parse | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Append result to an existing output file | - |
-| `--overwrite` | Overwrite an existing output file (the default) | - |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
 | `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
 | `-c, --config <FILE>` | Path of the config file | - |

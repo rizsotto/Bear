@@ -95,8 +95,11 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   written to a file.
 - The streamed write is not atomic. The all-or-nothing rule of
   `output-atomic-write` covers files only.
+- **Given** standard output as the database destination, **when** a run
+  names neither appending nor overwriting, **then** the database is not
+  merged with anything: the default never appends to standard output.
 - **Given** standard output as the database destination and appending
-  requested, **when** the user runs semantic mode or parse-sh mode,
+  requested explicitly, **when** the user runs semantic mode or parse-sh mode,
   **then** Bear exits with an error before any input is read, and the
   error says it cannot append to standard output.
 
@@ -109,3 +112,4 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 ## Rationale
 
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
+- [Appending by default, and why the flag came first](../rationale/append-default-migration.md)

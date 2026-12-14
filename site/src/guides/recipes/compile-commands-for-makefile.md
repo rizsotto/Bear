@@ -50,8 +50,8 @@ example `bear -- sh -c './configure && make'`, or a Makefile target that
 re-runs `configure` itself): `configure`'s throwaway toolchain probes
 (`conftest.c` and similar) end up recorded alongside the real build. Run
 `configure` and `make` as two separate Bear invocations instead, as
-above; the second run's output overwrites the first's, so nothing from
-the probe phase survives. See
+above, and give the second one `--overwrite`, so nothing from the probe
+phase survives. See
 [Troubleshooting](../troubleshooting.md#the-output-has-extra-entries) for
 the mechanics, and for excluding probe files by pattern instead, if you
 would rather keep one combined run.
@@ -61,27 +61,29 @@ would rather keep one combined run.
 Make only rebuilds what is out of date, and Bear only records commands
 the build actually executes, so a `make` with nothing to do records
 nothing: running `bear -- make` a second time in a row against an
-unchanged tree overwrites `compile_commands.json` with an empty `[]`.
-Build from clean when you want a complete database:
+unchanged tree adds nothing, and `compile_commands.json` stays as it was.
+Bear merges new entries into the existing file and places them before
+the old ones, so you can accumulate the database as you touch different
+parts of the project instead of rebuilding everything at once:
 
 ```sh
-make clean
-bear -- make
-```
-
-To fold in just the parts you rebuild, add `--append`. It places new
-entries before the existing ones in the output file, so accumulate the
-database as you touch different parts of the project instead of
-rebuilding everything at once:
-
-```sh
-bear --append -- make main.o
-bear --append -- make greet.o
+bear -- make main.o
+bear -- make greet.o
 ```
 
 After the first call the database holds one entry (`main.c`); after the
 second it holds two, with the newest entry first. On the first call
-there is nothing to append to, so Bear warns and ignores the option. If
+there is nothing to merge into, so the file holds just the new entry. A
+file you removed from the build keeps its entry until a run overwrites.
+Build from clean with `--overwrite` when you want a database of this
+build only:
+
+```sh
+make clean
+bear --overwrite -- make
+```
+
+If
 a file is later rebuilt with different flags, its newest entry wins by
 default; see [Configure Bear](../../reference/configuration.md#filter)
 for the matching rule, and [Bear produces an empty

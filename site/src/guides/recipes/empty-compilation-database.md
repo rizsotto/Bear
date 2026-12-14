@@ -34,11 +34,11 @@ make: Nothing to be done for 'all'.
 ```
 
 **Fix**: clean first, or build into an empty directory, as shown above.
-When you only rebuilt part of a larger project and want to keep the rest
-of a previous run's entries instead of doing a full clean, use
-`--append` (see [Command-line options](../../reference/command-line.md)
+Bear merges into the existing database by default, so a run that builds
+nothing leaves the previous entries in place. To start from scratch, use
+`--overwrite` (see [Command-line options](../../reference/command-line.md)
 for its exact semantics, and [Troubleshooting](../troubleshooting.md)
-for the duplicate-handling rules that apply when you do).
+for the duplicate-handling rules that apply to a merge).
 
 ## The compiler is not recognized
 

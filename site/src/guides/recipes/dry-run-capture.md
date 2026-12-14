@@ -47,12 +47,13 @@ same rule as `$(MAKE) -C sub` makes the sub-make run under `-n` as well
 and print its own recipes, `Entering directory` markers included.
 
 When the Makefile is not yours to change, dry-run each subdirectory
-separately and combine the results with `--append` (see [Command-line
+separately. Each run merges into the database, since that is the
+default (see [Command-line
 options](../../reference/command-line.md#bear-parse-sh)):
 
 ```sh
 make -nw | bear parse-sh
-make -nw -C sub | bear parse-sh --append
+make -nw -C sub | bear parse-sh
 ```
 
 `make -C` announces the directory it changed into, so the appended

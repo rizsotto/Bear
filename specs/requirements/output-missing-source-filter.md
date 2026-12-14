@@ -74,3 +74,4 @@ writes the database. This is on by default.
 - [Missing-source filter is on by default and checks once](../rationale/missing-source-filter-default-on.md)
 - [A source the filter cannot check counts as missing](../rationale/missing-source-filter-unchecked-is-missing.md)
 - [One home per setting: the CLI and configuration design](../rationale/cli-and-config-design.md)
+- [Appending by default, and why the flag came first](../rationale/append-default-migration.md)

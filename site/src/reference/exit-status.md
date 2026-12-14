@@ -32,13 +32,14 @@ with the build's full exit code, and with `0xC000013A` when no build ran.
 interrupt and exits `0` still publishes.
 
 **An interrupted build that does not exit `0` publishes by write mode.**
+Merging into the output is the default.
 When Ctrl-C or another signal reaches Bear while the build runs:
 
 | Run | Output |
 |---|---|
-| `bear -- <build>` (overwrite, the default) | Replaced with the entries captured so far, a partial database. |
-| `bear --append -- <build>`, output exists | Left as it was. |
-| `bear --append -- <build>`, no output yet | Not written. |
+| `bear --overwrite -- <build>` | Replaced with the entries captured so far, a partial database. |
+| `bear -- <build>` (merge, the default), output exists | Left as it was. |
+| `bear -- <build>` (merge, the default), no output yet | Not written. |
 | `bear intercept -- <build>` | Holds the events captured so far. |
 
 Bear prints one warning on standard error that starts with

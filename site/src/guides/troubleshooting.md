@@ -34,15 +34,15 @@ parse-sh`](recipes/dry-run-capture.md) instead.
 
 Same causes as an empty database, but partial - a compiler ran and was
 recognized, yet its entry did not survive to the file. The most common
-cause is `--append` (see [Command-line
-options](../reference/command-line.md#global-usage)): each Bear run
-overwrites the output by default, so building incrementally without it
-discards the previous run's entries. Accumulate results across runs
-instead:
+cause is `--overwrite` (see [Command-line
+options](../reference/command-line.md#global-usage)): it makes a run
+replace the output, so the entries of the previous run are discarded.
+Bear merges into the output by default, so building incrementally just
+works:
 
 ```sh
-bear --append -- make module_a
-bear --append -- make module_b
+bear -- make module_a
+bear -- make module_b
 ```
 
 New entries are placed before the existing ones, so a later rebuild's
@@ -66,11 +66,12 @@ makes Bear end with `cannot reach the report socket` and write no
 output. Point the socket at a directory the build leaves alone, as
 above.
 
-An interrupted run that appends adds nothing, unless the build handles
-the interrupt and exits `0`. Ctrl-C while the build runs leaves the
-database as it was, and Bear prints a warning that the output is
-unchanged (or was not written, when no database existed). Without
-`--append`, the same Ctrl-C replaces the database with a partial one.
+An interrupted run that merges, which is the default, adds nothing,
+unless the build handles the interrupt and exits `0`. Ctrl-C while the
+build runs leaves the database as it was, and Bear prints a warning that
+the output is unchanged (or was not written, when no database existed).
+With `--overwrite`, the same Ctrl-C replaces the database with a partial
+one.
 The [exit status](../reference/exit-status.md) page says how each kind
 of run ends.
 
@@ -78,7 +79,7 @@ of run ends.
 
 If a project compiles the same source file more than once - once for a
 static library and once for a shared one, for example - and the
-database has only one entry for it, this is not `--append`: it is the
+database has only one entry for it, this is not the merge: it is the
 default duplicate match dropping the second invocation. Building zlib
 1.3.1 shows the effect directly. `./configure && bear -- make` produces
 17 entries, one per source file, even though zlib compiles every one of
@@ -143,7 +144,7 @@ Two entries are duplicates only when every field listed in
 `filter.duplicates` matches; of a set of duplicates, Bear keeps the
 first one in the file - the build's first invocation within a single
 run, or (per the ordering described above) the newest one across
-`--append` runs.
+merged runs.
 
 The default match is `directory` and `file`, so one entry survives per
 source file per directory whatever its arguments were. If that is
@@ -157,32 +158,37 @@ Bear](../reference/configuration.md#filter) enumerates the fields
 
 There are two different causes, and they need different fixes.
 
-`--append` across runs carries forward entries from earlier
-invocations, including ones for files that no longer exist. Trim them
-with a run that builds nothing:
+Merging across runs, which is the default, carries forward entries from
+earlier invocations. Bear drops an old entry only when its source file
+is gone. An entry whose file still exists stays, even when the build no
+longer compiles it. Trim the entries of deleted files with a run that
+builds nothing:
 
 ```sh
-bear --append -- true
+bear -- true
 ```
 
 Bear checks every entry it writes, old ones included, and drops those
 whose source file is gone. This relies on `filter.missing_sources`,
 which is on by default (see the [configuration
-reference](../reference/configuration.md)). If a trim is not enough, drop
-`--append` and rebuild from clean to get a database with only the
+reference](../reference/configuration.md)). If a trim is not enough, add
+`--overwrite` and rebuild from clean to get a database with only the
 current build's entries:
 
 ```sh
 make clean
-bear -- make -j4
+bear --overwrite -- make -j4
 ```
 
-Without `--append` each Bear run overwrites the previous output, so
-`bear -- ./configure` followed by `bear -- make` leaves nothing behind
-from the configure run: the build run replaces the file wholesale.
+A second build directory also gives extra entries: each directory keeps
+its own entry per file under the default `filter.duplicates`.
+
+Each Bear run merges into the previous output, so `bear -- ./configure`
+followed by `bear -- make` keeps the configure run's probe entries. Use
+`--overwrite` on the build run to leave them behind.
 
 A configure step inside a *single* Bear run is the other cause, and
-`--append` has nothing to do with it. `bear -- sh -c './configure &&
+merging has nothing to do with it. `bear -- sh -c './configure &&
 make'`, or a Makefile that re-runs `configure` itself, puts the
 configure phase's throwaway compiles (`conftest.c` and friends) in the
 same output as the real build. The trim run above removes those probe
@@ -192,13 +198,13 @@ run's output is the one that survives:
 ```sh
 bear -- ./configure
 make clean
-bear -- make -j4
+bear --overwrite -- make -j4
 ```
 
 If the configure step has to run under Bear for the build to be
 intercepted at all - wrapper mode, where the configure step must
 discover the wrapper as its compiler - keep the two runs separate as
-above rather than chaining them with `--append`, or exclude the probe
+above, the second one with `--overwrite`, or exclude the probe
 files with a `filter.sources` rule.
 
 ## The build behaves differently with Bear

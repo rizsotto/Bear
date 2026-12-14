@@ -108,20 +108,26 @@ To stream the database, use \f[CR]bear rewrite \-\-output \-\f[R] (see
 COMMANDS).
 .TP
 \f[B]\-a, \-\-append\f[R]
-Append to an existing output file instead of overwriting it.
+Merge into an existing output file.
+This is the default, so the flag changes nothing; it names the behaviour
+for a script that wants to say what it depends on.
 New entries are placed before the existing ones, so a rebuilt file\(cqs
 newest invocation survives duplicate filtering and replaces the stale
 entry (see \f[CR]duplicates\f[R] under CONFIGURATION).
+The merge drops an existing entry only when its source file is missing
+(see \f[CR]missing_sources\f[R]).
+An entry whose file still exists stays until a run overwrites.
+A file removed from the build keeps its entry, and a second build
+directory gives two entries per file under the default
+\f[CR]duplicates\f[R].
+A run that adds nothing logs one info line, visible with
+\f[CR]RUST_LOG=info\f[R].
 .TP
 \f[B]\-\-overwrite\f[R]
-Replace the output file with only this run\(cqs entries.
-This is what Bear already does when neither flag is given; the flag
-exists so a script can name the behaviour it depends on rather than rely
-on the default.
+Replace the output file with only this run\(cqs entries, and read
+nothing from it.
+Use it to start a database from scratch.
 Giving it together with \f[CR]\-\-append\f[R] is an error.
-A future release makes appending the default, and a script that passes
-\f[CR]\-\-overwrite\f[R] today keeps its current behaviour across that
-change.
 .TP
 \f[B]\-h, \-\-help\f[R]
 Print help.
@@ -202,13 +208,17 @@ Path of the compilation database to write (default:
 Pass \f[CR]\-\f[R] to write to standard output; that write is neither
 atomic nor appendable, so \f[CR]\-\-output \-\f[R] together with
 \f[CR]\-\-append\f[R] is rejected.
+Without \f[CR]\-\-append\f[R], the default never merges into standard
+output.
 .TP
 \f[B]\-a, \-\-append\f[R]
-Same as in combined mode: place new entries before the existing ones in
-the output file.
+Same as in combined mode: merge into the output file, new entries first.
+This is the default for a file.
+It is not the default for \f[CR]\-\-output \-\f[R].
 .TP
 \f[B]\-\-overwrite\f[R]
-Same as in combined mode: name the current default explicitly.
+Same as in combined mode: replace the output file instead of merging
+into it.
 Not accepted together with \f[CR]\-\-append\f[R].
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
@@ -216,7 +226,7 @@ The input comes from another machine.
 Bear does not check that sources exist: the missing\-source filter is
 off, whatever \f[CR]filter.missing_sources\f[R] says, and no diagnostic
 names it.
-Entries already in an \f[CR]\-\-append\f[R] output file are kept.
+Entries already in the output file, when appending, are kept.
 Bear does not run a compiler to identify it.
 A \f[CR]cc\f[R], \f[CR]c++\f[R], or \f[CR]CC\f[R] with no configured
 family is parsed as Clang.
@@ -269,13 +279,17 @@ Path of the compilation database to write (default:
 Pass \f[CR]\-\f[R] to write to standard output; that write is neither
 atomic nor appendable, so \f[CR]\-\-output \-\f[R] together with
 \f[CR]\-\-append\f[R] is rejected.
+Without \f[CR]\-\-append\f[R], the default never merges into standard
+output.
 .TP
 \f[B]\-a, \-\-append\f[R]
-Same as in combined mode: place new entries before the existing ones in
-the output file.
+Same as in combined mode: merge into the output file, new entries first.
+This is the default for a file.
+It is not the default for \f[CR]\-\-output \-\f[R].
 .TP
 \f[B]\-\-overwrite\f[R]
-Same as in combined mode: name the current default explicitly.
+Same as in combined mode: replace the output file instead of merging
+into it.
 Not accepted together with \f[CR]\-\-append\f[R].
 .TP
 \f[B]\-C, \-\-directory\f[R] \f[I]DIR\f[R]
@@ -718,8 +732,8 @@ The default is \f[CR]directory\f[R] and \f[CR]file\f[R], so one entry is
 kept per source file per directory, regardless of arguments; when a
 build compiles the same file with different flags, add
 \f[CR]arguments\f[R] to keep an entry per configuration.
-Combined with \f[CR]\-\-append\f[R] (new entries first), the default
-means a rebuilt file\(cqs newest invocation replaces its stale entry.
+Combined with appending (new entries first), the default means a rebuilt
+file\(cqs newest invocation replaces its stale entry.
 \f[CR]command\f[R] and \f[CR]arguments\f[R] cannot both be listed, and
 the list cannot be empty.
 .IP \(bu 2
@@ -733,9 +747,8 @@ is denied) counts as missing.
 The check runs when each entry is written, so in combined mode a file
 the build deletes after compiling it is usually kept, while in rewrite
 and parse\-sh mode it is dropped.
-Entries read with \f[CR]\-\-append\f[R] are checked the same way, so
-\f[CR]bear \-\-append \-\- true\f[R] trims entries for files that are
-gone.
+Entries read when appending are checked the same way, so
+\f[CR]bear \-\- true\f[R] trims entries for files that are gone.
 The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear rewrite\f[R]
 and \f[CR]bear parse\-sh\f[R] turns the check off, whatever this key
 says.
@@ -928,7 +941,8 @@ On Windows the name is \f[CR]Ctrl\-C\f[R] or \f[CR]SIGTERM\f[R].
 .PP
 If a signal reaches Bear while the build runs, the build was
 interrupted.
-With \f[CR]\-\-append\f[R], the existing output stays as it was.
+When appending, which is the default, the existing output stays as it
+was.
 With \f[CR]\-\-overwrite\f[R], the captured entries replace it.
 When the interrupted build does not exit 0, Bear prints one warning on
 standard error.
@@ -1064,7 +1078,7 @@ make \-nw | bear parse\-sh
 Update the database after rebuilding one part of the project:
 .IP
 .EX
-bear \-\-append \-\- make \-C src/module
+bear \-\- make \-C src/module
 .EE
 .PP
 Drop the entries of a tool Bear should not list, with a

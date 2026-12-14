@@ -104,18 +104,22 @@ mode standard output belongs to the build. To stream the database, use
 `bear rewrite --output -` (see COMMANDS).
 
 **-a, \-\-append**
-: Append to an existing output file instead of overwriting it. New
-entries are placed before the existing ones, so a rebuilt file's newest
-invocation survives duplicate filtering and replaces the stale entry
-(see `duplicates` under CONFIGURATION).
+: Merge into an existing output file. This is the default, so the flag
+changes nothing; it names the behaviour for a script that wants to say
+what it depends on. New entries are placed before the existing ones, so
+a rebuilt file's newest invocation survives duplicate filtering and
+replaces the stale entry (see `duplicates` under CONFIGURATION). The
+merge drops an existing entry only when its source file is missing (see
+`missing_sources`). An entry whose file still exists stays until a run
+overwrites. A file removed from the build keeps its entry, and a second
+build directory gives two entries per file under the default
+`duplicates`. A run that adds nothing logs one info line, visible with
+`RUST_LOG=info`.
 
 **\-\-overwrite**
-: Replace the output file with only this run's entries. This is what
-Bear already does when neither flag is given; the flag exists so a
-script can name the behaviour it depends on rather than rely on the
-default. Giving it together with `--append` is an error. A future
-release makes appending the default, and a script that passes
-`--overwrite` today keeps its current behaviour across that change.
+: Replace the output file with only this run's entries, and read nothing
+from it. Use it to start a database from scratch. Giving it together
+with `--append` is an error.
 
 **-h, \-\-help**
 : Print help.
@@ -190,21 +194,23 @@ reports it and writes nothing, and the previous output is unchanged.
 : Path of the compilation database to write (default:
 `compile_commands.json`). Pass `-` to write to standard output; that
 write is neither atomic nor appendable, so `--output -` together with
-`--append` is rejected.
+`--append` is rejected. Without `--append`, the default never merges
+into standard output.
 
 **-a, \-\-append**
-: Same as in combined mode: place new entries before the existing ones
-in the output file.
+: Same as in combined mode: merge into the output file, new entries
+first. This is the default for a file. It is not the default for
+`--output -`.
 
 **\-\-overwrite**
-: Same as in combined mode: name the current default explicitly. Not
-accepted together with `--append`.
+: Same as in combined mode: replace the output file instead of merging
+into it. Not accepted together with `--append`.
 
 **\-\-no\-local\-lookups**
 : The input comes from another machine. Bear does not
 check that sources exist: the missing-source filter is off, whatever
 `filter.missing_sources` says, and no diagnostic names it. Entries
-already in an `--append` output file are kept.
+already in the output file, when appending, are kept.
 
 : Bear does not run a compiler to identify it. A `cc`, `c++`, or `CC`
 with no configured family is parsed as Clang. Clang's flag table
@@ -251,15 +257,17 @@ as `make -n`, or a saved build log:
 : Path of the compilation database to write (default:
 `compile_commands.json`). Pass `-` to write to standard output; that
 write is neither atomic nor appendable, so `--output -` together with
-`--append` is rejected.
+`--append` is rejected. Without `--append`, the default never merges
+into standard output.
 
 **-a, \-\-append**
-: Same as in combined mode: place new entries before the existing ones
-in the output file.
+: Same as in combined mode: merge into the output file, new entries
+first. This is the default for a file. It is not the default for
+`--output -`.
 
 **\-\-overwrite**
-: Same as in combined mode: name the current default explicitly. Not
-accepted together with `--append`.
+: Same as in combined mode: replace the output file instead of merging
+into it. Not accepted together with `--append`.
 
 **-C, \-\-directory** *DIR*
 : Initial working directory for the parsed commands. Use it for input
@@ -621,7 +629,7 @@ duplicates when all of the configured fields match; the first occurrence
 is kept. The default is `directory` and `file`, so one entry is kept per
 source file per directory, regardless of arguments; when a build
 compiles the same file with different flags, add `arguments` to keep an
-entry per configuration. Combined with `--append` (new entries first),
+entry per configuration. Combined with appending (new entries first),
 the default means a rebuilt file's newest invocation replaces its stale
 entry. `command` and `arguments` cannot both be listed, and the list
 cannot be empty.
@@ -632,7 +640,7 @@ cannot be checked (for example, access to a parent directory is denied)
 counts as missing. The check runs when each entry is written, so in
 combined mode a file the build deletes after compiling it is usually
 kept, while in rewrite and parse-sh mode it is dropped. Entries read
-with `--append` are checked the same way, so `bear --append -- true`
+when appending are checked the same way, so `bear -- true`
 trims entries for files that are gone. The `--no-local-lookups` option
 of `bear rewrite` and `bear parse-sh` turns the check off, whatever
 this key says.
@@ -786,8 +794,8 @@ interrupted by <SIG>; stopped before finishing`. On Windows the name is
 `Ctrl-C` or `SIGTERM`.
 
 If a signal reaches Bear while the build runs, the build was interrupted.
-With `--append`, the existing output stays as it was. With `--overwrite`,
-the captured entries replace it. When the interrupted build does not exit
+When appending, which is the default, the existing output stays as it
+was. With `--overwrite`, the captured entries replace it. When the interrupted build does not exit
 0, Bear prints one warning on standard error. The text depends on the
 case:
 
@@ -902,7 +910,7 @@ against the right directory:
 
 Update the database after rebuilding one part of the project:
 
-    bear --append -- make -C src/module
+    bear -- make -C src/module
 
 Drop the entries of a tool Bear should not list, with a `bear.yml`:
 

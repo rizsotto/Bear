@@ -208,7 +208,7 @@ invocations, in order:
 ```sh
 make distclean
 bear --config bear.yml -- ./configure
-bear --config bear.yml -- make
+bear --config bear.yml --overwrite -- make
 ```
 
 The first command writes a database of its own: six entries, all of them
@@ -216,12 +216,11 @@ The first command writes a database of its own: six entries, all of them
 plus a libtool probe under a temporary directory), not libtasn1's
 sources. The second command writes the same 34 entries, across the same
 six directories, as the preload build above, with no `conftest` entry
-among them. Bear overwrites the output file on every run by default, so
-the second command's database simply replaces the first's; the probes
-are not merged in and do not need to be filtered out. Do not add
-`--append` to either command here, since that flag places new entries
-alongside the old ones instead of replacing them, which would let the
-probes survive into the final database.
+among them. Bear merges into the output file by default, so the second command
+carries `--overwrite`: its database replaces the first's, and the probes
+are not merged in and do not need to be filtered out. Without that flag,
+the new entries would sit beside the old ones and the probes would
+survive into the final database.
 
 ## Next steps
 

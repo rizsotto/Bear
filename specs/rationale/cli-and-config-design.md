@@ -10,7 +10,8 @@ adds its own flag, its own default and its own file name. This entry
 holds the rule and the options that were turned down.
 
 This is the 5.0 design. The linked requirements and entries describe
-the current behavior until the change that moves each one lands.
+the current behavior until the change that moves each one lands. The
+append default has landed.
 
 Forces:
 
@@ -185,4 +186,4 @@ the deepest path, files are never merged, and the schema breaks once, at
 - [parse-sh-producer](parse-sh-producer.md), why a flag must not pick the product
 - [source-filter-deepest-path-wins](source-filter-deepest-path-wins.md), the decision on source rule precedence
 - [config-schema-version](config-schema-version.md), the one schema break and the version rule
-- [append-default-migration](append-default-migration.md), the flag that names the old default
+- [append-default-migration](append-default-migration.md), the append default and the flag that names the old one

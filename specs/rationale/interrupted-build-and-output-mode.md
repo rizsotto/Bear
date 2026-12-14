@@ -35,7 +35,7 @@ When appending, an interrupted build leaves the existing output as it
 was. When overwriting, it publishes what was captured, as it does
 today. Bear prints one warning line that says which one happened.
 
-Intercept mode always publishes. It has no append mode. The file the
+Intercept mode always publishes. It has no appending. The file the
 user names is only a previous capture. Partial events are useful to
 semantic mode, and Bear's death by the signal tells a script.
 
@@ -52,9 +52,8 @@ finishing a half-written file.
 
 ## Consequences
 
-- The default behavior does not change while overwriting is the default.
-  When appending becomes the default, the safe behavior becomes the
-  default by itself.
+- Appending is the default, so the safe behavior is the default too: a
+  plain Ctrl-C keeps the database.
 - When appending, Ctrl-C near the end of a long build gives no new
   entries. A CI job that hits its timeout loses its partial result too.
   The user can let the build fail, or overwrite.
@@ -69,5 +68,5 @@ finishing a half-written file.
 - [cli-exit-codes](../requirements/cli-exit-codes.md), exit 0 means published
 - [failed-build-still-publishes](failed-build-still-publishes.md), the failed build
 - [abort-on-signal](abort-on-signal.md), an interrupt while Bear writes
-- [append-default-migration](append-default-migration.md), the planned default
+- [append-default-migration](append-default-migration.md), the append default
 - [#135](https://github.com/rizsotto/Bear/issues/135), the request for partial output
