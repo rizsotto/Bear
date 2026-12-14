@@ -413,8 +413,9 @@ Without this section, the base is the first of
 \f[CR]XDG_RUNTIME_DIR\f[R], \f[CR]TMPDIR\f[R] and \f[CR]/tmp\f[R] that
 is set and works.
 If none works, Bear reports over the loopback interface.
-Any key in this section turns that fallback off: when the socket cannot
-be made, Bear does not run the build and exits with an error.
+A \f[CR]socket.dir\f[R] turns that fallback off: when the socket cannot
+be made there, Bear does not run the build and exits with an error.
+\f[CR]socket.access\f[R] alone keeps it.
 .RS 2
 .IP \(bu 2
 \f[B]socket.dir\f[R]: The base directory.

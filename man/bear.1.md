@@ -381,9 +381,10 @@ section is a configuration error. Bear makes a directory named
 `bear-` followed by eight hex digits inside a base directory, puts the
 socket there, and removes both when it ends. Without this section, the
 base is the first of `XDG_RUNTIME_DIR`, `TMPDIR` and `/tmp` that is set
-and works. If none works, Bear reports over the loopback interface. Any
-key in this section turns that fallback off: when the socket cannot be
-made, Bear does not run the build and exits with an error.
+and works. If none works, Bear reports over the loopback interface. A
+`socket.dir` turns that fallback off: when the socket cannot be made
+there, Bear does not run the build and exits with an error.
+`socket.access` alone keeps it.
   - **socket.dir**: The base directory. It must be an absolute path to
   a directory that exists. Bear tries no other base.
   - **socket.access**: `owner` or `all`. With `owner`, only the user who

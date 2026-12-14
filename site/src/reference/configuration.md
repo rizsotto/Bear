@@ -76,8 +76,8 @@ intercept:
   step that runs as another user report. Default: `owner`, or `all` when
   Bear runs as root.
 
-On Windows the section is a configuration error. Any key in it turns
-off the fallback to the loopback interface. The man page has the
+On Windows the section is a configuration error. Only `socket.dir`
+turns off the fallback to the loopback interface. The man page has the
 directory permission rules.
 
 - **`intercept.wrap`**: names or absolute paths to wrap in addition to

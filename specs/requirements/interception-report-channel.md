@@ -35,17 +35,20 @@ means for the build is owned by `interception-mechanism-selection`.
   writable, or too long for a socket address, **then** `TMPDIR` is
   tried the same way, then `/tmp`, and the build is captured the same
   way.
-- **Given** no socket configuration and a host where no socket can be
-  created in any of these places, **when** a build runs under Bear,
-  **then** Bear reports over the loopback interface instead and the
-  build is captured.
+- **Given** no socket directory option, with or without the access
+  option, and a host where no socket can be created in any of these
+  places, **when** a build runs under Bear, **then** Bear reports over
+  the loopback interface instead and the build is captured.
+- **Given** the owner-only access option is configured and no socket
+  directory option, **when** Bear falls back to the loopback interface, **then**
+  it warns that the access option does not apply.
 - **Given** a configuration option that names an existing directory
   for the socket, **when** a build runs under Bear, **then** the socket
   directory is created inside it, and no other place is tried.
-- **Given** any socket configuration and no socket can be created
-  where it says, **when** Bear starts, **then** it exits with an error
-  that names the path, before the build runs, and does not fall back
-  to the loopback interface.
+- **Given** a configuration option that names a directory for the
+  socket, and no socket can be created there, **when** Bear starts,
+  **then** it exits with an error that names the path, before the build
+  runs, and does not fall back to the loopback interface.
 - **Given** a Linux, macOS or BSD host and a process that started a
   report but stays silent, **when** the build ends, **then** Bear
   still finishes and writes the other entries.
@@ -85,6 +88,11 @@ that opens the socket to every user avoids this.
 no socket configuration says otherwise, any local user can connect to
 the socket and add entries. The configuration option that limits the
 socket to the user who runs Bear closes it.
+
+**The loopback interface ignores the access option**: when Bear falls
+back to the loopback interface, any local user can connect, whatever
+the access option says. Bear warns when that drops an owner-only
+setting.
 
 **Build steps that cannot see the socket**: a step that changes its
 root directory, or hides the directory of the socket, cannot report.
