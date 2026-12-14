@@ -545,3 +545,122 @@ fn semantic_reads_a_database_too() -> Result<()> {
     assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c")]);
     Ok(())
 }
+
+fn event_of(env: &TestEnvironment, file: &str) -> Value {
+    json!({
+        "executable": "gcc",
+        "arguments": ["gcc", "-c", file],
+        "working_dir": directory(env),
+        "environment": {}
+    })
+}
+
+fn compile_with(env: &TestEnvironment, file: &str, flag: &str) -> Value {
+    json!({ "directory": directory(env), "file": file, "arguments": ["gcc", flag, "-c", file] })
+}
+
+fn files_of(env: &TestEnvironment, name: &str) -> Result<Vec<Value>> {
+    Ok(entries_of(env, name)?.iter().map(|entry| entry["file"].clone()).collect())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn a_database_and_an_events_file_mix() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_mixed")?;
+    env.create_source_files(&[
+        ("a.c", ""),
+        ("b.c", ""),
+        ("events.json", &event_of(&env, "b.c").to_string()),
+    ])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    env.run_bear_success(&[VERB, "-i", "db.json", "-i", "events.json", "-o", "out.json"])?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn an_earlier_input_comes_before_a_later_one() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_order")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    write_database(&env, "one.json", &[compile(&env, "b.c")])?;
+    write_database(&env, "two.json", &[compile(&env, "a.c")])?;
+
+    env.run_bear_success(&[VERB, "-i", "one.json", "-i", "two.json", "-o", "first.json"])?;
+    env.run_bear_success(&[VERB, "-i", "two.json", "-i", "one.json", "-o", "second.json"])?;
+
+    assert_eq!(files_of(&env, "first.json")?, vec![json!("b.c"), json!("a.c")]);
+    assert_eq!(files_of(&env, "second.json")?, vec![json!("a.c"), json!("b.c")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database, output-duplicate-detection
+#[test]
+fn on_an_overlap_the_entry_of_the_earlier_input_survives() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_overlap")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, "one.json", &[compile_with(&env, "a.c", "-O1")])?;
+    write_database(&env, "two.json", &[compile_with(&env, "a.c", "-O2")])?;
+
+    env.run_bear_success(&[VERB, "-i", "one.json", "-i", "two.json", "-o", "out.json"])?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile_with(&env, "a.c", "-O1")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn standard_input_is_one_of_several_inputs() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_stdin")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+    let piped = Value::Array(vec![compile(&env, "b.c")]).to_string();
+
+    env.run_bear_with_stdin(&[VERB, "-i", "db.json", "-i", "-", "-o", "out.json"], piped.as_bytes())?
+        .assert_success()?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database, output-atomic-write
+#[test]
+fn one_unreadable_input_among_several_writes_nothing() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_missing")?;
+    env.create_source_files(&[("a.c", ""), ("out.json", "[]")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    let result = env.run_bear_failure(&[VERB, "-i", "db.json", "-i", "nope.json", "-o", "out.json"])?;
+
+    assert!(result.stderr().contains("nope.json"), "{}", result.stderr());
+    assert_eq!(env.read_file("out.json")?, "[]");
+    Ok(())
+}
+
+// Requirements: input-compilation-database, output-atomic-write
+#[test]
+fn a_missing_input_leaves_no_new_output() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_missing_new")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    env.run_bear_failure(&[VERB, "-i", "nope.json", "-i", "db.json", "-o", "out.json"])?;
+
+    assert!(!env.file_exists("out.json"));
+    Ok(())
+}
+
+// Requirements: input-compilation-database, cli-exit-codes
+#[test]
+fn standard_input_named_twice_is_a_usage_error() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_several_two_stdin")?;
+    env.create_source_files(&[("out.json", "[]")])?;
+
+    let result = env.run_bear_with_stdin(&[VERB, "-i", "-", "-i", "-", "-o", "out.json"], b"[]")?;
+
+    assert_eq!(result.exit_code(), Some(2), "{}", result.stderr());
+    assert_eq!(env.read_file("out.json")?, "[]");
+    Ok(())
+}

@@ -129,10 +129,11 @@ impl Mode {
             args::Mode::Rewrite { inputs, output } => {
                 log::debug!("Mode: replay events or a compilation database and semantic analysis");
 
-                // One input until `rewrite` takes several.
-                let input = inputs.first().expect("the input is defaulted, so there is one");
                 // Before the output side exists: a missing input is the only complaint.
-                let source = impls::InputReader::create(input, &context.current_directory)?;
+                let readers = inputs
+                    .iter()
+                    .map(|input| impls::InputReader::create(input, &context.current_directory))
+                    .collect::<Result<Vec<_>, _>>()?;
                 let suggest_no_local_lookups = true;
                 let consumer = impls::SemanticEventWriter::create(
                     output,
@@ -143,7 +144,9 @@ impl Mode {
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
-                let source = source.counting_in(consumer.statistics());
+                let source = impls::InputReaders::new(
+                    readers.into_iter().map(|reader| reader.counting_in(consumer.statistics())).collect(),
+                );
 
                 let replayer = execution::Replayer::new(Box::new(source), Box::new(consumer));
 
@@ -822,6 +825,27 @@ mod impls {
                 Kind::Database => self.produce_entries(source, &destination),
                 Kind::Events => self.produce_events(source, &destination),
             }
+        }
+    }
+
+    /// Several inputs read in the order named: the entries of an earlier one
+    /// come before those of a later one.
+    pub(super) struct InputReaders {
+        readers: Vec<InputReader>,
+    }
+
+    impl InputReaders {
+        pub(super) fn new(readers: Vec<InputReader>) -> Self {
+            Self { readers }
+        }
+    }
+
+    impl execution::Producer<Candidate> for InputReaders {
+        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+            for reader in &self.readers {
+                reader.produce(destination.clone())?;
+            }
+            Ok(())
         }
     }
 

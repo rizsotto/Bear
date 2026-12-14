@@ -264,13 +264,18 @@ impl TryFrom<ArgMatches> for Mode {
                     return Ok(Mode::PrintCompilers);
                 }
 
-                let path = rewrite_matches
-                    .get_one::<String>("input")
+                let inputs: Vec<std::path::PathBuf> = rewrite_matches
+                    .get_many::<String>("input")
+                    .expect("input is defaulted")
                     .map(std::path::PathBuf::from)
-                    .expect("input is defaulted");
+                    .collect();
+                // Standard input can be read once.
+                if inputs.iter().filter(|path| is_stdio(path)).count() > 1 {
+                    return Err(ParseError::StdinGivenTwice);
+                }
 
                 let output = BuildSemantic::try_from(rewrite_matches)?;
-                Ok(Mode::Rewrite { inputs: vec![path], output })
+                Ok(Mode::Rewrite { inputs, output })
             }
             Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => {
                 let input = parse_sh_matches
@@ -334,6 +339,8 @@ pub enum ParseError {
     ConfigNotApplicable { mode: &'static str },
     #[error("The --config option is given both before and after the run mode: name the file once")]
     ConfigGivenTwice,
+    #[error("Standard input (-) is named as an input twice: it can be read once")]
+    StdinGivenTwice,
 }
 
 /// Ends the process like any other malformed command line: the message on
@@ -345,7 +352,8 @@ pub fn usage_error(error: &ParseError) -> ! {
 /// The arguments `rewrite` and `semantic` share.
 fn rewrite_args() -> Vec<Arg> {
     vec![
-        arg!(-i --input <FILE> "Path of the compilation database or event file to read")
+        arg!(-i --input <FILE> "Path of a compilation database or event file to read; repeat to merge several")
+            .action(ArgAction::Append)
             .default_value(DEFAULT_STDIO)
             .hide_default_value(false),
         arg!(-o --output <FILE> "Path of the result file")
@@ -742,6 +750,33 @@ mod test {
                 "verb: {verb}"
             );
         }
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_rewrite_several_inputs_keep_their_order() {
+        for verb in ["rewrite", "semantic"] {
+            let matches =
+                cli().get_matches_from(vec!["bear", verb, "-i", "b.json", "-i", "-", "-i", "a.json"]);
+
+            let result = Arguments::try_from(matches).unwrap();
+
+            let expected: Vec<std::path::PathBuf> = vec!["b.json".into(), "-".into(), "a.json".into()];
+            assert!(
+                matches!(result.mode, Mode::Rewrite { inputs, .. } if inputs == expected),
+                "verb: {verb}"
+            );
+        }
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_rewrite_standard_input_twice_is_rejected() {
+        let matches = cli().get_matches_from(vec!["bear", "rewrite", "-i", "-", "-i", "-"]);
+
+        let result = Arguments::try_from(matches);
+
+        assert!(matches!(result, Err(ParseError::StdinGivenTwice)));
     }
 
     // Requirements: input-compilation-database
