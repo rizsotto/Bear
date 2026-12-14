@@ -90,9 +90,20 @@ pub(crate) struct SemanticCommandWriter {
     inner: Pipeline,
     path: PathBuf,
     output: AtomicFile,
+    merges: bool,
 }
 
 impl SemanticCommandWriter {
+    /// The file the output goes to, or a description of the stream.
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// Whether the run merges an existing database into the output.
+    pub(crate) fn merges(&self) -> bool {
+        self.merges
+    }
+
     /// Writes semantic commands through the pipeline.
     ///
     /// Returns the output to commit. On error the output is dropped, which
@@ -101,7 +112,7 @@ impl SemanticCommandWriter {
         self,
         semantics: impl Iterator<Item = semantic::Recognized>,
     ) -> Result<AtomicFile, WriterError> {
-        let Self { inner, path, output } = self;
+        let Self { inner, path, output, .. } = self;
         match inner {
             Pipeline::File(writer) => writer.write(semantics),
             Pipeline::Stdout(writer) => writer.write(semantics),
@@ -194,11 +205,13 @@ pub(crate) fn create_pipeline(
             inner: Pipeline::Stdout(formatted_writer),
             path: PathBuf::from("standard output"),
             output: AtomicFile::none(),
+            merges: false,
         });
     }
 
     let final_path = &args.path;
 
+    let merges = args.append && final_path.exists();
     let (output, file) = AtomicFile::create(final_path)?;
     let base_writer = ClangOutputWriter::new(file, Arc::clone(&stats));
     let source_filter_writer = build_filtered_stack(base_writer, config, tools, Arc::clone(&stats))?;
@@ -206,7 +219,12 @@ pub(crate) fn create_pipeline(
         AppendClangOutputWriter::new(source_filter_writer, final_path, args.append, Arc::clone(&stats))?;
     let formatted_writer = ConverterClangOutputWriter::new(append_writer, &config.entry, Arc::clone(&stats));
 
-    Ok(SemanticCommandWriter { inner: Pipeline::File(formatted_writer), path: final_path.clone(), output })
+    Ok(SemanticCommandWriter {
+        inner: Pipeline::File(formatted_writer),
+        path: final_path.clone(),
+        output,
+        merges,
+    })
 }
 
 #[cfg(test)]

@@ -128,21 +128,47 @@ fn parse_sh_stdout_streaming_rejects_append() -> Result<()> {
 // Requirements: input-shell-text, output-append
 #[test]
 #[cfg(has_executable_compiler_c)]
-fn parse_sh_append_merges_databases() -> Result<()> {
-    let env = TestEnvironment::new("parse_sh_append")?;
-    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+fn parse_sh_appends_by_default_and_overwrites_on_request() -> Result<()> {
+    // The flags of the second run, and the files the database holds after it.
+    let cases: [(&str, &[&str], &[&str]); 3] = [
+        ("parse_sh_append_default", &[], &["b.c", "a.c"]),
+        ("parse_sh_append_flag", &["--append"], &["b.c", "a.c"]),
+        ("parse_sh_overwrite_flag", &["--overwrite"], &["b.c"]),
+    ];
 
-    let first = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c a.c\n")?;
-    first.assert_success()?;
+    for (case, flags, expected) in cases {
+        let env = TestEnvironment::new(case)?;
+        env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+        env.run_bear_with_stdin(&["parse-sh"], b"gcc -c a.c\n")?.assert_success()?;
+        let mut arguments = vec!["parse-sh"];
+        arguments.extend_from_slice(flags);
 
-    let second = env.run_bear_with_stdin(&["parse-sh", "--append"], b"gcc -c b.c\n")?;
-    second.assert_success()?;
+        let result = env.run_bear_with_stdin(&arguments, b"gcc -c b.c\n")?;
 
-    let db = env.load_compilation_database("compile_commands.json")?;
-    db.assert_count(2)?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("a.c".to_string()))?;
-    db.assert_contains(&CompilationEntryMatcher::new().file("b.c".to_string()))?;
+        result.assert_success()?;
+        let db = env.load_compilation_database("compile_commands.json")?;
+        let files: Vec<_> = db.entries().iter().filter_map(|entry| entry["file"].as_str()).collect();
+        assert_eq!(files, expected, "case {case}");
+    }
 
+    Ok(())
+}
+
+// Requirements: output-append
+#[test]
+fn parse_sh_that_adds_nothing_logs_one_info_line() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_adds_nothing")?;
+    env.create_source_files(&[("a.c", "")])?;
+    env.run_bear_with_stdin(&["parse-sh"], b"gcc -c a.c\n")?.assert_success()?;
+
+    let result = env.run_bear_with_stdin(&["parse-sh"], b"echo hi\n")?;
+
+    result.assert_success()?;
+    let stderr = result.stderr();
+    let lines: Vec<_> = stderr.lines().filter(|line| line.contains("nothing was added")).collect();
+    assert_eq!(lines.len(), 1, "stderr:\n{stderr}");
+    assert!(lines[0].contains("the input held no compiler call"), "{}", lines[0]);
+    assert!(lines[0].contains("kept 1 entry"), "{}", lines[0]);
     Ok(())
 }
 
@@ -533,8 +559,16 @@ fn parse_sh_log_from_another_machine_with_filter_off() -> Result<()> {
     result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
 
-    let result =
-        env.run_bear(&["--config", config, "parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
+    let result = env.run_bear(&[
+        "--config",
+        config,
+        "parse-sh",
+        "--overwrite",
+        "-i",
+        "build.log",
+        "-C",
+        "/home/you/project",
+    ])?;
     result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;

@@ -320,11 +320,10 @@ impl TryFrom<&ArgMatches> for BuildSemantic {
     fn try_from(matches: &ArgMatches) -> Result<Self, Self::Error> {
         let path =
             matches.get_one::<String>("output").map(std::path::PathBuf::from).expect("output is defaulted");
-        // `--overwrite` is deliberately not read here. It names the behaviour
-        // that is already the default, so today it only has to be accepted and
-        // to conflict with `--append`. It becomes load-bearing when appending
-        // turns into the default.
-        let append = *matches.get_one::<bool>("append").unwrap_or(&false);
+        // Standard output cannot be merged into, so the default never picks it;
+        // an explicit `--append` still reaches the writer and is rejected there.
+        let append = *matches.get_one::<bool>("append").unwrap_or(&false)
+            || (!*matches.get_one::<bool>("overwrite").unwrap_or(&false) && !is_stdio(&path));
         Ok(BuildSemantic { path, append })
     }
 }
@@ -359,8 +358,8 @@ fn rewrite_args() -> Vec<Arg> {
         arg!(-o --output <FILE> "Path of the result file")
             .default_value(DEFAULT_OUTPUT_FILE)
             .hide_default_value(false),
-        arg!(-a --append "Append result to an existing output file").action(ArgAction::SetTrue),
-        arg!(--overwrite "Overwrite an existing output file (the default)")
+        arg!(-a --append "Merge into the existing output file (the default)").action(ArgAction::SetTrue),
+        arg!(--overwrite "Replace the existing output file instead of merging into it")
             .action(ArgAction::SetTrue)
             .conflicts_with("append"),
         arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
@@ -477,8 +476,8 @@ pub fn cli() -> Command {
                     arg!(-o --output <FILE> "Path of the result file")
                         .default_value(DEFAULT_OUTPUT_FILE)
                         .hide_default_value(false),
-                    arg!(-a --append "Append result to an existing output file").action(ArgAction::SetTrue),
-                    arg!(--overwrite "Overwrite an existing output file (the default)")
+                    arg!(-a --append "Merge into the existing output file (the default)").action(ArgAction::SetTrue),
+                    arg!(--overwrite "Replace the existing output file instead of merging into it")
                         .action(ArgAction::SetTrue)
                         .conflicts_with("append"),
                     arg!(-C --directory <DIR> "Initial working directory for the parsed commands"),
@@ -504,8 +503,8 @@ pub fn cli() -> Command {
             arg!(-o --output <FILE> "Path of the result file")
                 .default_value(DEFAULT_OUTPUT_FILE)
                 .hide_default_value(false),
-            arg!(-a --append "Append result to an existing output file").action(ArgAction::SetTrue),
-            arg!(--overwrite "Overwrite an existing output file (the default)")
+            arg!(-a --append "Merge into the existing output file (the default)").action(ArgAction::SetTrue),
+            arg!(--overwrite "Replace the existing output file instead of merging into it")
                 .action(ArgAction::SetTrue)
                 .conflicts_with("append"),
         ])
@@ -595,7 +594,7 @@ mod test {
                 overrides: vec![],
                 mode: Mode::Rewrite {
                     inputs: vec!["-".into()],
-                    output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
             }
         );
@@ -617,7 +616,7 @@ mod test {
                 overrides: vec![],
                 mode: Mode::Rewrite {
                     inputs: vec!["-".into()],
-                    output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
             }
         );
@@ -672,7 +671,7 @@ mod test {
                 overrides: vec![],
                 mode: Mode::ParseSh {
                     input: ShScript { path: "-".into(), directory: None },
-                    output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
             }
         );
@@ -719,7 +718,7 @@ mod test {
                 overrides: vec![],
                 mode: Mode::ParseSh {
                     input: ShScript { path: "-".into(), directory: None },
-                    output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
             }
         );
@@ -744,7 +743,7 @@ mod test {
                     overrides: vec![],
                     mode: Mode::Rewrite {
                         inputs: vec!["-".into()],
-                        output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                        output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                     },
                 },
                 "verb: {verb}"
@@ -880,8 +879,36 @@ mod test {
 
     // Requirements: output-append
     //
-    // `--overwrite` names the behaviour that is already the default, so it
-    // parses everywhere `--append` does and leaves the outcome untouched.
+    // Appending is the default for a file, and never for standard output.
+    #[test]
+    fn test_append_is_the_default_for_a_file_and_not_for_standard_output() {
+        let cases = vec![
+            (vec!["bear", "semantic"], "compile_commands.json", true),
+            (vec!["bear", "semantic", "-o", "db.json"], "db.json", true),
+            (vec!["bear", "semantic", "-o", "-"], "-", false),
+            (vec!["bear", "rewrite", "-o", "-"], "-", false),
+            (vec!["bear", "parse-sh", "-o", "-"], "-", false),
+            (vec!["bear", "parse-sh", "-o", "db.json"], "db.json", true),
+            (vec!["bear", "-o", "db.json", "--", "make"], "db.json", true),
+        ];
+
+        for (execution, path, append) in cases {
+            let matches = cli().try_get_matches_from(&execution).unwrap();
+            let arguments = Arguments::try_from(matches).unwrap();
+
+            let output = match &arguments.mode {
+                Mode::Combined { output, .. } => output,
+                Mode::Rewrite { output, .. } => output,
+                Mode::ParseSh { output, .. } => output,
+                other => panic!("unexpected mode {:?} for {:?}", other, execution),
+            };
+            assert_eq!(output, &BuildSemantic { path: path.into(), append }, "case {execution:?}");
+        }
+    }
+
+    // Requirements: output-append
+    //
+    // `--overwrite` parses everywhere `--append` does and turns the default off.
     #[test]
     fn test_overwrite_is_accepted_in_every_output_mode() {
         let executions = vec![
@@ -949,7 +976,7 @@ mod test {
                     input: BuildCommand {
                         arguments: vec!["make", "all"].into_iter().map(String::from).collect(),
                     },
-                    output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
             }
         );

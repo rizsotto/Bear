@@ -794,7 +794,10 @@ fn run_interrupted(
     let script = build
         .replace("READY", &ready.display().to_string())
         .replace("COMPILE", &format!("{} -c new.c", filename_of(COMPILER_C_PATH)));
-    let args = ["--output", "compile_commands.json", mode, "--", SHELL_PATH, "-c", &script];
+    // An empty `mode` names neither appending nor overwriting.
+    let mut args = vec!["--output", "compile_commands.json"];
+    args.extend((!mode.is_empty()).then_some(mode));
+    args.extend(["--", SHELL_PATH, "-c", &script]);
     let (status, stderr) = run_until_signalled(
         &env,
         name,
@@ -824,6 +827,28 @@ fn interrupted_build_with_append_keeps_the_output() -> Result<()> {
 
     assert_eq!(result.output, known, "the output changed; stderr:\n{}", result.stderr);
     assert!(!result.output.contains(NEW_ENTRY), "the new entry was published: {}", result.output);
+    assert!(!result.has_temp_file, "a temp file is left behind");
+    assert!(
+        result
+            .stderr
+            .contains("bear: warning: the build was interrupted; compile_commands.json is unchanged"),
+        "no warning; stderr:\n{}",
+        result.stderr
+    );
+    Ok(())
+}
+
+/// The default appends, so a plain interrupted run keeps the output too.
+// Requirements: output-append, output-atomic-write
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]
+fn interrupted_build_with_the_default_keeps_the_output() -> Result<()> {
+    let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
+
+    let (result, known) = run_interrupted("interrupted_default", "", &build, Some(("TERM", Target::Group)))?;
+
+    assert_eq!(result.output, known, "the output changed; stderr:\n{}", result.stderr);
     assert!(!result.has_temp_file, "a temp file is left behind");
     assert!(
         result

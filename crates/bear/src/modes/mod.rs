@@ -141,6 +141,7 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
+                    "the input held no compiler call",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
@@ -173,6 +174,7 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
+                    "the input held no compiler call",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
@@ -204,6 +206,7 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
+                    "the build ran no compiler",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
@@ -1021,6 +1024,7 @@ mod impls {
             hints: CompilerHints,
             tools: ProgramMatcher,
             suggest_no_local_lookups: bool,
+            nothing_added_reason: &'static str,
             inline_response_files: bool,
         ) -> Result<Self, WriterCreationError> {
             let interpreter = semantic::interpreters::create(
@@ -1029,7 +1033,8 @@ mod impls {
                 config.entry.fields.arguments.from_environment,
             );
             let writer = output::OutputWriter::new(&output, config, tools)?
-                .suggesting_no_local_lookups(suggest_no_local_lookups);
+                .suggesting_no_local_lookups(suggest_no_local_lookups)
+                .explaining_no_entries(nothing_added_reason);
 
             Ok(Self { interpreter: Box::new(interpreter), writer })
         }
@@ -1470,6 +1475,7 @@ mod tests {
                 CompilerHints::new(),
                 ProgramMatcher::new(),
                 false,
+                "the input held no compiler call",
                 true,
             )
             .unwrap();

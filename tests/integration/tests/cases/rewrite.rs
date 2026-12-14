@@ -683,3 +683,33 @@ fn standard_input_named_twice_is_a_usage_error() -> Result<()> {
     assert_eq!(env.read_file("out.json")?, "[]");
     Ok(())
 }
+
+// Requirements: output-append
+#[test]
+fn the_output_is_appended_to_by_default_and_replaced_on_request() -> Result<()> {
+    // The flags of the second run, and the files the output holds after it.
+    let cases: [(&str, &[&str], &[&str]); 3] = [
+        ("rewrite_append_default", &[], &["b.c", "a.c"]),
+        ("rewrite_append_flag", &["--append"], &["b.c", "a.c"]),
+        ("rewrite_overwrite_flag", &["--overwrite"], &["b.c"]),
+    ];
+
+    for (case, flags, expected) in cases {
+        let env = TestEnvironment::new(case)?;
+        env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+        write_database(&env, "in1.json", &[compile(&env, "a.c")])?;
+        write_database(&env, "in2.json", &[compile(&env, "b.c")])?;
+        env.run_bear_success(&[VERB, "-i", "in1.json", "-o", "out.json"])?;
+        let mut arguments = vec![VERB, "-i", "in2.json", "-o", "out.json"];
+        arguments.extend_from_slice(flags);
+
+        env.run_bear_success(&arguments)?;
+
+        let files: Vec<_> = entries_of(&env, "out.json")?
+            .iter()
+            .filter_map(|entry| entry["file"].as_str().map(String::from))
+            .collect();
+        assert_eq!(files, expected, "case {case}");
+    }
+    Ok(())
+}

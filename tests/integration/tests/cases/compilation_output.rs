@@ -202,67 +202,111 @@ fn precompiled_header_invocation_is_captured() -> Result<()> {
     Ok(())
 }
 
-/// Test the second run replaces the database, named or not
+/// Test the second run over an existing database, named or not
 ///
-/// `--overwrite` selects the behaviour that is already the default, so both
-/// rows must end with only the second run's entry. The rows diverge again
-/// when appending becomes the default: the bare one starts accumulating.
+/// Appending is the default, so the bare row and `--append` accumulate and
+/// only `--overwrite` leaves the second run's entry alone.
 // Requirements: output-append
 #[test]
 #[cfg(all(has_executable_compiler_c, has_executable_shell))]
-fn second_run_overwrites_output() -> Result<()> {
-    // The flags the second run adds on top of `--output`.
-    let cases: [(&str, &[&str]); 2] = [
-        ("without_append_output_is_overwritten", &[]),
-        ("overwrite_flag_overwrites_output", &["--overwrite"]),
+fn second_run_appends_unless_overwriting() -> Result<()> {
+    // The flags the second run adds on top of `--output`, and the files the
+    // database holds afterwards, in order.
+    let cases: [(&str, &[&str], &[&str]); 3] = [
+        ("without_flags_output_is_appended", &[], &["test2.c", "test1.c"]),
+        ("append_flag_output_is_appended", &["--append"], &["test2.c", "test1.c"]),
+        ("overwrite_flag_overwrites_output", &["--overwrite"], &["test2.c"]),
     ];
 
-    for (case, extra_flags) in cases {
+    for (case, extra_flags, expected) in cases {
         let env = TestEnvironment::new(case)?;
-
-        // Create multiple source files
         env.create_source_files(&[
             ("test1.c", "int func1() { return 1; }"),
             ("test2.c", "int func2() { return 2; }"),
         ])?;
-
-        // Create build scripts that compile one file each
         let build_command1 = format!("{} -c -o test1.o test1.c", filename_of(COMPILER_C_PATH));
         let build_script1_path = env.create_shell_script("build1.sh", &build_command1)?;
-
         let build_command2 = format!("{} -c -o test2.o test2.c", filename_of(COMPILER_C_PATH));
         let build_script2_path = env.create_shell_script("build2.sh", &build_command2)?;
 
-        // Run bear once
-        env.run_bear_success(&[
+        let first = env.run_bear_success(&[
             "--output",
             "compile_commands.json",
             "--",
             SHELL_PATH,
             build_script1_path.to_str().unwrap(),
         ])?;
-
-        // Verify the first run landed
-        assert!(env.file_exists("compile_commands.json"), "case {case}");
+        assert!(
+            !first.stderr().contains("does not exist"),
+            "case {case}: a missing database is not worth a message:\n{}",
+            first.stderr()
+        );
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(1).with_context(|| format!("case {case} first run"))?;
-        db.assert_contains(&CompilationEntryMatcher::new().file("test1.c"))
-            .with_context(|| format!("case {case} first run"))?;
 
-        // Run bear again over the same database
         let mut arguments = vec!["--output", "compile_commands.json"];
         arguments.extend_from_slice(extra_flags);
         arguments.extend_from_slice(&["--", SHELL_PATH, build_script2_path.to_str().unwrap()]);
         env.run_bear_success(&arguments)?;
 
-        // Verify only the second run survives
-        assert!(env.file_exists("compile_commands.json"), "case {case}");
         let db = env.load_compilation_database("compile_commands.json")?;
-        db.assert_count(1).with_context(|| format!("case {case} second run"))?;
-        db.assert_contains(&CompilationEntryMatcher::new().file("test2.c"))
-            .with_context(|| format!("case {case} second run must replace the first"))?;
+        let files: Vec<_> = db.entries().iter().filter_map(|entry| entry["file"].as_str()).collect();
+        assert_eq!(files, expected, "case {case}");
     }
 
+    Ok(())
+}
+
+/// A run that overwrites and compiles nothing leaves an empty list.
+// Requirements: output-append
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn overwriting_run_without_compiler_calls_empties_the_database() -> Result<()> {
+    let env = TestEnvironment::new("overwrite_empty_run")?;
+    env.create_source_files(&[("test1.c", "int func1() { return 1; }")])?;
+    let build = format!("{} -c -o test1.o test1.c", filename_of(COMPILER_C_PATH));
+    let build_script = env.create_shell_script("build.sh", &build)?;
+    let idle_script = env.create_shell_script("idle.sh", "echo nothing")?;
+    env.run_bear_success(&["--", SHELL_PATH, build_script.to_str().unwrap()])?;
+
+    env.run_bear_success(&["--overwrite", "--", SHELL_PATH, idle_script.to_str().unwrap()])?;
+
+    env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
+    Ok(())
+}
+
+/// An appending run over an existing database that adds nothing says so in
+/// one info line, and says nothing at the default log level.
+// Requirements: output-append
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn appending_run_that_adds_nothing_logs_one_info_line() -> Result<()> {
+    let env = TestEnvironment::new("append_adds_nothing")?;
+    env.create_source_files(&[("test1.c", "int func1() { return 1; }")])?;
+    let build = format!("{} -c -o test1.o test1.c", filename_of(COMPILER_C_PATH));
+    let build_script = env.create_shell_script("build.sh", &build)?;
+    let idle_script = env.create_shell_script("idle.sh", "echo nothing")?;
+    env.run_bear_success(&["--", SHELL_PATH, build_script.to_str().unwrap()])?;
+
+    let result = env.run_bear_success(&["--", SHELL_PATH, idle_script.to_str().unwrap()])?;
+
+    let stderr = result.stderr();
+    let lines: Vec<_> = stderr.lines().filter(|line| line.contains("nothing was added")).collect();
+    assert_eq!(lines.len(), 1, "stderr:\n{stderr}");
+    let line = lines[0];
+    assert!(line.contains("compile_commands.json"), "{line}");
+    assert!(line.contains("the build ran no compiler"), "{line}");
+    assert!(line.contains("kept 1 entry"), "{line}");
+
+    let mut quiet = env.command_bear();
+    let output = quiet
+        .current_dir(env.test_dir())
+        .env_remove("RUST_LOG")
+        .args(["--", SHELL_PATH, idle_script.to_str().unwrap()])
+        .output()?;
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty(), "stderr:\n{}", String::from_utf8_lossy(&output.stderr));
+    env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
     Ok(())
 }
 

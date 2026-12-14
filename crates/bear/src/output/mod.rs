@@ -35,6 +35,7 @@ pub struct OutputWriter {
     writer: writers::SemanticCommandWriter,
     stats: Arc<OutputStatistics>,
     suggest_no_local_lookups: bool,
+    nothing_added_reason: &'static str,
 }
 
 impl OutputWriter {
@@ -47,13 +48,25 @@ impl OutputWriter {
         let stats = OutputStatistics::new();
         let writer = writers::create_pipeline(args, config, tools, Arc::clone(&stats))?;
 
-        Ok(Self { writer, stats, suggest_no_local_lookups: false })
+        Ok(Self {
+            writer,
+            stats,
+            suggest_no_local_lookups: false,
+            nothing_added_reason: "no entry was produced",
+        })
     }
 
     /// Names `--no-local-lookups` in the empty-output error. Set it only for
     /// the modes that accept the option.
     pub fn suggesting_no_local_lookups(mut self, suggest: bool) -> Self {
         self.suggest_no_local_lookups = suggest;
+        self
+    }
+
+    /// Says why a run produced no entry, for the info line of a merge that
+    /// added nothing.
+    pub fn explaining_no_entries(mut self, reason: &'static str) -> Self {
+        self.nothing_added_reason = reason;
         self
     }
 
@@ -69,6 +82,8 @@ impl OutputWriter {
         self,
         semantics: impl Iterator<Item = semantic::Recognized>,
     ) -> Result<AtomicFile, WriterError> {
+        let merges = self.writer.merges();
+        let path = self.writer.path().to_path_buf();
         let result = self.writer.write(semantics);
 
         // Log pipeline statistics
@@ -88,6 +103,10 @@ impl OutputWriter {
         let filtered = load(&self.stats.entries_filtered_by_source);
         let invalid = invalid + invalid_existing;
         let unrecognized = load(&self.stats.entries_dropped_unrecognized);
+        let produced = load(&self.stats.compilation_entries_produced);
+        if merges && produced == 0 && result.is_ok() {
+            log::info!("{}", nothing_added_message(&path, written, self.nothing_added_reason));
+        }
         if unrecognized > 0 {
             log::warn!("{}", dropped_unrecognized_message(unrecognized));
         }
@@ -108,6 +127,11 @@ impl OutputWriter {
     pub fn statistics(&self) -> &Arc<OutputStatistics> {
         &self.stats
     }
+}
+
+fn nothing_added_message(path: &std::path::Path, kept: usize, reason: &str) -> String {
+    let entries = if kept == 1 { "entry" } else { "entries" };
+    format!("nothing was added to {} ({reason}); kept {kept} {entries}", path.display())
 }
 
 fn dropped_unrecognized_message(count: usize) -> String {
@@ -229,6 +253,16 @@ mod tests {
 
         let result = OutputWriter::new(&args, &config, ProgramMatcher::new());
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn nothing_added_message_names_the_file_the_count_and_the_reason() {
+        let one = nothing_added_message(std::path::Path::new("db.json"), 1, "the build ran no compiler");
+        let many =
+            nothing_added_message(std::path::Path::new("db.json"), 3, "the input held no compiler call");
+
+        assert_eq!(one, "nothing was added to db.json (the build ran no compiler); kept 1 entry");
+        assert_eq!(many, "nothing was added to db.json (the input held no compiler call); kept 3 entries");
     }
 
     #[test]

@@ -121,7 +121,7 @@ fn error_when_the_output_cannot_be_written() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_write_error")?;
     env.create_source_files(&[("a.c", "")])?;
 
-    let result = run(&env, &["parse-sh", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
+    let result = run(&env, &["parse-sh", "--overwrite", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
 
     assert_one_diagnostic("disk full", &result, "bear: error: cannot write /dev/full: ");
     Ok(())

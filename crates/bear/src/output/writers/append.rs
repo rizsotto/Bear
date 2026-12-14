@@ -12,8 +12,7 @@ use std::{fs, io, path};
 ///
 /// This writer supports reading existing entries from a compilation database file,
 /// combining them with new entries, and writing the result back to the file.
-/// If the file does not exist and the append option is enabled, it logs a warning
-/// and writes only the new entries.
+/// If the file does not exist, it writes only the new entries.
 ///
 /// The existing file is opened once when the writer is created, so a file
 /// that cannot be opened fails before the build runs. It is read after the
@@ -37,12 +36,6 @@ impl<T: IteratorWriter<clang::Entry>> AppendClangOutputWriter<T> {
                 .map_err(|err| WriterCreationError::Read(input_path.to_path_buf(), err))?;
             Some(input_path.to_path_buf())
         } else {
-            if append && !input_path.exists() {
-                log::warn!(
-                    "cannot read previous entries from {}: the file does not exist",
-                    input_path.display()
-                );
-            }
             None
         };
         Ok(Self { writer, path, stats })
