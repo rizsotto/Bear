@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::source_rule::anchor;
-use super::validation::validate_loaded;
+use super::validation::{Starts, ValidationError, validate_loaded};
 use super::{Main, SUPPORTED_SCHEMA_VERSION, SourceFilter, keys};
 use crate::lexical::lexical_normalize;
 use std::path::{Path, PathBuf};
@@ -20,13 +20,61 @@ enum Origin {
     UserDir,
 }
 
+/// Where the configuration came from: the file, if any, and the keys that
+/// one-off overrides set. Diagnostics use it to name the source of a value.
+#[derive(Debug)]
+pub struct Origins {
+    file: Option<PathBuf>,
+    cwd: PathBuf,
+    set_keys: Vec<String>,
+}
+
+impl Origins {
+    /// Names where the value of `key` came from: the last override that sets
+    /// it or a section around it, else the file.
+    pub fn name_of(&self, key: &str) -> String {
+        let key = key.split('[').next().unwrap_or_default();
+        self.set_keys
+            .iter()
+            .rev()
+            .find(|set| covers(set, key) || covers(key, set))
+            .map(|set| format!("--set {set}"))
+            .unwrap_or_else(|| self.file_name())
+    }
+
+    /// Names every source, for an error that cannot say which one it is about.
+    fn name_of_all(&self) -> String {
+        let mut names = vec![self.file_name()];
+        names.extend(self.set_keys.iter().map(|set| format!("--set {set}")));
+        names.join(", ")
+    }
+
+    fn file_name(&self) -> String {
+        self.file.as_ref().map_or_else(|| String::from("configuration"), |path| path.display().to_string())
+    }
+
+    /// The directory relative rules of the list at `key` start from. A list
+    /// is replaced whole, so it came from an override exactly when an
+    /// override key is `key` or a section around it. Such a list starts at
+    /// the directory Bear runs in, not at the file.
+    fn start_for<'a>(&'a self, key: &str, file_start: Option<&'a Path>) -> Option<&'a Path> {
+        if self.set_keys.iter().any(|set| covers(set, key)) { Some(self.cwd.as_path()) } else { file_start }
+    }
+}
+
+/// Whether `outer` is `inner` or a section around it.
+fn covers(outer: &str, inner: &str) -> bool {
+    inner == outer || inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('.'))
+}
+
 impl Loader {
-    /// Loads the configuration from the specified file or the default locations.
+    /// Loads the configuration from the specified file or the default locations,
+    /// then applies the one-off overrides on top.
     ///
     /// If the configuration file is specified, it will be used. Otherwise, the default locations
     /// will be searched for the configuration file. If the configuration file is not found, the
-    /// default configuration will be returned. The path of the file that was read comes back
-    /// with the configuration, so later errors can name it.
+    /// default configuration is the start. The origins come back with the configuration,
+    /// so later errors can name where a value came from.
     ///
     /// With `local_lookups` off (the input comes from another machine) the
     /// settings that read this machine's files are rejected.
@@ -34,13 +82,13 @@ impl Loader {
     pub fn load(
         context: &intercept_supervisor::context::Context,
         filename: &Option<String>,
+        overrides: &[(String, String)],
         local_lookups: bool,
-    ) -> Result<(Main, Option<PathBuf>), ConfigError> {
+    ) -> Result<(Main, Origins), ConfigError> {
         let cwd = context.current_directory.as_path();
-        if let Some(path) = filename {
+        let file = if let Some(path) = filename {
             // A named file starts relative paths at its own directory, as a project file does.
-            let path = PathBuf::from(path);
-            Ok((Self::read(&path, Origin::Project, cwd, local_lookups)?, Some(path)))
+            Some((PathBuf::from(path), Origin::Project))
         } else {
             let locations = Self::candidates(cwd, &|name| std::env::var_os(name));
             let found = Self::select(&locations, |path| {
@@ -48,13 +96,13 @@ impl Loader {
                 // An entry that is not a directory is the file, even a dangling link: reading it fails loudly.
                 path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())
             });
-            if let Some((path, origin)) = found {
-                return Ok((Self::read(&path, origin, cwd, local_lookups)?, Some(path)));
+            if found.is_none() {
+                // If the configuration file is not found, the defaults are the start.
+                log::debug!("Configuration file not found. Using the default configuration.");
             }
-            // If the configuration file is not found, return the default configuration.
-            log::debug!("Configuration file not found. Using the default configuration.");
-            Ok((Main::default(), None))
-        }
+            found
+        };
+        Self::assemble(file, overrides, cwd, local_lookups)
     }
 
     /// The locations searched for the configuration file, nearest first.
@@ -121,47 +169,46 @@ impl Loader {
         Self::read(path, Origin::Project, &cwd, local_lookups)
     }
 
+    #[cfg(test)]
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
     fn read(path: &Path, origin: Origin, cwd: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
-        log::info!("Loading configuration file: {}", path.display());
-
-        let content = std::fs::read_to_string(path)
-            .map_err(|source| ConfigError::FileAccess { path: path.to_path_buf(), source })?;
-
-        let mut main = Self::from_text(&content, path)?;
-
-        let start = start_directory(&main, path, origin, cwd);
-        validate_loaded(&main, local_lookups, start.as_deref())
-            .map_err(|source| ConfigError::ValidationError { path: path.to_path_buf(), source })?;
-        if let Some(start) = &start {
-            log::info!("relative paths start from: {}", start.display());
-            anchor_source_rules(&mut main.filter.sources, start);
-        }
-        Ok(main)
+        Self::assemble(Some((path.to_path_buf(), origin)), &[], cwd, local_lookups).map(|(main, _)| main)
     }
 
-    /// Reads the file in three passes: the YAML, then the schema (so an old
-    /// file gets the migration error, not an unknown key), then the keys
-    /// and the typed structs.
+    /// Builds the configuration in passes: the file's YAML, then its schema
+    /// (so an old file gets the migration error, not an unknown key), then
+    /// the overrides, then the keys of the merged tree, the typed structs
+    /// and the validation. The relative rules are anchored last.
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
-    fn from_text(content: &str, path: &Path) -> Result<Main, ConfigError> {
-        let file = || path.to_path_buf();
+    fn assemble(
+        file: Option<(PathBuf, Origin)>,
+        overrides: &[(String, String)],
+        cwd: &Path,
+        local_lookups: bool,
+    ) -> Result<(Main, Origins), ConfigError> {
+        let mut tree = match &file {
+            Some((path, _)) => Self::read_tree(path)?,
+            None => serde_json::json!({ "schema": SUPPORTED_SCHEMA_VERSION }),
+        };
+        let mut origins = Origins {
+            file: file.as_ref().map(|(path, _)| path.clone()),
+            cwd: cwd.to_path_buf(),
+            set_keys: Vec::new(),
+        };
+        for (key, value) in overrides {
+            apply_override(&mut tree, key, value)?;
+            log::info!("Applied override: {key}");
+            origins.set_keys.push(key.clone());
+        }
 
-        let mut tree: serde_json::Value = serde_saphyr::from_str(content)
-            .map_err(|source| ConfigError::ParseError { path: file(), source })?;
-
-        check_schema(&tree, path)?;
-        keys::check(&tree).map_err(|error| match error {
-            keys::KeyError::Unknown { key, suggestion } => {
-                ConfigError::UnknownKey { path: file(), key, suggestion }
-            }
-            keys::KeyError::Value { key, allowed } => {
-                ConfigError::InvalidValue { path: file(), key, allowed }
-            }
-            keys::KeyError::Type { key, expected } => {
-                ConfigError::InvalidType { path: file(), key, expected }
-            }
-            keys::KeyError::Missing { key } => ConfigError::MissingKey { path: file(), key },
+        keys::check(&tree).map_err(|error| {
+            let key = match &error {
+                keys::KeyError::Unknown { key, .. }
+                | keys::KeyError::Value { key, .. }
+                | keys::KeyError::Type { key, .. }
+                | keys::KeyError::Missing { key } => key,
+            };
+            key_error(origins.name_of(key), error)
         })?;
         // A section with nothing under it is the same as an empty one.
         if let Some(headers) = tree.get_mut("headers").filter(|headers| headers.is_null()) {
@@ -169,9 +216,97 @@ impl Loader {
         }
         // `5` and `"5"` both pass the check; the typed struct wants the number.
         tree["schema"] = serde_json::Value::from(SUPPORTED_SCHEMA_VERSION);
+        let mut main: Main = serde_json::from_value(tree)
+            .map_err(|source| ConfigError::InvalidStructure { label: origins.name_of_all(), source })?;
 
-        serde_json::from_value(tree).map_err(|source| ConfigError::InvalidStructure { path: file(), source })
+        let file_start = file.as_ref().and_then(|(path, origin)| start_directory(&main, path, *origin, cwd));
+        let starts = Starts {
+            include: origins.start_for("filter.sources.include", file_start.as_deref()),
+            exclude: origins.start_for("filter.sources.exclude", file_start.as_deref()),
+        };
+        validate_loaded(&main, local_lookups, starts).map_err(|error| {
+            let errors = match error {
+                ValidationError::Multiple { errors } => errors,
+                single => vec![single],
+            };
+            ConfigError::Validation {
+                errors: errors.into_iter().map(|error| (origins.name_of(&error.key()), error)).collect(),
+            }
+        })?;
+        if let Some(start) = &file_start {
+            log::info!("relative paths start from: {}", start.display());
+        }
+        anchor_source_rules(&mut main.filter.sources, starts);
+        Ok((main, origins))
     }
+
+    #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
+    fn read_tree(path: &Path) -> Result<serde_json::Value, ConfigError> {
+        log::info!("Loading configuration file: {}", path.display());
+
+        let content = std::fs::read_to_string(path)
+            .map_err(|source| ConfigError::FileAccess { path: path.to_path_buf(), source })?;
+        let tree: serde_json::Value = serde_saphyr::from_str(&content)
+            .map_err(|source| ConfigError::ParseError { path: path.to_path_buf(), source })?;
+        check_schema(&tree, path)?;
+        Ok(tree)
+    }
+}
+
+fn key_error(label: String, error: keys::KeyError) -> ConfigError {
+    match error {
+        keys::KeyError::Unknown { key, suggestion } => ConfigError::UnknownKey { label, key, suggestion },
+        keys::KeyError::Value { key, allowed } => ConfigError::InvalidValue { label, key, allowed },
+        keys::KeyError::Type { key, expected } => ConfigError::InvalidType { label, key, expected },
+        keys::KeyError::Missing { key } => ConfigError::MissingKey { label, key },
+    }
+}
+
+/// Sets one override in the tree. The key is checked before the value is
+/// read, so a typo in the key is the error even when the value is bad too.
+/// A mapping or a list replaces what is at the key, and `null` removes it.
+#[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
+fn apply_override(tree: &mut serde_json::Value, key: &str, text: &str) -> Result<(), ConfigError> {
+    use serde_json::Value;
+
+    keys::check_path(key).map_err(|error| key_error(format!("--set {key}"), error))?;
+    let value: Value = if text.trim().is_empty() {
+        Value::Null
+    } else {
+        serde_saphyr::from_str(text)
+            .map_err(|error| ConfigError::SetParse { key: key.to_string(), message: one_line(&error) })?
+    };
+
+    let mut segments: Vec<&str> = key.split('.').collect();
+    let last = segments.pop().unwrap_or_default();
+    let mut node = tree;
+    // A scalar on the path is replaced by a mapping. Removing a key that is not there changes nothing.
+    for name in segments {
+        if !node.is_object() {
+            if value.is_null() {
+                return Ok(());
+            }
+            *node = Value::Object(Default::default());
+        }
+        let map = node.as_object_mut().expect("the node is a mapping here");
+        if value.is_null() && !map.contains_key(name) {
+            return Ok(());
+        }
+        node = map.entry(name).or_insert(Value::Null);
+    }
+    if !node.is_object() {
+        if value.is_null() {
+            return Ok(());
+        }
+        *node = Value::Object(Default::default());
+    }
+    let map = node.as_object_mut().expect("the node is a mapping here");
+    if value.is_null() {
+        map.remove(last);
+    } else {
+        map.insert(last.to_string(), value);
+    }
+    Ok(())
 }
 
 /// The directory relative paths in the file start from: `base` when it is a
@@ -190,9 +325,13 @@ fn start_directory(main: &Main, path: &Path, origin: Origin, cwd: &Path) -> Opti
 
 /// Rewrites the relative source rules to absolute ones, so the output filter
 /// never sees a relative rule.
-fn anchor_source_rules(sources: &mut SourceFilter, start: &Path) {
-    for item in sources.include.iter_mut().chain(sources.exclude.iter_mut()) {
-        *item = anchor(item, start);
+fn anchor_source_rules(sources: &mut SourceFilter, starts: Starts) {
+    for (items, start) in [(&mut sources.include, starts.include), (&mut sources.exclude, starts.exclude)] {
+        if let Some(start) = start {
+            for item in items.iter_mut() {
+                *item = anchor(item, start);
+            }
+        }
     }
 }
 
@@ -202,17 +341,19 @@ fn anchor_source_rules(sources: &mut SourceFilter, start: &Path) {
 fn check_schema(tree: &serde_json::Value, path: &Path) -> Result<(), ConfigError> {
     use serde_json::Value;
 
-    let file = || path.to_path_buf();
+    let label = || path.display().to_string();
     let found = match tree {
-        Value::Object(map) => map.get("schema").ok_or_else(|| ConfigError::SchemaMissing { path: file() })?,
-        Value::Null => return Err(ConfigError::SchemaMissing { path: file() }),
-        _ => return Err(ConfigError::NotAMapping { path: file() }),
+        Value::Object(map) => {
+            map.get("schema").ok_or_else(|| ConfigError::SchemaMissing { label: label() })?
+        }
+        Value::Null => return Err(ConfigError::SchemaMissing { label: label() }),
+        _ => return Err(ConfigError::NotAMapping { label: label() }),
     };
     // The text of a number is how the file wrote it: an unquoted `4.2` is a float.
     let text = match found {
         Value::Number(number) => number.to_string(),
         Value::String(text) => text.clone(),
-        _ => return Err(ConfigError::SchemaInvalid { path: file() }),
+        _ => return Err(ConfigError::SchemaInvalid { label: label() }),
     };
     let supported = SUPPORTED_SCHEMA_VERSION.to_string();
     let plain_number =
@@ -220,11 +361,11 @@ fn check_schema(tree: &serde_json::Value, path: &Path) -> Result<(), ConfigError
     if text == supported {
         Ok(())
     } else if text == "4" || text.starts_with("4.") {
-        Err(ConfigError::SchemaFromBear4 { path: file() })
+        Err(ConfigError::SchemaFromBear4 { label: label() })
     } else if plain_number && (text.len() > supported.len() || text > supported) {
-        Err(ConfigError::SchemaTooNew { path: file(), found: text })
+        Err(ConfigError::SchemaTooNew { label: label(), found: text })
     } else {
-        Err(ConfigError::SchemaInvalid { path: file() })
+        Err(ConfigError::SchemaInvalid { label: label() })
     }
 }
 
@@ -236,7 +377,24 @@ fn one_line(error: &serde_saphyr::Error) -> String {
     error.render_with_options(options)
 }
 
-/// Represents all possible configuration-related errors. Each one names the file.
+/// One `label: a; b` part per source, in the order the sources first appear.
+fn by_label(errors: &[(String, ValidationError)]) -> String {
+    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
+    for (label, error) in errors {
+        match groups.iter_mut().find(|(known, _)| known == label) {
+            Some((_, items)) => items.push(error.to_string()),
+            None => groups.push((label, vec![error.to_string()])),
+        }
+    }
+    groups
+        .iter()
+        .map(|(label, items)| format!("{label}: {}", items.join("; ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Represents all possible configuration-related errors. Each one names the
+/// file, or the override, the value came from.
 #[derive(Debug, Error)]
 pub enum ConfigError {
     /// Error when opening or reading a configuration file.
@@ -253,48 +411,42 @@ pub enum ConfigError {
         #[source]
         source: serde_saphyr::Error,
     },
-    #[error("{path}: the file has no `schema` key; write `schema: 5`", path = path.display())]
-    SchemaMissing { path: PathBuf },
-    #[error("{path}: the file is not a mapping of keys; it starts with `schema: 5`", path = path.display())]
-    NotAMapping { path: PathBuf },
+    /// The value of an override is not YAML.
+    #[error("--set {key}: cannot parse the value: {message}")]
+    SetParse { key: String, message: String },
+    #[error("{label}: the file has no `schema` key; write `schema: 5`")]
+    SchemaMissing { label: String },
+    #[error("{label}: the file is not a mapping of keys; it starts with `schema: 5`")]
+    NotAMapping { label: String },
     #[error(
-        "{path}: this file is from Bear 4 (schema 4.x); Bear 5 reads schema 5. Migrate it: {MIGRATION_GUIDE}",
-        path = path.display()
+        "{label}: this file is from Bear 4 (schema 4.x); Bear 5 reads schema 5. Migrate it: {MIGRATION_GUIDE}"
     )]
-    SchemaFromBear4 { path: PathBuf },
+    SchemaFromBear4 { label: String },
+    #[error("{label}: schema {found} needs a newer Bear; this Bear reads schema {SUPPORTED_SCHEMA_VERSION}")]
+    SchemaTooNew { label: String, found: String },
+    #[error("{label}: the schema is not valid; write `schema: 5`")]
+    SchemaInvalid { label: String },
     #[error(
-        "{path}: schema {found} needs a newer Bear; this Bear reads schema {SUPPORTED_SCHEMA_VERSION}",
-        path = path.display()
+        "{label}: unknown key `{key}`{}",
+        suggestion.as_ref().map(|name| format!(", did you mean `{name}`?")).unwrap_or_default()
     )]
-    SchemaTooNew { path: PathBuf, found: String },
-    #[error("{path}: the schema is not valid; write `schema: 5`", path = path.display())]
-    SchemaInvalid { path: PathBuf },
-    #[error(
-        "{path}: unknown key `{key}`{}",
-        suggestion.as_ref().map(|name| format!(", did you mean `{name}`?")).unwrap_or_default(),
-        path = path.display()
-    )]
-    UnknownKey { path: PathBuf, key: String, suggestion: Option<String> },
-    #[error("{path}: invalid value for `{key}`, expected one of: {}", allowed.join(", "), path = path.display())]
-    InvalidValue { path: PathBuf, key: String, allowed: &'static [&'static str] },
-    #[error("{path}: invalid value for `{key}`, expected {expected}", path = path.display())]
-    InvalidType { path: PathBuf, key: String, expected: &'static str },
-    #[error("{path}: missing required key `{key}`", path = path.display())]
-    MissingKey { path: PathBuf, key: String },
+    UnknownKey { label: String, key: String, suggestion: Option<String> },
+    #[error("{label}: invalid value for `{key}`, expected one of: {}", allowed.join(", "))]
+    InvalidValue { label: String, key: String, allowed: &'static [&'static str] },
+    #[error("{label}: invalid value for `{key}`, expected {expected}")]
+    InvalidType { label: String, key: String, expected: &'static str },
+    #[error("{label}: missing required key `{key}`")]
+    MissingKey { label: String, key: String },
     /// A key has the wrong kind of value, or a required key is missing.
-    #[error("{path}: {source}", path = path.display())]
+    #[error("{label}: {source}")]
     InvalidStructure {
-        path: PathBuf,
+        label: String,
         #[source]
         source: serde_json::Error,
     },
-    /// Error when configuration validation fails.
-    #[error("{path}: {source}", path = path.display())]
-    ValidationError {
-        path: PathBuf,
-        #[source]
-        source: crate::config::validation::ValidationError,
-    },
+    /// Error when configuration validation fails. Each error names its own source.
+    #[error("{}", by_label(errors))]
+    Validation { errors: Vec<(String, ValidationError)> },
 }
 
 #[cfg(test)]
@@ -595,6 +747,22 @@ mod schema5_tests {
 
         assert!(message.contains("zzzzqqq"), "{message}");
         assert!(!message.contains("did you mean"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn keys_that_belong_to_the_command_line_are_unknown() {
+        let cases = [
+            ("output: out.json\n", "output"),
+            ("append: true\n", "append"),
+            ("no_local_lookups: true\n", "no_local_lookups"),
+            ("log_level: debug\n", "log_level"),
+            ("entry:\n  paths:\n    output: out.json\n", "entry.paths.output"),
+        ];
+        for (body, key) in cases {
+            let message = rejected(&format!("schema: 5\n{body}"), true);
+            assert!(message.contains("unknown key") && message.contains(key), "{body}: {message}");
+        }
     }
 
     // Requirements: cli-configuration-file
@@ -1066,5 +1234,392 @@ mod discovery_tests {
         let result = Loader::read(&path, Origin::UserDir, &user, true);
 
         assert!(result.is_ok(), "{result:?}");
+    }
+}
+
+/// One-off overrides (bear-7lb.2).
+#[cfg(test)]
+mod override_tests {
+    use super::*;
+    use crate::config::{Filter, MissingSources, OutputFields};
+    use serde_json::{Value, json};
+
+    fn parse(yaml: &str) -> Value {
+        serde_saphyr::from_str(yaml).unwrap()
+    }
+
+    fn root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" })
+    }
+
+    fn at(parts: &[&str]) -> PathBuf {
+        parts.iter().fold(root(), |path, part| path.join(part))
+    }
+
+    fn pair(key: &str, value: &str) -> (String, String) {
+        (key.to_string(), value.to_string())
+    }
+
+    fn origins(file: Option<PathBuf>, set_keys: &[&str]) -> Origins {
+        Origins { file, cwd: at(&["cwd"]), set_keys: set_keys.iter().map(|key| key.to_string()).collect() }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_apply_override_edits_the_tree() {
+        let cases = [
+            (
+                "create the path",
+                "schema: 5\n",
+                "filter.sources.exclude",
+                "[a]",
+                "{schema: 5, filter: {sources: {exclude: [a]}}}",
+            ),
+            (
+                "keep the siblings",
+                "{schema: 5, filter: {missing_sources: keep, sources: {include: [x]}}}",
+                "filter.sources.exclude",
+                "[a]",
+                "{schema: 5, filter: {missing_sources: keep, sources: {include: [x], exclude: [a]}}}",
+            ),
+            (
+                "a list replaces the list",
+                "{schema: 5, filter: {sources: {exclude: [a, b]}}}",
+                "filter.sources.exclude",
+                "[c]",
+                "{schema: 5, filter: {sources: {exclude: [c]}}}",
+            ),
+            (
+                "a mapping replaces the section",
+                "{schema: 5, filter: {missing_sources: keep, duplicates: [file]}}",
+                "filter",
+                "{missing_sources: drop}",
+                "{schema: 5, filter: {missing_sources: drop}}",
+            ),
+            (
+                "null removes the key",
+                "{schema: 5, filter: {missing_sources: keep, duplicates: [file]}}",
+                "filter.missing_sources",
+                "null",
+                "{schema: 5, filter: {duplicates: [file]}}",
+            ),
+            ("an empty value is null", "{schema: 5, base: /x}", "base", "", "{schema: 5}"),
+            (
+                "null on a missing path changes nothing",
+                "schema: 5\n",
+                "filter.sources.exclude",
+                "null",
+                "schema: 5\n",
+            ),
+            (
+                "a scalar on the path is replaced",
+                "{schema: 5, filter: 3}",
+                "filter.missing_sources",
+                "keep",
+                "{schema: 5, filter: {missing_sources: keep}}",
+            ),
+            (
+                "a null section on the path is replaced",
+                "{schema: 5, filter: null}",
+                "filter.missing_sources",
+                "keep",
+                "{schema: 5, filter: {missing_sources: keep}}",
+            ),
+            (
+                "the value is YAML",
+                "schema: 5\n",
+                "entry.fields.output",
+                "true",
+                "{schema: 5, entry: {fields: {output: true}}}",
+            ),
+        ];
+
+        for (case, file, key, value, expected) in cases {
+            let mut sut = parse(file);
+
+            let result = apply_override(&mut sut, key, value);
+
+            assert!(result.is_ok(), "case: {case}: {result:?}");
+            assert_eq!(sut, parse(expected), "case: {case}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_apply_override_checks_the_key_before_the_value() {
+        let mut sut = json!({"schema": 5});
+
+        let result = apply_override(&mut sut, "filter.sourcez", "[unclosed");
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("--set filter.sourcez") && message.contains("unknown key"), "{message}");
+        assert_eq!(sut, json!({"schema": 5}));
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_apply_override_names_a_value_that_is_not_yaml() {
+        let mut sut = json!({"schema": 5});
+
+        let result = apply_override(&mut sut, "filter.duplicates", "[file");
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.starts_with("--set filter.duplicates:"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_name_of_prefers_the_last_override_around_the_key() {
+        let file = Some(at(&["p", "bear.yml"]));
+        let cases = [
+            (
+                "no override",
+                origins(file.clone(), &[]),
+                "filter.missing_sources",
+                at(&["p", "bear.yml"]).display().to_string(),
+            ),
+            (
+                "the same key",
+                origins(file.clone(), &["filter.missing_sources"]),
+                "filter.missing_sources",
+                "--set filter.missing_sources".to_string(),
+            ),
+            (
+                "a section around",
+                origins(file.clone(), &["filter"]),
+                "filter.sources.exclude",
+                "--set filter".to_string(),
+            ),
+            (
+                "a key below the section",
+                origins(file.clone(), &["filter.sources.exclude"]),
+                "filter",
+                "--set filter.sources.exclude".to_string(),
+            ),
+            (
+                "a list item",
+                origins(file.clone(), &["filter.sources.exclude"]),
+                "filter.sources.exclude[2]",
+                "--set filter.sources.exclude".to_string(),
+            ),
+            (
+                "a sibling",
+                origins(file.clone(), &["filter.sources.include"]),
+                "filter.sources.exclude",
+                at(&["p", "bear.yml"]).display().to_string(),
+            ),
+            (
+                "a longer name",
+                origins(file.clone(), &["filter.sources"]),
+                "filter.sources_x",
+                at(&["p", "bear.yml"]).display().to_string(),
+            ),
+            (
+                "the last wins",
+                origins(file.clone(), &["filter", "filter.sources"]),
+                "filter.sources.exclude",
+                "--set filter.sources".to_string(),
+            ),
+            ("no file, no override", origins(None, &[]), "base", "configuration".to_string()),
+        ];
+
+        for (case, sut, key, expected) in cases {
+            let result = sut.name_of(key);
+
+            assert_eq!(result, expected, "case: {case}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_start_for_a_list_from_an_override_is_the_current_directory() {
+        let file_start = at(&["p"]);
+        let cases = [
+            ("no override", origins(None, &[]), Some(file_start.clone())),
+            ("the list", origins(None, &["filter.sources.exclude"]), Some(at(&["cwd"]))),
+            ("a section around", origins(None, &["filter.sources"]), Some(at(&["cwd"]))),
+            ("the other list", origins(None, &["filter.sources.include"]), Some(file_start.clone())),
+            ("base is not a list", origins(None, &["base"]), Some(file_start.clone())),
+        ];
+
+        for (case, sut, expected) in cases {
+            let result = sut.start_for("filter.sources.exclude", Some(&file_start));
+
+            assert_eq!(result.map(Path::to_path_buf), expected, "case: {case}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_start_for_without_a_file_start_is_none_for_a_file_list() {
+        let sut = origins(None, &[]);
+
+        let result = sut.start_for("filter.sources.exclude", None);
+
+        assert_eq!(result, None);
+    }
+
+    #[allow(clippy::result_large_err, reason = "a test helper over the loader")]
+    fn assemble_file(
+        yaml: &str,
+        overrides: &[(String, String)],
+        cwd: &Path,
+        dir: &Path,
+    ) -> Result<(Main, Origins), ConfigError> {
+        let path = dir.join("bear.yml");
+        std::fs::write(&path, yaml).unwrap();
+        Loader::assemble(Some((path, Origin::Project)), overrides, cwd, true)
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_overrides_the_file_and_names_the_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = "schema: 5\nfilter:\n  missing_sources: keep\n  duplicates: [file]\n";
+        let overrides = [pair("filter.missing_sources", "drop"), pair("filter.missing_sources", "keep")];
+
+        let result = assemble_file(file, &overrides, dir.path(), dir.path());
+
+        let (main, origins) = result.unwrap();
+        assert_eq!(main.filter.missing_sources, MissingSources::Keep);
+        assert_eq!(main.filter.duplicates, vec![OutputFields::File]);
+        assert_eq!(origins.name_of("filter.missing_sources"), "--set filter.missing_sources");
+        assert_eq!(origins.name_of("filter.duplicates"), dir.path().join("bear.yml").display().to_string());
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_without_a_file_starts_from_the_defaults() {
+        let overrides = [pair("filter.missing_sources", "keep")];
+
+        let result = Loader::assemble(None, &overrides, &at(&["cwd"]), true);
+
+        let (main, origins) = result.unwrap();
+        let expected = Main {
+            filter: Filter { missing_sources: MissingSources::Keep, ..Filter::default() },
+            ..Main::default()
+        };
+        assert_eq!(main, expected);
+        assert_eq!(origins.name_of("recognize"), "configuration");
+    }
+
+    // Requirements: cli-configuration-file, output-source-filter
+    #[test]
+    fn test_assemble_anchors_each_list_at_its_own_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().to_path_buf();
+        let cwd = project.join("build");
+        let file = "schema: 5\nfilter:\n  sources:\n    include: [./src]\n    exclude: [./src/test]\n";
+        let overrides = [pair("filter.sources.exclude", "[./gen]")];
+
+        let result = assemble_file(file, &overrides, &cwd, &project);
+
+        let (main, _) = result.unwrap();
+        assert_eq!(main.filter.sources.include, vec![project.join("src").to_string_lossy().into_owned()]);
+        assert_eq!(main.filter.sources.exclude, vec![cwd.join("gen").to_string_lossy().into_owned()]);
+    }
+
+    // Requirements: cli-configuration-file, output-source-filter
+    #[test]
+    fn test_assemble_a_list_from_an_override_ignores_the_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().join("build");
+        let file = format!("schema: 5\nbase: '{}'\n", at(&["b"]).to_str().unwrap());
+        let overrides = [pair("filter.sources.exclude", "[./gen]")];
+
+        let result = assemble_file(&file, &overrides, &cwd, dir.path());
+
+        let (main, _) = result.unwrap();
+        assert_eq!(main.filter.sources.exclude, vec![cwd.join("gen").to_string_lossy().into_owned()]);
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_a_relative_base_override_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let result = assemble_file("schema: 5\n", &[pair("base", ".")], dir.path(), dir.path());
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.starts_with("--set base:"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_validation_errors_of_one_source_share_its_label() {
+        let errors = vec![
+            ("/p/bear.yml".to_string(), ValidationError::EmptyDuplicates),
+            ("--set base".to_string(), ValidationError::BaseNotAbsolute { path: ".".into() }),
+            ("/p/bear.yml".to_string(), ValidationError::HeadersWithoutFrom),
+        ];
+
+        let result = by_label(&errors);
+
+        assert_eq!(
+            result,
+            "/p/bear.yml: filter.duplicates is empty; list at least one field; \
+             headers needs `from`: one of siblings, dependency-files; \
+             --set base: base must be an absolute path: '.'"
+        );
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_names_each_validation_error_by_its_own_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = "schema: 5\nfilter:\n  duplicates: [command, arguments]\n";
+        let overrides = [pair("base", ".")];
+
+        let result = assemble_file(file, &overrides, dir.path(), dir.path());
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("--set base: base must be an absolute path"), "{message}");
+        assert!(message.contains("bear.yml: filter.duplicates cannot hold both"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_names_the_override_for_a_bad_value_and_the_file_for_a_bad_file_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            (
+                "schema: 5\n",
+                pair("filter.missing_sources", "maybe"),
+                "--set filter.missing_sources: invalid value",
+            ),
+            ("schema: 5\nfilter:\n  missing_sources: maybe\n", pair("base", "/x"), "bear.yml: invalid value"),
+            ("schema: 5\n", pair("filter", "{missing_sources: maybe}"), "--set filter: invalid value"),
+            ("schema: 5\n", pair("filter.sources", "3"), "--set filter.sources:"),
+        ];
+
+        for (file, over, expected) in cases {
+            let result = assemble_file(file, std::slice::from_ref(&over), dir.path(), dir.path());
+
+            let message = result.unwrap_err().to_string();
+            assert!(message.contains(expected), "case: {over:?}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_checks_the_schema_of_the_file_before_the_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let result = assemble_file("schema: 4.2\n", &[pair("filter.sourcez", "1")], dir.path(), dir.path());
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("Bear 4"), "{message}");
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_assemble_null_turns_a_section_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = "schema: 5\nfilter:\n  tools:\n    exclude: [nvcc]\n  missing_sources: keep\n";
+
+        let result = assemble_file(file, &[pair("filter", "null")], dir.path(), dir.path());
+
+        let (main, _) = result.unwrap();
+        assert_eq!(main.filter, Filter::default());
     }
 }

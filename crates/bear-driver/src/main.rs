@@ -55,7 +55,7 @@ fn run() -> anyhow::Result<modes::Exit> {
     log::info!("{layout}");
     // Parse the command line arguments.
     let matches = args::cli().get_matches();
-    let arguments = args::Arguments::try_from(matches)?;
+    let arguments = args::Arguments::try_from(matches).unwrap_or_else(|error| args::usage_error(&error));
     log::info!("{arguments}");
 
     // Register the signals before `configure` creates the first temporary

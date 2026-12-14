@@ -6,7 +6,7 @@
 //! The module defines types to represent a structured form of program invocation.
 //! The `Arguments` type is used to represent all possible invocations of the program.
 
-use clap::{ArgAction, ArgMatches, Command, arg, command};
+use clap::{Arg, ArgAction, ArgMatches, Command, arg, command};
 use std::fmt;
 
 /// Common constants used in the module.
@@ -34,6 +34,8 @@ pub(crate) fn is_stdio(path: &std::path::Path) -> bool {
 pub struct Arguments {
     /// The path of the configuration file.
     pub config: Option<String>,
+    /// The one-off overrides of configuration keys, as (key, value) in command-line order.
+    pub overrides: Vec<(String, String)>,
     /// Whether Bear may look at this machine to shape the output. False when
     /// the input comes from another machine (`--no-local-lookups`).
     pub local_lookups: bool,
@@ -155,18 +157,28 @@ impl TryFrom<ArgMatches> for Arguments {
 
     fn try_from(matches: ArgMatches) -> Result<Self, Self::Error> {
         let config = matches.get_one::<String>("config").map(String::to_string);
+        let overrides = overrides_of(&matches);
         let local_lookups = local_lookups_enabled(&matches);
         let mode = Mode::try_from(matches)?;
 
         // `--print-compilers` only lists the compilers Bear recognizes from
         // the static, built-in tables and consults no config, so accepting
-        // `--config` would silently ignore it. Reject it instead.
-        if config.is_some() && matches!(mode, Mode::PrintCompilers) {
+        // `--config` or `--set` would silently ignore it. Reject them instead.
+        if (config.is_some() || !overrides.is_empty()) && matches!(mode, Mode::PrintCompilers) {
             return Err(ParseError::ConfigNotApplicableToPrintCompilers);
         }
 
-        Ok(Arguments { config, local_lookups, mode })
+        Ok(Arguments { config, overrides, local_lookups, mode })
     }
+}
+
+/// The overrides given before the run mode, then those given after it.
+/// The flag is declared on each command, not global: clap keeps only the
+/// deepest level of a global flag, which would lose the ones given first.
+fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
+    let before = matches.get_many::<(String, String)>("set");
+    let after = matches.subcommand().and_then(|(_, sub)| sub.get_many::<(String, String)>("set"));
+    before.into_iter().chain(after).flatten().cloned().collect()
 }
 
 /// The flag exists on the `semantic` and `parse-sh` subcommands only.
@@ -257,10 +269,31 @@ pub enum ParseError {
     #[error("Missing build command")]
     MissingBuildCommand,
     #[error(
-        "The --config option does not apply to semantic --print-compilers: it only lists the \
-         compilers Bear recognizes from its built-in tables and consults no config"
+        "The --config and --set options do not apply to semantic --print-compilers: it only lists \
+         the compilers Bear recognizes from its built-in tables and consults no config"
     )]
     ConfigNotApplicableToPrintCompilers,
+}
+
+/// Ends the process like any other malformed command line: the message on
+/// standard error and the usage exit code.
+pub fn usage_error(error: &ParseError) -> ! {
+    cli().error(clap::error::ErrorKind::ArgumentConflict, error).exit()
+}
+
+fn override_arg() -> Arg {
+    arg!(--set <"KEY=VALUE"> "Override a configuration key")
+        .action(ArgAction::Append)
+        .value_parser(parse_override)
+}
+
+/// Splits `KEY=VALUE` at the first `=`. The value may be empty and may hold more `=`.
+fn parse_override(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((key, value)) if !key.is_empty() => Ok((key.to_string(), value.to_string())),
+        Some(_) => Err(format!("'{text}' has an empty key; write KEY=VALUE")),
+        None => Err(format!("'{text}' has no '='; write KEY=VALUE")),
+    }
 }
 
 /// Represents the command line interface of the application.
@@ -283,7 +316,7 @@ pub fn cli() -> Command {
         .subcommand_negates_reqs(true)
         .subcommand_precedence_over_arg(true)
         .arg_required_else_help(true)
-        .args(&[arg!(-c --config <FILE> "Path of the config file")])
+        .args(&[arg!(-c --config <FILE> "Path of the config file"), override_arg()])
         .subcommand(
             Command::new(MODE_INTERCEPT_SUBCOMMAND)
                 .about("intercepts command execution")
@@ -295,6 +328,7 @@ pub fn cli() -> Command {
                         .last(true)
                         .required(true),
                     arg!(-o --output <FILE> "Path of the event file to write").required(true),
+                    override_arg(),
                 ])
                 .arg_required_else_help(true),
         )
@@ -317,6 +351,7 @@ pub fn cli() -> Command {
                     arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
                         .action(ArgAction::SetTrue)
                         .conflicts_with("print-compilers"),
+                    override_arg(),
                 ])
                 .arg_required_else_help(false)
                 .after_help(
@@ -342,6 +377,7 @@ pub fn cli() -> Command {
                     arg!(-C --directory <DIR> "Initial working directory for the parsed commands"),
                     arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
                         .action(ArgAction::SetTrue),
+                    override_arg(),
                 ])
                 .arg_required_else_help(false)
                 .after_help(
@@ -384,6 +420,7 @@ mod test {
             Arguments {
                 config: Some("~/bear.yaml".into()),
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Intercept {
                     input: BuildCommand {
                         arguments: vec!["make", "all"].into_iter().map(String::from).collect()
@@ -422,6 +459,7 @@ mod test {
             Arguments {
                 config: Some("~/bear.yaml".into()),
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Semantic {
                     input: BuildEvents { path: "custom.json".into() },
                     output: BuildSemantic { path: "result.json".into(), append: true },
@@ -446,6 +484,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Semantic {
                     input: BuildEvents { path: "-".into() },
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
@@ -467,6 +506,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Semantic {
                     input: BuildEvents { path: "-".into() },
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
@@ -493,6 +533,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Intercept {
                     input: BuildCommand {
                         arguments: vec!["make", "all"].into_iter().map(String::from).collect()
@@ -520,6 +561,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::ParseSh {
                     input: ShScript { path: "-".into(), directory: None },
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
@@ -541,6 +583,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::ParseSh {
                     input: ShScript { path: "in.sh".into(), directory: Some("/build".into()) },
                     output: BuildSemantic { path: "db.json".into(), append: true },
@@ -565,6 +608,7 @@ mod test {
             Arguments {
                 config: Some("~/bear.yaml".into()),
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::ParseSh {
                     input: ShScript { path: "-".into(), directory: None },
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
@@ -581,7 +625,10 @@ mod test {
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
 
-        assert_eq!(arguments, Arguments { config: None, local_lookups: true, mode: Mode::PrintCompilers });
+        assert_eq!(
+            arguments,
+            Arguments { config: None, local_lookups: true, overrides: vec![], mode: Mode::PrintCompilers }
+        );
     }
 
     // Requirements: recognition-compiler-names, cli-configuration-file
@@ -610,6 +657,7 @@ mod test {
             Arguments {
                 config: Some("~/bear.yaml".to_string()),
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Combined {
                     input: BuildCommand {
                         arguments: vec!["make", "all"].into_iter().map(String::from).collect()
@@ -683,6 +731,7 @@ mod test {
             Arguments {
                 config: None,
                 local_lookups: true,
+                overrides: vec![],
                 mode: Mode::Combined {
                     input: BuildCommand {
                         arguments: vec!["make", "all"].into_iter().map(String::from).collect(),
@@ -752,5 +801,99 @@ mod test {
 
         let error = result.expect_err("the two options must conflict");
         assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    fn pair(key: &str, value: &str) -> (String, String) {
+        (key.to_string(), value.to_string())
+    }
+
+    fn overrides_of(execution: Vec<&str>) -> Vec<(String, String)> {
+        let matches = cli().get_matches_from(execution);
+        Arguments::try_from(matches).unwrap().overrides
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_override_splits_at_the_first_equals_sign() {
+        let cases = [
+            ("filter.missing_sources=keep", pair("filter.missing_sources", "keep")),
+            ("a=b=c", pair("a", "b=c")),
+            ("filter.sources=", pair("filter.sources", "")),
+            ("filter.duplicates=[file, directory]", pair("filter.duplicates", "[file, directory]")),
+        ];
+
+        for (text, expected) in cases {
+            let result = overrides_of(vec!["bear", "--set", text, "--", "make"]);
+
+            assert_eq!(result, vec![expected], "case: {text}");
+        }
+    }
+
+    // Requirements: cli-configuration-file, cli-exit-codes
+    #[test]
+    fn test_override_without_a_separator_or_a_key_is_a_usage_error() {
+        for text in ["filter.missing_sources", "=keep", ""] {
+            let result = cli().try_get_matches_from(vec!["bear", "--set", text, "--", "make"]);
+
+            let error = result.expect_err("a malformed override must be a usage error");
+            assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation, "case: {text:?}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_overrides_keep_the_command_line_order() {
+        let execution = vec!["bear", "--set", "a=1", "--set", "b=2", "--set", "a=3", "--", "make"];
+
+        let result = overrides_of(execution);
+
+        assert_eq!(result, vec![pair("a", "1"), pair("b", "2"), pair("a", "3")]);
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_override_is_accepted_before_and_after_the_run_mode() {
+        let cases = [
+            vec!["bear", "--set", "a=1", "semantic"],
+            vec!["bear", "semantic", "--set", "a=1"],
+            vec!["bear", "--set", "a=1", "parse-sh"],
+            vec!["bear", "parse-sh", "--set", "a=1"],
+            vec!["bear", "--set", "a=1", "intercept", "-o", "e.json", "--", "make"],
+            vec!["bear", "intercept", "-o", "e.json", "--set", "a=1", "--", "make"],
+            vec!["bear", "--set", "a=1", "--", "make"],
+        ];
+
+        for execution in cases {
+            let result = overrides_of(execution.clone());
+
+            assert_eq!(result, vec![pair("a", "1")], "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_semantic_print_compilers_rejects_an_override() {
+        for execution in [
+            vec!["bear", "--set", "a=1", "semantic", "--print-compilers"],
+            vec!["bear", "semantic", "--print-compilers", "--set", "a=1"],
+        ] {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches);
+
+            assert!(
+                matches!(result, Err(ParseError::ConfigNotApplicableToPrintCompilers)),
+                "case: {execution:?}"
+            );
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_overrides_before_and_after_the_run_mode_are_all_kept() {
+        let execution = vec!["bear", "--set", "a=1", "parse-sh", "--set", "b=2"];
+
+        let result = overrides_of(execution);
+
+        assert_eq!(result, vec![pair("a", "1"), pair("b", "2")]);
     }
 }

@@ -51,7 +51,7 @@ impl Mode {
     /// the argument/configuration combination is valid, and builds the matching
     /// mode instance. Returns a useful error otherwise.
     pub fn configure(context: context::Context, args: args::Arguments) -> Result<Self, ConfigurationError> {
-        let args::Arguments { config: config_path, local_lookups, mode } = args;
+        let args::Arguments { config: config_path, overrides, local_lookups, mode } = args;
 
         // print-compilers runs without configuration: it only lists the
         // built-in recognition tables, so it loads none.
@@ -60,7 +60,7 @@ impl Mode {
             return Ok(Self::PrintCompilers);
         }
 
-        let (mut config, config_file) = config::Loader::load(&context, &config_path, local_lookups)
+        let (mut config, origins) = config::Loader::load(&context, &config_path, &overrides, local_lookups)
             .map_err(|error| ConfigurationError::ConfigLoad(Box::new(error)))?;
         // Input from another machine: its sources are not here, so the
         // missing-source filter cannot apply, whatever the config says.
@@ -79,9 +79,8 @@ impl Mode {
         // at startup in every mode that reads configuration, before a build
         // starts. This is also the only place that sees both the config types
         // and the semantic types, so it owns the conversion between them.
-        let file = file_name(&config_file);
-        let hints = compiler_hints(&config.recognize, local_lookups, &file)?;
-        check_excluded_tools(&config.filter.tools.exclude, &file)?;
+        let hints = compiler_hints(&config.recognize, local_lookups, &origins.name_of("recognize"))?;
+        check_excluded_tools(&config.filter.tools.exclude, &origins.name_of("filter.tools.exclude"))?;
 
         match mode {
             args::Mode::Intercept { input, output } => {
@@ -257,11 +256,6 @@ pub enum ConfigurationError {
     },
     #[error("{file}: filter.tools.exclude item '{item}' is a launcher; list the compiler it runs instead")]
     ExcludedLauncher { file: String, item: String },
-}
-
-/// How an error names the configuration it came from.
-fn file_name(config_file: &Option<std::path::PathBuf>) -> String {
-    config_file.as_ref().map_or_else(|| String::from("configuration"), |path| path.display().to_string())
 }
 
 /// Converts the `recognize` items into the semantic hint table.
@@ -927,6 +921,7 @@ mod tests {
             pub(super) fn arguments(&self) -> args::Arguments {
                 args::Arguments {
                     config: Some(self.config_file.display().to_string()),
+                    overrides: vec![],
                     local_lookups: true,
                     mode: args::Mode::Semantic {
                         input: args::BuildEvents { path: PathBuf::from("-") },

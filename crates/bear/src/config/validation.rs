@@ -58,20 +58,54 @@ pub enum ValidationError {
     Multiple { errors: Vec<ValidationError> },
 }
 
+impl ValidationError {
+    /// The configuration key the error is about, so a diagnostic can name
+    /// where its value came from.
+    pub(super) fn key(&self) -> String {
+        let text = |what: &str| what.split(':').next().unwrap_or_default().to_string();
+        match self {
+            Self::EmptyString { field } => field.clone(),
+            Self::DuplicateEntry { field, .. } => field.to_string(),
+            Self::HintWithoutFamily { .. } | Self::DuplicateHint { .. } => "recognize".to_string(),
+            Self::GlobInPath { key, .. }
+            | Self::RelativeWithoutBase { key, .. }
+            | Self::SourceRuleNotPath { key, .. }
+            | Self::BadSourcePattern { key, .. } => key.to_string(),
+            Self::NotSupportedYet { what } => text(what),
+            Self::NeedsLocalFiles { key } => text(key),
+            Self::SourcePathInBothLists { .. } => "filter.sources".to_string(),
+            Self::BaseNotAbsolute { .. } => "base".to_string(),
+            Self::EmptyDuplicates | Self::CommandAndArguments => "filter.duplicates".to_string(),
+            Self::HeadersWithoutFrom => "headers".to_string(),
+            Self::SocketUnsupported | Self::SocketDirNotAbsolute { .. } => "intercept.socket".to_string(),
+            Self::PathFormatError { .. } => "entry.paths".to_string(),
+            Self::Multiple { .. } => String::new(),
+        }
+    }
+}
+
+/// The directory relative rules of each source list start from. A list
+/// that came from a one-off override starts elsewhere than one from the file.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Starts<'a> {
+    pub include: Option<&'a Path>,
+    pub exclude: Option<&'a Path>,
+}
+
 /// Validates a loaded configuration. With `local_lookups` off (the input
 /// comes from another machine) the settings that read this machine's files
-/// are rejected. All problems are reported together. `start` is the
-/// directory relative paths in the file start from, when there is one.
+/// are rejected. All problems are reported together. `starts` are the
+/// directories relative paths start from, when there are any.
 pub(super) fn validate_loaded(
     config: &Main,
     local_lookups: bool,
-    start: Option<&Path>,
+    starts: Starts,
 ) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
     if !local_lookups {
         extend_with(&mut errors, reject_local_file_settings(config));
     }
-    extend_with(&mut errors, validate_main(config, start));
+    extend_with(&mut errors, validate_main(config, starts));
     collapse(errors)
 }
 
@@ -101,11 +135,11 @@ impl Validator<Main> for Main {
     type Error = ValidationError;
 
     fn validate(config: &Main) -> Result<(), Self::Error> {
-        validate_main(config, None)
+        validate_main(config, Starts::default())
     }
 }
 
-fn validate_main(config: &Main, start: Option<&Path>) -> Result<(), ValidationError> {
+fn validate_main(config: &Main, starts: Starts) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
 
     if let Some(base) = config.base.as_ref().filter(|base| !base.is_absolute()) {
@@ -114,7 +148,7 @@ fn validate_main(config: &Main, start: Option<&Path>) -> Result<(), ValidationEr
     extend_with(&mut errors, check_hints(&config.recognize));
     extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
     extend_with(&mut errors, check_not_supported_yet(config));
-    extend_with(&mut errors, check_source_rules(&config.filter.sources, start));
+    extend_with(&mut errors, check_source_rules(&config.filter.sources, starts));
     extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
     extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
     extend_with(&mut errors, Paths::validate(&config.entry.paths));
@@ -200,16 +234,16 @@ fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
 }
 
 /// The include list holds paths. Both lists hold well-formed rules, and no
-/// path is in both. A relative rule is joined to `start` first, so `/p/src`
-/// and `./src` collide. Without a start a relative rule is an error.
-fn check_source_rules(sources: &SourceFilter, start: Option<&Path>) -> Result<(), ValidationError> {
+/// path is in both. A relative rule is joined to the start of its list first,
+/// so `/p/src` and `./src` collide. Without a start a relative rule is an error.
+fn check_source_rules(sources: &SourceFilter, starts: Starts) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
     let mut paths: [Vec<std::path::PathBuf>; 2] = [Vec::new(), Vec::new()];
     let lists = [
-        ("filter.sources.include", &sources.include, true),
-        ("filter.sources.exclude", &sources.exclude, false),
+        ("filter.sources.include", &sources.include, true, starts.include),
+        ("filter.sources.exclude", &sources.exclude, false, starts.exclude),
     ];
-    for (list, (key, items, paths_only)) in lists.into_iter().enumerate() {
+    for (list, (key, items, paths_only, start)) in lists.into_iter().enumerate() {
         for (idx, item) in items.iter().enumerate() {
             if item.is_empty() {
                 errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
@@ -316,6 +350,10 @@ impl Validator<Paths> for Paths {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    fn starts_at(start: &Path) -> Starts<'_> {
+        Starts { include: Some(start), exclude: Some(start) }
+    }
 
     fn hint(item: &str, family: Option<&str>) -> Hint {
         Hint { match_: item.to_string(), as_: family.map(String::from) }
@@ -540,7 +578,7 @@ mod tests {
         ];
 
         for (case, filter, expected) in cases {
-            let result = check_source_rules(&filter, None);
+            let result = check_source_rules(&filter, Starts::default());
 
             match (result, expected) {
                 (Ok(()), None) => {}
@@ -573,7 +611,7 @@ mod tests {
         ];
 
         for (case, filter, expected) in cases {
-            let result = check_source_rules(&filter, Some(Path::new("/p")));
+            let result = check_source_rules(&filter, starts_at(Path::new("/p")));
 
             match (result, expected) {
                 (Ok(()), None) => {}
@@ -593,7 +631,7 @@ mod tests {
         let filter =
             SourceFilter { include: vec!["./src".to_string()], exclude: vec!["./src/test".to_string()] };
 
-        let result = check_source_rules(&filter, Some(Path::new("/tmp/p[1]")));
+        let result = check_source_rules(&filter, starts_at(Path::new("/tmp/p[1]")));
 
         assert!(result.is_ok(), "{result:?}");
     }
@@ -707,6 +745,56 @@ mod tests {
             } else {
                 panic!("Expected PathFormatError, got: {:?}", result);
             }
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    #[cfg(unix)]
+    fn test_check_source_rules_starts_each_list_on_its_own() {
+        let filter = SourceFilter { include: vec!["./src".to_string()], exclude: vec!["./src".to_string()] };
+        let apart = Starts { include: Some(Path::new("/a")), exclude: Some(Path::new("/b")) };
+        let together = starts_at(Path::new("/a"));
+
+        let separate = check_source_rules(&filter, apart);
+        let same = check_source_rules(&filter, together);
+
+        assert!(separate.is_ok(), "{separate:?}");
+        assert!(same.unwrap_err().to_string().contains("'/a/src'"));
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_error_key_names_the_setting() {
+        let cases = vec![
+            (ValidationError::BaseNotAbsolute { path: ".".into() }, "base"),
+            (ValidationError::EmptyDuplicates, "filter.duplicates"),
+            (
+                ValidationError::EmptyString { field: "filter.sources.exclude[2]".into() },
+                "filter.sources.exclude[2]",
+            ),
+            (ValidationError::DuplicateHint { idx: 1, item: "a".into() }, "recognize"),
+            (
+                ValidationError::RelativeWithoutBase {
+                    key: "filter.sources.include",
+                    idx: 0,
+                    item: "a".into(),
+                },
+                "filter.sources.include",
+            ),
+            (ValidationError::NotSupportedYet { what: "intercept.wrap".into() }, "intercept.wrap"),
+            (
+                ValidationError::NotSupportedYet { what: "recognize[0]: the name pattern 'a*'".into() },
+                "recognize[0]",
+            ),
+            (ValidationError::NeedsLocalFiles { key: "entry.paths.file: canonical" }, "entry.paths.file"),
+            (ValidationError::HeadersWithoutFrom, "headers"),
+        ];
+
+        for (error, expected) in cases {
+            let result = error.key();
+
+            assert_eq!(result, expected, "case: {error}");
         }
     }
 }

@@ -93,6 +93,37 @@ pub(super) fn check(root: &Value) -> Result<(), KeyError> {
     check_mapping(root, ROOT, "")
 }
 
+/// Checks the dotted key of a one-off override against the tree. The key
+/// may stop at a section or at a setting. It never goes into a list or past
+/// a setting, so a position in a list is an unknown key. The schema is not
+/// a setting to override.
+pub(super) fn check_path(path: &str) -> Result<(), KeyError> {
+    if path == "schema" {
+        return Err(KeyError::Unknown { key: path.to_string(), suggestion: None });
+    }
+    let mut children = ROOT;
+    let mut prefix = String::new();
+    let mut segments = path.split('.').peekable();
+    while let Some(name) = segments.next() {
+        if !prefix.is_empty() {
+            prefix.push('.');
+        }
+        prefix.push_str(name);
+        let Some((_, node)) = children.iter().find(|(known, _)| known == &name) else {
+            return Err(KeyError::Unknown { key: prefix, suggestion: suggest(name, children) });
+        };
+        match node {
+            Node::Section(next) => children = next,
+            _ if segments.peek().is_some() => {
+                let rest = segments.next().unwrap_or_default();
+                return Err(KeyError::Unknown { key: format!("{prefix}.{rest}"), suggestion: None });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn check_mapping(value: &Value, children: &[(&str, Node)], prefix: &str) -> Result<(), KeyError> {
     // A section that is not a mapping is the typed struct's error to report.
     let Value::Object(map) = value else {
@@ -244,6 +275,72 @@ mod tests {
 
         for yaml in cases {
             assert_eq!(check(&parse(yaml)), Ok(()), "case: {yaml}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn override_path_accepts_sections_and_settings() {
+        let cases = [
+            "base",
+            "filter",
+            "filter.sources",
+            "filter.sources.exclude",
+            "entry.fields.arguments.write_as",
+            "recognize",
+            "headers.from",
+        ];
+
+        for path in cases {
+            let result = check_path(path);
+
+            assert_eq!(result, Ok(()), "case: {path}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn override_path_rejects_unknown_keys_and_names_the_first_bad_one() {
+        let cases = [
+            ("filter.sourcez.exclude", "filter.sourcez", Some("sources")),
+            ("filtr", "filtr", Some("filter")),
+            ("filter.sources.exclude.x", "filter.sources.exclude.x", None),
+            ("base.x.y", "base.x", None),
+            ("recognize[0].as", "recognize[0]", Some("recognize")),
+            ("recognize.0.as", "recognize.0", None),
+            ("filter..sources", "filter.", None),
+            ("", "", None),
+            ("zzzzqqq", "zzzzqqq", None),
+            ("schema", "schema", None),
+        ];
+
+        for (path, key, suggestion) in cases {
+            let result = check_path(path);
+
+            let expected =
+                KeyError::Unknown { key: key.to_string(), suggestion: suggestion.map(String::from) };
+            assert_eq!(result, Err(expected), "case: {path}");
+        }
+    }
+
+    fn names_in(children: &[(&str, Node)], out: &mut Vec<String>) {
+        for (name, node) in children {
+            out.push(name.to_string());
+            match node {
+                Node::Section(inner) | Node::Items(inner, _) => names_in(inner, out),
+                _ => {}
+            }
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn no_key_edits_the_flags_of_an_entry() {
+        let mut names = Vec::new();
+        names_in(ROOT, &mut names);
+
+        for name in ["flags", "add", "remove", "extra_flags", "append_flags", "remove_flags", "replace"] {
+            assert!(!names.iter().any(|known| known == name), "a key named {name} lets a user edit flags");
         }
     }
 }

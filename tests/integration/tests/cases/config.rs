@@ -2430,6 +2430,16 @@ fn run_in_build_dir(
     extra_args: &[&str],
     xdg: Option<&str>,
 ) -> Result<std::process::Output> {
+    run_in_build_dir_after(env, extra_args, &[], xdg)
+}
+
+/// Like `run_in_build_dir`, with more arguments after the run mode.
+fn run_in_build_dir_after(
+    env: &TestEnvironment,
+    extra_args: &[&str],
+    after_args: &[&str],
+    xdg: Option<&str>,
+) -> Result<std::process::Output> {
     let build = env.test_dir().join("build");
     std::fs::create_dir_all(&build)?;
     std::fs::write(build.join("build.log"), BUILD_LOG)?;
@@ -2446,7 +2456,7 @@ fn run_in_build_dir(
         Some(value) => cmd.env("XDG_CONFIG_HOME", value),
         None => cmd.env_remove("XDG_CONFIG_HOME"),
     };
-    cmd.args(extra_args).args(["parse-sh", "-i", "build.log"]);
+    cmd.args(extra_args).args(["parse-sh", "-i", "build.log"]).args(after_args);
     Ok(cmd.output()?)
 }
 
@@ -2644,5 +2654,259 @@ fn unknown_key_names_file_path_and_suggestion() -> Result<()> {
     assert!(stderr.contains("typo.yml"), "{stderr}");
     assert!(stderr.contains("filter.source"), "{stderr}");
     assert!(stderr.contains("did you mean") && stderr.contains("sources"), "{stderr}");
+    Ok(())
+}
+
+// bear-7lb.2: one-off overrides.
+
+/// The test directory in the form the build's own paths use.
+fn root_of(env: &TestEnvironment) -> Result<std::path::PathBuf> {
+    // Canonical for the macOS /var symlink. Not on Windows: canonicalize there
+    // expands 8.3 names (RUNNER~1) that the build's paths keep.
+    Ok(if cfg!(windows) { env.test_dir().to_path_buf() } else { std::fs::canonicalize(env.test_dir())? })
+}
+
+fn all_four() -> Vec<&'static str> {
+    vec!["../gen/x.c", "../other/src/test/o.c", "../src/main.c", "../src/test/u.c"]
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn override_paths_start_at_the_current_directory() -> Result<()> {
+    let env = TestEnvironment::new("set_paths_from_cwd")?;
+    write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.sources.exclude=[../src/test]"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../other/src/test/o.c", "../src/main.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn override_of_base_moves_the_start_of_the_file_rules() -> Result<()> {
+    let env = TestEnvironment::new("set_base_moves_file_rules")?;
+    write_at(
+        &env.test_dir().join("bear.yml"),
+        "schema: 5\nfilter:\n  missing_sources: keep\n  sources:\n    exclude: [./src/test]\n",
+    )?;
+    let other = root_of(&env)?.join("other");
+
+    let result = run_in_build_dir(&env, &["--set", &format!("base={}", other.display())], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../src/main.c", "../src/test/u.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn override_of_a_list_replaces_the_whole_list() -> Result<()> {
+    let env = TestEnvironment::new("set_list_replaces")?;
+    write_at(&env.test_dir().join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.sources.exclude=[../other]"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../src/main.c", "../src/test/u.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn override_of_a_section_replaces_the_whole_section() -> Result<()> {
+    let env = TestEnvironment::new("set_section_replaces")?;
+    write_at(&env.test_dir().join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter={missing_sources: keep}"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn override_with_null_turns_the_rule_list_off() -> Result<()> {
+    let env = TestEnvironment::new("set_null_rules_off")?;
+    write_at(&env.test_dir().join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.sources=null"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-missing-source-filter
+#[test]
+fn override_with_null_gives_a_setting_its_default() -> Result<()> {
+    let env = TestEnvironment::new("set_null_default")?;
+    write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.missing_sources=null"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert!(build_files(&env)?.is_empty(), "the default drops entries for missing sources");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn the_last_of_two_overrides_wins() -> Result<()> {
+    let env = TestEnvironment::new("set_last_wins")?;
+    write_at(&env.test_dir().join("bear.yml"), DROP_MISSING)?;
+    let both = ["--set", "filter.missing_sources=drop", "--set", "filter.missing_sources=keep"];
+
+    let result = run_in_build_dir(&env, &both, None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn override_works_with_no_file_and_after_the_run_mode() -> Result<()> {
+    let env = TestEnvironment::new("set_no_file_after_mode")?;
+
+    let result = run_in_build_dir_after(&env, &[], &["--set", "filter.missing_sources=keep"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn override_applies_on_top_of_a_named_file() -> Result<()> {
+    let env = TestEnvironment::new("set_over_named_file")?;
+    write_at(&env.test_dir().join("build/conf.yml"), DROP_MISSING)?;
+
+    let result =
+        run_in_build_dir(&env, &["--config", "conf.yml", "--set", "filter.missing_sources=keep"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, all_four());
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn a_relative_base_override_is_rejected_and_named() -> Result<()> {
+    let env = TestEnvironment::new("set_relative_base")?;
+
+    let result = run_in_build_dir(&env, &["--set", "base=."], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("--set base"), "{stderr}");
+    assert!(!env.file_exists("build/compile_commands.json"));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn an_unknown_override_key_is_named_with_a_suggestion() -> Result<()> {
+    let env = TestEnvironment::new("set_unknown_key")?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.sourcez.exclude=[a]"], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("--set filter.sourcez.exclude"), "{stderr}");
+    assert!(stderr.contains("did you mean") && stderr.contains("sources"), "{stderr}");
+    assert!(!stderr.contains("bear.yml"), "{stderr}");
+    assert!(!env.file_exists("build/compile_commands.json"));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn an_override_that_names_a_list_position_is_an_unknown_key() -> Result<()> {
+    let env = TestEnvironment::new("set_list_index")?;
+
+    let result = run_in_build_dir(&env, &["--set", "recognize[0].as=gcc"], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("--set recognize[0].as"), "{stderr}");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn a_bad_override_value_names_the_override_and_the_allowed_values() -> Result<()> {
+    let env = TestEnvironment::new("set_bad_enum")?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.missing_sources=maybe"], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("--set filter.missing_sources"), "{stderr}");
+    assert!(stderr.contains("drop") && stderr.contains("keep"), "{stderr}");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn an_override_that_is_not_yaml_names_the_override() -> Result<()> {
+    let env = TestEnvironment::new("set_bad_yaml")?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.duplicates=[file"], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("--set filter.duplicates"), "{stderr}");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn an_override_with_no_separator_is_a_usage_error() -> Result<()> {
+    let env = TestEnvironment::new("set_no_separator")?;
+
+    let result = run_in_build_dir(&env, &["--set", "filter.missing_sources"], None)?;
+
+    assert_eq!(result.status.code(), Some(2), "{}", stderr_of(&result));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn listing_compilers_rejects_an_override() -> Result<()> {
+    let env = TestEnvironment::new("set_print_compilers")?;
+
+    let result = env.run_bear(&["semantic", "--print-compilers", "--set", "filter.missing_sources=keep"])?;
+
+    assert_eq!(result.exit_code(), Some(2));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn listing_compilers_rejects_a_named_file_as_a_usage_error() -> Result<()> {
+    let env = TestEnvironment::new("config_print_compilers_named_file")?;
+    write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
+
+    let result = env.run_bear(&["--config", "bear.yml", "semantic", "--print-compilers"])?;
+
+    assert_eq!(result.exit_code(), Some(2));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, cli-exit-codes
+#[test]
+fn bad_interception_setting_stops_a_run_that_does_not_run_the_build() -> Result<()> {
+    let env = TestEnvironment::new("config_bad_intercept_in_parse_sh")?;
+    write_at(&env.test_dir().join("bear.yml"), "schema: 5\nintercept:\n  mode: magic\n")?;
+
+    let result = run_in_build_dir(&env, &[], None)?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("intercept.mode") && stderr.contains("preload"), "{stderr}");
+    assert!(!env.file_exists("build/compile_commands.json"));
     Ok(())
 }
