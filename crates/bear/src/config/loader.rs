@@ -1016,7 +1016,7 @@ mod discovery_tests {
     #[test]
     fn test_read_starts_relative_rules_at_the_directory_of_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().canonicalize().unwrap();
+        let project = dir.path().to_path_buf();
         let path = write_config(&project, "bear.yml", RULES);
         let cwd = project.join("build");
 
@@ -1041,7 +1041,7 @@ mod discovery_tests {
     #[test]
     fn test_read_a_user_directory_file_needs_a_base_for_relative_rules() {
         let dir = tempfile::tempdir().unwrap();
-        let user = dir.path().canonicalize().unwrap();
+        let user = dir.path().to_path_buf();
         let base = user.join("proj");
         let with_base = format!("{}base: {}\n", RULES, base.to_str().unwrap().replace('\\', "/"));
         let without = write_config(&user, "a/bear.yml", RULES);
