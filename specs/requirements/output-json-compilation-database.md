@@ -1,6 +1,6 @@
 ---
 title: JSON compilation database output
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -73,7 +73,8 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   source files caused drops, the error also says that the check can be
   turned off.
 - **Given** a run that writes at least one entry and drops at least one
-  invalid entry, new or read from the existing database, **when** Bear
+  invalid entry, new, read from a database input, or read from the
+  existing database, **when** Bear
   ends, **then** a single warning at the end says how many invalid
   entries were dropped. Entries dropped for a missing source file
   (`output-missing-source-filter`) or a missing working directory

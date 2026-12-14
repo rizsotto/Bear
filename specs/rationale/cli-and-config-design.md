@@ -172,6 +172,7 @@ the deepest path, files are never merged, and the schema breaks once, at
 
 - [cli-configuration-file](../requirements/cli-configuration-file.md), config discovery
 - [output-append](../requirements/output-append.md), the append default
+- [input-compilation-database](../requirements/input-compilation-database.md), unrecognized compilers kept when a database is read
 - [output-source-filter](../requirements/output-source-filter.md), the source filter
 - [output-duplicate-detection](../requirements/output-duplicate-detection.md), a default filter that is not a list
 - [output-missing-source-filter](../requirements/output-missing-source-filter.md), a default filter that is not a list

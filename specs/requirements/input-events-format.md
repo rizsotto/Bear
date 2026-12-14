@@ -1,13 +1,14 @@
 ---
 title: Events file as external interchange format
-status: implemented
+status: accepted
 ---
 
 ## Intent
 
 Intercept mode writes the executions it captures to an events file the
-user names. Semantic mode reads an events file and produces a
-compilation database. The user expects the events file to be a
+user names. Semantic mode reads an events file, or a compilation
+database (`input-compilation-database`), and produces a compilation
+database. The user expects the events file to be a
 documented interchange format: its schema, encoding, and stability are
 written down, so outside tools can produce or consume it without
 reading Bear's sources. One use is to turn an existing build log into a
@@ -43,6 +44,8 @@ Format rules:
   leave out variables freely. The database records the compiler as
   spelled, never resolved (owned by
   [`output-json-compilation-database`](output-json-compilation-database.md)).
+- Telling an events file from a compilation database by its content is
+  owned by [`input-compilation-database`](input-compilation-database.md).
 
 Scenarios:
 
@@ -72,7 +75,7 @@ Scenarios:
   the same skip-and-continue rule for its own input
   ([`input-shell-text`](input-shell-text.md)).
 - **Given** a producer piped into semantic mode with no input file
-  named, **when** semantic mode runs, **then** it reads the events from
+  named, **when** semantic mode runs, **then** it reads its input from
   standard input, and the database holds one entry per recognized
   compiler call. Diagnostics go to standard error.
 - **Given** semantic mode reading an empty input, from a named file or

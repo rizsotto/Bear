@@ -256,7 +256,7 @@ mod tests {
         assert!(second.is_err());
     }
 
-    // Requirements: output-append
+    // Requirements: input-compilation-database
     #[test]
     fn test_truncated_json_reading_ends() {
         // (input, expected outcome per item: true for Ok, false for Err)

@@ -32,17 +32,9 @@ Bear run. When appending, Bear merges the new entries with the existing
   **when** a run that is appending finishes, **then** the existing
   entries are kept unchanged, except those the output filters drop
   (`output-missing-source-filter`).
-- **Given** an existing database that is not valid JSON, **when** a run
-  that is appending finishes, **then** Bear logs a warning for the break,
-  and one more for the entry the break is inside of, if any. The database
-  holds the new entries plus the existing entries read before the break.
-  Entries after the break are dropped.
-- **Given** an existing database with some invalid entries (complete JSON
-  objects that are not valid entries), **when** a run that is appending
-  finishes, **then** Bear skips each invalid entry and logs it at the
-  info level, and keeps the valid entries and the new ones. The warning
-  at the end that counts them is owned by
-  `output-json-compilation-database`.
+- How the existing database is read, its invalid entries and a break
+  in its JSON included, is owned by `input-compilation-database`. The
+  entries it keeps are merged with the new ones.
 - **Given** an existing database that cannot be opened (for example,
   read permission is denied), **when** a run that is appending starts,
   **then** Bear reports an error before the build runs and writes no

@@ -1,6 +1,6 @@
 ---
 title: Exit codes by mode
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -71,6 +71,13 @@ for the event-file usage errors.
   is empty), and the database is an empty array.
 - **Given** semantic mode reading non-empty input in which every line is
   non-conforming, **when** it runs, **then** Bear exits non-zero.
+- **Given** semantic mode reading a compilation database that holds
+  entries but no valid one, or that breaks before its first entry,
+  **when** it runs, **then** Bear exits non-zero. A database with at
+  least one valid entry is understood, and Bear exits `0` even when no
+  entry is written. A database that is an empty JSON array is an
+  empty input, and Bear exits `0`. The input is owned by
+  [`input-compilation-database`](input-compilation-database.md).
 - **Given** parse-sh mode reading shell text with at least one line in
   the supported subset, **when** it runs, **then** Bear exits `0`. This
   holds when the text names no compiler (a lone `mv` line), and the

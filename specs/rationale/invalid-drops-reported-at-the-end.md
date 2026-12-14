@@ -50,5 +50,6 @@ expected to keep.
 
 - [output-json-compilation-database](../requirements/output-json-compilation-database.md), the requirement this supports
 - [output-append](../requirements/output-append.md), the requirement this supports
+- [input-compilation-database](../requirements/input-compilation-database.md), the requirement this supports
 - [output-path-format](../requirements/output-path-format.md), the requirement this supports
 - [missing-source-filter-default-on](missing-source-filter-default-on.md), why missing sources are dropped at all

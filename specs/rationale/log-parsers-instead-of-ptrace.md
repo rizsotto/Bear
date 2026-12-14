@@ -62,5 +62,6 @@ sniffing and no `--from` flag. `parse-sh` remains a documented alias of
 ## References
 
 - [input-shell-text](../requirements/input-shell-text.md), the contract of the `sh` format
+- [input-compilation-database](../requirements/input-compilation-database.md), the structured input `rewrite` tells apart
 - [parse-sh-producer](parse-sh-producer.md), why the shell-text parser exists
 - [cli-and-config-design](cli-and-config-design.md), the documented-alias rule

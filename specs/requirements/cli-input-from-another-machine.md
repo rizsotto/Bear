@@ -5,7 +5,8 @@ status: accepted
 
 ## Intent
 
-A user has a build log or an event file captured on another machine: a
+A user has a build log, an event file, or a compilation database
+captured on another machine: a
 CI runner, a container, a colleague's workstation. The build's sources
 and compilers are not on this machine, or are different here. The user
 expects the database that input describes, with nothing from this

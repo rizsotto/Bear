@@ -127,7 +127,7 @@ fn error_when_the_output_cannot_be_written() -> Result<()> {
     Ok(())
 }
 
-// Requirements: cli-diagnostic-format, output-append
+// Requirements: cli-diagnostic-format, input-compilation-database
 #[test]
 fn warning_when_previous_entries_cannot_be_read() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_append_warning")?;
@@ -146,7 +146,7 @@ fn warning_when_previous_entries_cannot_be_read() -> Result<()> {
     Ok(())
 }
 
-// Requirements: cli-diagnostic-format, output-append, output-json-compilation-database
+// Requirements: cli-diagnostic-format, input-compilation-database, output-json-compilation-database
 #[test]
 fn warning_at_the_end_counts_invalid_previous_entries() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_append_invalid_entries")?;
@@ -172,7 +172,7 @@ fn warning_at_the_end_counts_invalid_previous_entries() -> Result<()> {
     Ok(())
 }
 
-// Requirements: cli-diagnostic-format, output-append, output-json-compilation-database
+// Requirements: cli-diagnostic-format, input-compilation-database, output-json-compilation-database
 #[test]
 fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_append_only_invalid")?;
@@ -190,7 +190,7 @@ fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result
     Ok(())
 }
 
-// Requirements: cli-diagnostic-format, output-append
+// Requirements: cli-diagnostic-format, input-compilation-database
 #[test]
 fn warning_when_previous_entries_are_empty_or_truncated() -> Result<()> {
     use std::io::{Read, Write};
