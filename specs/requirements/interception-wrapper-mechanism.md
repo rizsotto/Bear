@@ -41,21 +41,39 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
 - **Given** `RUSTC`, `RUSTC_WRAPPER`, or `CARGO` set in the build
   environment, **when** the build runs, **then** the build sees the
   value unchanged and Bear wraps no program for it.
-- **Given** a configuration that lists no compiler for interception
-  (entries excluded from the database do not count), **when** Bear
-  starts, **then** it scans PATH and wraps every compiler it recognizes
-  there. Which names it recognizes, cross-compilation prefixes included,
-  is owned by `recognition-compiler-names`.
-- **Given** a configuration that lists at least one compiler for
-  interception, **when** Bear starts, **then** it wraps exactly the
-  listed paths, whatever their names (an unusual cross-compiler
-  included), and skips the PATH scan.
+- **Given** any configuration, **when** Bear starts, **then** it scans
+  PATH and wraps every program it recognizes by its built-in names. No
+  setting turns the scan off. Which names it recognizes,
+  cross-compilation prefixes included, is owned by
+  `recognition-compiler-names`.
+- **Given** a hint that names an existing program by path, **when**
+  Bear starts, **then** that program is wrapped under its file name, and
+  the wrapper runs that path. **Given** a hint path that does not exist,
+  **when** Bear starts, **then** it wraps nothing for it and the build
+  runs.
+- **Given** a hint that names a program by name, **when** Bear starts,
+  **then** the first program with that name on PATH is wrapped.
+- **Given** a hint with a name pattern, **when** Bear starts, **then**
+  it wraps nothing beyond the scan, and a pattern that matches every
+  name does not wrap the shell.
+- **Given** a list of extra programs to wrap, by name or by absolute
+  path, **when** Bear starts, **then** each one it finds is wrapped in
+  addition to the rest. Nothing in the configuration removes a program
+  from the set. An item Bear does not find is skipped quietly.
+- **Given** one hint for an unusual compiler by path (issue #460) and a
+  build that runs both that compiler and `cc` by bare name, **when**
+  Bear finishes, **then** both calls have entries.
 - **Given** a compiler named in a compiler program variable, **when**
-  Bear starts, **then** it is wrapped, whether or not the configuration
-  lists compilers, and the build sees the wrapper in that variable.
+  Bear starts, **then** it is wrapped, and the build sees the wrapper in
+  that variable.
+- **Given** a program named in a compiler program variable and a
+  requested path (a hint path or an extra absolute path) to a different
+  program with the same file name, **when** Bear starts, **then** the
+  program from the variable is wrapped, and Bear warns that the path was
+  not wrapped. A requested name that is already wrapped gets no warning.
 - **Given** a build that runs `/opt/custom/bin/mycc -c test.c` directly,
-  with `mycc` not named in a compiler program variable and not listed
-  in the configuration, **when** Bear finishes, **then** that invocation
+  with `mycc` not named in a compiler program variable and not named by a
+  hint or the extra list, **when** Bear finishes, **then** that invocation
   is not intercepted.
 - **Given** a build under Bear, **when** the build runs, **then** the
   wrapper directory `.bear/` exists in the working directory, and
@@ -84,14 +102,13 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
 **Only wrapped compilers are intercepted**: the wrapper mechanism sees
 only the compilers it wrapped at startup, and only when the build finds
 them through PATH or a compiler program variable. A compiler that is
-not on PATH, not in a compiler program variable, and not listed in the
-configuration is not intercepted.
+not on PATH, not in a compiler program variable, and not named by a hint
+or the extra list is not intercepted. A compiler the build puts on PATH
+after Bear starts needs the extra list.
 
 **Unrecognized compiler names** (issue #561): a compiler whose name
 Bear does not recognize is skipped by the PATH scan. It is wrapped only
-when a compiler program variable names it, or when the configuration
-lists it. Listing it turns the PATH scan off, so the other compilers
-must be listed too.
+when a compiler program variable, a hint, or the extra list names it.
 
 **PATH ordering conflicts** (issue #445): the wrapper directory must be
 first in PATH. A masquerade directory such as ccache's can conflict

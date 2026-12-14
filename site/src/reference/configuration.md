@@ -80,8 +80,10 @@ On Windows the section is a configuration error. Any key in it turns
 off the fallback to the loopback interface. The man page has the
 directory permission rules.
 
-- **`intercept.wrap`**: names or paths to wrap in addition to the ones
-  Bear derives. Not supported yet: a non-empty list is an error.
+- **`intercept.wrap`**: names or absolute paths to wrap in addition to
+  the ones Bear derives. It only adds. Use it for a compiler the build
+  puts on `PATH` after Bear starts. An item Bear does not find is
+  skipped. A relative path or a pattern is an error.
 
 ## recognize
 
@@ -118,15 +120,16 @@ Default: no items (every compiler is recognized automatically).
   renamed one (see [Use Bear with ccache, distcc, or
   icecc](../guides/recipes/ccache-distcc-icecc.md)).
 
-In wrapper mode the items that are paths also decide which executables
-get wrapped. With no path item, Bear scans PATH at startup and wraps
-every compiler it recognizes. As soon as one item is a path, Bear wraps
-exactly the listed paths and skips the scan, so listing a single unusual
-compiler by path stops `gcc` and `clang` from being intercepted unless
-you list them as well. A name item does not change what gets wrapped.
-Compilers named in the compiler environment variables (`CC`, `CXX`, and
-similar) are wrapped either way. Preload mode is unaffected, because it
-intercepts every executed program regardless of this section.
+In wrapper mode Bear wraps every compiler it recognizes by its built-in
+names on `PATH` at startup, and the programs named in the compiler
+environment variables (`CC`, `CXX`, and similar). The items of this
+section only add to that set. A path item is wrapped under its file name.
+A name item wraps the first program with that name on `PATH`. A name
+pattern adds nothing, so a pattern that matches every name does not wrap
+the shell. An item that does not exist is skipped. When two programs have
+the same file name, the one in a compiler environment variable wins, and
+Bear warns when an item you listed loses. Preload mode is unaffected,
+because it intercepts every executed program regardless of this section.
 
 ## filter
 

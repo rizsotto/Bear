@@ -32,9 +32,9 @@ configuration settings are errors here, and Bear sees fewer signals.
 
 Every key outside `intercept.socket` works as on other systems, and
 `intercept.mode` takes only `wrapper`. The `recognize` section matters
-more here, because in wrapper mode its paths decide what gets wrapped.
-With no path item, Bear wraps every compiler it finds
-on `PATH`. Name a compiler by path and Bear wraps only the compilers you list:
+more here, because in wrapper mode its items add programs to what gets
+wrapped. Bear wraps every compiler it recognizes on `PATH`. Name an
+unusual compiler by path and Bear wraps it as well:
 
 ```yaml
 schema: 5

@@ -432,9 +432,13 @@ that does not is an error.
 Default: \f[CR]owner\f[R], or \f[CR]all\f[R] when Bear runs as root.
 .RE
 .IP \(bu 2
-\f[B]wrap\f[R]: A list of names or paths to wrap in addition to the ones
-Bear derives.
-Not supported yet: a non\-empty list is an error.
+\f[B]wrap\f[R]: A list of names or absolute paths to wrap in addition to
+the ones Bear derives.
+It only adds.
+A name is looked up on PATH at startup.
+Use it for a compiler the build puts on PATH after Bear starts.
+An item Bear does not find is skipped.
+A relative path or a pattern is an error.
 .SS recognize
 Hints for compiler recognition.
 Bear recognizes GCC\- and Clang\-compatible drivers (including
@@ -461,17 +465,21 @@ with the compiler\(cqs own flag (\f[CR]\-x c\f[R], \f[CR]/Tc\f[R],
 \f[CR]/TC\f[R]): then the files it covers are sources whatever their
 extension, so \f[CR]cc \-x c \-c gen.inc\f[R] gets an entry.
 .PP
-In wrapper mode the items of this section that are paths also decide
-what gets wrapped.
-With no path item, Bear scans PATH at startup and wraps every compiler
-it recognizes.
-As soon as one item is a path, Bear wraps exactly the listed paths and
-skips the scan, so listing one unusual compiler by path stops
-\f[CR]gcc\f[R] and \f[CR]clang\f[R] from being intercepted unless they
-are listed too.
-A name item does not change what gets wrapped.
-Compilers named in the compiler environment variables (\f[CR]CC\f[R],
-\f[CR]CXX\f[R], and similar) are wrapped either way.
+In wrapper mode Bear wraps a set of programs, and this section can only
+add to it.
+The set is every compiler Bear recognizes by its built\-in names on PATH
+at startup, the programs named in the compiler environment variables
+(\f[CR]CC\f[R], \f[CR]CXX\f[R], and similar), and the items of this
+section that are paths (wrapped under their file name) or names (the
+first program with that name on PATH).
+A name pattern adds nothing, so a pattern that matches every name does
+not wrap the shell.
+An item that does not exist is skipped.
+When two programs have the same file name, the one named in a compiler
+environment variable wins, then a path item, then a name item or an
+\f[CR]intercept.wrap\f[R] item, then the PATH scan; Bear warns when an
+item you listed loses.
+No item removes a program from the set.
 Preload mode is unaffected: it intercepts every executed program
 regardless of this section.
 .PP

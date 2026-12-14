@@ -393,8 +393,10 @@ made, Bear does not run the build and exits with an error.
   directory above it must let other users enter. A default base that
   does not is skipped, and a `socket.dir` that does not is an error.
   Default: `owner`, or `all` when Bear runs as root.
-- **wrap**: A list of names or paths to wrap in addition to the ones Bear
-derives. Not supported yet: a non-empty list is an error.
+- **wrap**: A list of names or absolute paths to wrap in addition to the
+ones Bear derives. It only adds. A name is looked up on PATH at startup.
+Use it for a compiler the build puts on PATH after Bear starts. An item
+Bear does not find is skipped. A relative path or a pattern is an error.
 
 ## recognize
 
@@ -418,15 +420,19 @@ unless the call names their language with the compiler's own flag
 (`-x c`, `/Tc`, `/TC`): then the files it covers are sources whatever
 their extension, so `cc -x c -c gen.inc` gets an entry.
 
-In wrapper mode the items of this section that are paths also decide
-what gets wrapped. With no path item, Bear scans PATH at startup and
-wraps every compiler it recognizes. As soon as one item is a path, Bear
-wraps exactly the listed paths and skips the scan, so listing one
-unusual compiler by path stops `gcc` and `clang` from being intercepted
-unless they are listed too. A name item does not change what gets
-wrapped. Compilers named in the compiler environment variables (`CC`,
-`CXX`, and similar) are wrapped either way. Preload mode is unaffected:
-it intercepts every executed program regardless of this section.
+In wrapper mode Bear wraps a set of programs, and this section can only
+add to it. The set is every compiler Bear recognizes by its built-in
+names on PATH at startup, the programs named in the compiler environment
+variables (`CC`, `CXX`, and similar), and the items of this section that
+are paths (wrapped under their file name) or names (the first program
+with that name on PATH). A name pattern adds nothing, so a pattern that
+matches every name does not wrap the shell. An item that does not exist
+is skipped. When two programs have the same file name, the one named in
+a compiler environment variable wins, then a path item, then a name item
+or an `intercept.wrap` item, then the PATH scan; Bear warns when an item
+you listed loses. No item removes a program from the set. Preload mode
+is unaffected: it intercepts every executed program regardless of this
+section.
 
 Use this section when a compiler is not recognized, or is recognized
 wrongly. The value is a list of items:

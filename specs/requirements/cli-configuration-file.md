@@ -170,6 +170,10 @@ Same meaning everywhere:
   in a mode that does not run the build, **then** it exits non-zero
   before any work starts. A setting that has an effect only when Bear
   runs the build is still checked in the other run modes.
+- **Given** a relative path or a name pattern in the list of extra
+  programs for the wrapper mechanism to wrap, **when** Bear loads the
+  file, **then** it exits non-zero and the diagnostic names the file and
+  the setting. The list holds names and absolute paths.
 - The file holds no setting for output paths, for appending, for input
   from another machine, or for the log level. These belong to the
   command line, and a key for one is a key Bear does not know.

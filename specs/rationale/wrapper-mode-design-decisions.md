@@ -38,6 +38,9 @@ self-contained configuration.
   working directory, not a random temp dir.
 - Bare compiler names are **resolved to absolute paths once at startup**,
   not on every wrapper invocation.
+- The set of wrapped programs is **derived and add-only**. The PATH scan
+  by built-in names always runs. Hints and the extra list add programs.
+  Nothing removes one.
 
 ## Consequences
 
@@ -55,6 +58,26 @@ self-contained configuration.
   configuration is self-contained. The trade-off is that a PATH change
   mid-build is not picked up; the wrapper keeps using the path resolved
   at startup.
+- **Derived, add-only set.** An older rule let one listed path replace
+  the scan, so naming one unusual compiler silently stopped `gcc` from
+  being intercepted (issue #460). Adding can only widen what is
+  intercepted. Dropping entries is the job of the output filters, which
+  also keep the report cost of a wrapped tool small.
+- **Patterns add nothing.** A name pattern has no file name to give a
+  wrapper, and a pattern that matches every name would wrap the shell
+  and loop the build through Bear. The scan therefore uses the built-in
+  names only, not the hints.
+- **Variables win a name clash.** The build is told to run the program in
+  `CC` and similar, and its value is rewritten to the wrapper, so that
+  program must be the one wrapped under the name. Then a hint path, then
+  names and extra items, then the scan. Bear warns when an item the user
+  asked for loses, and stays quiet about scan duplicates, which are not a
+  request.
+- **Extra items are names or absolute paths.** A relative path would
+  depend on where Bear started, and a pattern has no program to find.
+  Both fail at load, naming the file and the key. A missing item is only
+  logged at info level, because the same configuration is shared by
+  machines that lack some tools.
 
 ## References
 
