@@ -18,17 +18,27 @@ use std::path::Path;
 use std::process::{ExitCode, ExitStatus};
 use std::sync::Arc;
 
+/// What the replay modes carry from the reader to the writer.
+pub enum Candidate {
+    /// A call from an events file or shell text. One that is not a compiler call gives nothing.
+    Event(intercept::Execution),
+    /// An entry of a compilation database, read as the call it records. One whose compiler
+    /// is not recognized is kept as written.
+    DbEntry { execution: intercept::Execution, entry: output::clang::Entry },
+}
+
 /// Represents the application execution modes.
 ///
 /// Bear supports four user-facing modes:
 /// - **Intercept only**: Capture build commands and write them to a file for later analysis.
-/// - **Semantic only**: Read previously captured build commands from a file and analyze them.
+/// - **Rewrite** (and `semantic`, its alias): Read previously captured build commands, or a
+///   compilation database, and analyze them.
 /// - **Combined**: Capture build commands and analyze them in real-time.
 /// - **Parse shell text**: Interpret shell command text and produce the compilation database.
 ///
 /// Internally, this enum distinguishes between:
 /// - `Intercept`: Modes that execute build commands while capturing events (intercept-only and combined)
-/// - `Replay`: Modes that process an existing input without running a build (semantic-only and parse-sh)
+/// - `Replay`: Modes that process an existing input without running a build (rewrite and parse-sh)
 ///
 /// The distinction between the input sources and output formats is handled by
 /// the producer and consumer configuration, not the mode itself.
@@ -36,7 +46,7 @@ pub enum Mode {
     /// Run the build and capture its events.
     Intercept(execution::Interceptor, args::BuildCommand),
     /// Process an existing input, with no build.
-    Replay(execution::Replayer),
+    Replay(execution::Replayer<Candidate>),
     /// Print the compilers Bear recognizes, then exit. Consults no config
     /// and reads no input, so it is handled like parse-sh, before config load.
     PrintCompilers,
@@ -116,10 +126,13 @@ impl Mode {
 
                 Ok(Self::Intercept(intercept, input))
             }
-            args::Mode::Semantic { input, output } => {
-                log::debug!("Mode: replay events and semantic analysis");
+            args::Mode::Rewrite { inputs, output } => {
+                log::debug!("Mode: replay events or a compilation database and semantic analysis");
 
-                let source = impls::RawEventReader::create(&input.path)?;
+                // One input until `rewrite` takes several.
+                let input = inputs.first().expect("the input is defaulted, so there is one");
+                // Before the output side exists: a missing input is the only complaint.
+                let source = impls::InputReader::create(input, &context.current_directory)?;
                 let suggest_no_local_lookups = true;
                 let consumer = impls::SemanticEventWriter::create(
                     output,
@@ -130,6 +143,7 @@ impl Mode {
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
+                let source = source.counting_in(consumer.statistics());
 
                 let replayer = execution::Replayer::new(Box::new(source), Box::new(consumer));
 
@@ -466,9 +480,9 @@ fn database_when_interrupted(path: &Path, append: bool, existed: bool) -> execut
 }
 
 mod impls {
-    use super::ConfigurationError;
     use super::execution;
     use super::execution::DynError;
+    use super::{Candidate, ConfigurationError};
     use crate::args::BuildCommand;
     use crate::environment;
     use crate::output::{
@@ -480,6 +494,7 @@ mod impls {
     use semantic::{CompilerHints, ProgramMatcher};
     use std::collections::HashMap;
     use std::io::IsTerminal;
+    use std::path::Path;
     use std::sync::Arc;
     use std::sync::mpsc::{Receiver, SyncSender};
     use std::{fs, io};
@@ -545,30 +560,112 @@ mod impls {
         Ok(())
     }
 
-    /// Errors raised while reading and replaying a raw event file.
+    /// Errors raised while reading and replaying an input.
     #[derive(Debug, Error)]
     enum ReplayReadError {
         #[error("cannot read {0}: {1}")]
         Open(std::path::PathBuf, io::Error),
         #[error("every one of {0} event line(s) was rejected; no events to analyze")]
         AllRejected(usize),
+        #[error("the compilation database has no valid entry ({0} invalid); no entries to analyze")]
+        AllInvalid(usize),
+        #[error("the compilation database breaks before its first entry; no entries to analyze")]
+        Broken,
     }
 
-    /// Represents an event file reader to be event source.
+    /// What an input holds.
+    #[derive(Debug, PartialEq)]
+    pub(super) enum Kind {
+        Database,
+        Events,
+    }
+
+    /// Tells a compilation database from an events file by its content: a
+    /// database is a JSON array, so its first non-blank character is `[`.
     ///
-    /// The event file is written by the interceptor mode and contains unprocessed
-    /// events that can be later processed by the semantic analysis pipeline.
-    pub(super) struct RawEventReader {
-        path: std::path::PathBuf,
+    /// Nothing is consumed unless the buffer is all blanks, so the event
+    /// line numbers in messages stay physical.
+    pub(super) fn sniff(reader: &mut impl io::BufRead) -> io::Result<Kind> {
+        loop {
+            let buffer = reader.fill_buf()?;
+            if buffer.is_empty() {
+                return Ok(Kind::Events);
+            }
+            match buffer.iter().position(|byte| !byte.is_ascii_whitespace()) {
+                Some(at) => return Ok(if buffer[at] == b'[' { Kind::Database } else { Kind::Events }),
+                None => {
+                    let blanks = buffer.len();
+                    reader.consume(blanks);
+                }
+            }
+        }
     }
 
-    impl RawEventReader {
-        /// Create a new raw event reader.
+    /// The directory a relative `directory` of a database entry is taken
+    /// against: the folder of the input file, or the current directory for
+    /// standard input.
+    pub(super) fn base_directory(input: &Path, current_directory: &Path) -> std::path::PathBuf {
+        match input.parent() {
+            Some(folder) if !super::is_stdio(input) && !folder.as_os_str().is_empty() => {
+                current_directory.join(folder)
+            }
+            _ => current_directory.to_path_buf(),
+        }
+    }
+
+    /// The call a database entry records, run in its directory with an empty
+    /// environment. `None` when the entry has no word to run.
+    pub(super) fn execution_of(entry: &output::clang::Entry, base: &Path) -> Option<intercept::Execution> {
+        let arguments = if entry.arguments.is_empty() {
+            shell_words::split(&entry.command).ok()?
+        } else {
+            entry.arguments.clone()
+        };
+        let executable = std::path::PathBuf::from(arguments.first()?);
+        Some(intercept::Execution {
+            executable,
+            arguments,
+            working_dir: if entry.directory.is_absolute() {
+                entry.directory.clone()
+            } else {
+                crate::lexical::lexical_normalize(&base.join(&entry.directory))
+            },
+            environment: HashMap::new(),
+        })
+    }
+
+    /// The entry written for a database entry whose compiler is not
+    /// recognized: the call as written, without its launcher, in the
+    /// directory the call ran in.
+    pub(super) fn kept_entry(
+        execution: intercept::Execution,
+        entry: output::clang::Entry,
+    ) -> output::clang::Entry {
+        let launcher = semantic::launcher_prefix_len(&execution.arguments);
+        let arguments = execution.arguments[launcher..].to_vec();
+        output::clang::Entry::kept(entry.file, arguments, execution.working_dir, entry.output)
+    }
+
+    /// Represents the input reader to be the source: an event file or a
+    /// compilation database, told apart by content.
+    ///
+    /// An event file is written by the interceptor mode and contains unprocessed
+    /// events that can be later processed by the semantic analysis pipeline. A
+    /// database entry is read as the call it records.
+    pub(super) struct InputReader {
+        path: std::path::PathBuf,
+        base: std::path::PathBuf,
+        stats: Arc<output::OutputStatistics>,
+    }
+
+    impl InputReader {
+        /// Create a new input reader.
         ///
-        /// This reader will read the intercepted events from a file in a raw format,
-        /// or from standard input when the path is the `-` sentinel (the default:
-        /// `semantic` is a filter and reads standard input unless a file is named).
-        pub(super) fn create(path: &std::path::Path) -> Result<Self, ConfigurationError> {
+        /// This reader will read the input from a file, or from standard input
+        /// when the path is the `-` sentinel (the default: `rewrite` is a filter
+        /// and reads standard input unless a file is named). It fails on an
+        /// unreadable input, so it runs before anything is created for the output.
+        pub(super) fn create(path: &Path, current_directory: &Path) -> Result<Self, ConfigurationError> {
             if super::is_stdio(path) {
                 // A filter blocking on an interactive terminal is almost
                 // always a missing producer in front of the pipe; say so
@@ -583,13 +680,85 @@ mod impls {
                 check_input_file(path)?;
             }
 
-            Ok(Self { path: path.to_path_buf() })
+            Ok(Self {
+                path: path.to_path_buf(),
+                base: base_directory(path, current_directory),
+                stats: output::OutputStatistics::new(),
+            })
         }
-    }
 
-    impl execution::Producer for RawEventReader {
-        /// Opens the event source (a file, or standard input when the path is
-        /// `-`) and reads it through `ExecutionEventDatabase::read`, the
+        /// Counts the invalid entries of a database in `stats`, for the warning
+        /// at the end of the run.
+        pub(super) fn counting_in(mut self, stats: Arc<output::OutputStatistics>) -> Self {
+            self.stats = stats;
+            self
+        }
+
+        fn label(&self) -> String {
+            if super::is_stdio(&self.path) {
+                "standard input".to_string()
+            } else {
+                self.path.display().to_string()
+            }
+        }
+
+        /// Reads a compilation database. An entry that is invalid, or that has
+        /// no word to run, is skipped and counted. The run fails when no entry
+        /// is usable, unless the database is an empty array: that is an empty
+        /// input, which only warns.
+        fn produce_entries(
+            &self,
+            source: impl io::Read,
+            destination: &SyncSender<Candidate>,
+        ) -> Result<(), DynError> {
+            let mut entries = output::clang::serialization::read_entries(
+                std::path::PathBuf::from(self.label()),
+                "entries",
+                source,
+                Arc::clone(&self.stats),
+            );
+            let mut usable = 0usize;
+            let mut unusable = 0usize;
+
+            for entry in entries.by_ref() {
+                let Some(execution) = execution_of(&entry, &self.base) else {
+                    log::info!(
+                        "Dropping invalid entry from {}: no command to run for {}",
+                        self.label(),
+                        entry.file.display()
+                    );
+                    self.stats
+                        .entries_dropped_invalid_existing
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    unusable += 1;
+                    continue;
+                };
+                usable += 1;
+                if destination.send(Candidate::DbEntry { execution, entry }).is_err() {
+                    log::debug!("Consumer channel closed; stopping execution forwarding");
+                    return Ok(());
+                }
+            }
+
+            let invalid = entries.invalid() + unusable;
+            if usable == 0 {
+                // The run fails with its own error, so the writer must not add
+                // an "empty database" one for the same entries.
+                self.stats
+                    .entries_dropped_invalid_existing
+                    .fetch_sub(invalid, std::sync::atomic::Ordering::Relaxed);
+                if invalid > 0 {
+                    return Err(ReplayReadError::AllInvalid(invalid).into());
+                }
+                if entries.broke_before_first() {
+                    return Err(ReplayReadError::Broken.into());
+                }
+                log::warn!("compilation database: no entries found in input");
+            }
+            Ok(())
+        }
+
+        /// Reads an event file through `ExecutionEventDatabase::read`, the
         /// single line-numbering, resilient JSON-Lines parser (see
         /// `specs/requirements/input-events-format.md`): a malformed
         /// line does not stop parsing of the remaining lines, and its
@@ -601,16 +770,11 @@ mod impls {
         /// empty stream stays a success (an empty database is a valid
         /// output) but is reported on stderr, since it is almost always a
         /// plumbing mistake.
-        fn produce(&self, destination: SyncSender<intercept::Execution>) -> Result<(), DynError> {
-            let source: Box<dyn io::Read> = if super::is_stdio(&self.path) {
-                Box::new(io::stdin().lock())
-            } else {
-                Box::new(
-                    fs::File::open(&self.path)
-                        .map_err(|err| ReplayReadError::Open(self.path.clone(), err))?,
-                )
-            };
-
+        fn produce_events(
+            &self,
+            source: impl io::Read,
+            destination: &SyncSender<Candidate>,
+        ) -> Result<(), DynError> {
             let mut nonempty = 0usize;
             let mut accepted = 0usize;
 
@@ -619,7 +783,7 @@ mod impls {
                 match result {
                     Ok(execution) => {
                         accepted += 1;
-                        if destination.send(execution).is_err() {
+                        if destination.send(Candidate::Event(execution)).is_err() {
                             log::debug!("Consumer channel closed; stopping execution forwarding");
                             break;
                         }
@@ -637,6 +801,27 @@ mod impls {
             }
 
             Ok(())
+        }
+    }
+
+    impl execution::Producer<Candidate> for InputReader {
+        /// Opens the input (a file, or standard input when the path is `-`),
+        /// tells what it holds, and sends what it reads down the channel.
+        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+            let source: Box<dyn io::Read> = if super::is_stdio(&self.path) {
+                Box::new(io::stdin().lock())
+            } else {
+                Box::new(
+                    fs::File::open(&self.path)
+                        .map_err(|err| ReplayReadError::Open(self.path.clone(), err))?,
+                )
+            };
+            let mut source = io::BufReader::new(source);
+
+            match sniff(&mut source).map_err(|err| ReplayReadError::Open(self.path.clone(), err))? {
+                Kind::Database => self.produce_entries(source, &destination),
+                Kind::Events => self.produce_events(source, &destination),
+            }
         }
     }
 
@@ -685,14 +870,14 @@ mod impls {
         }
     }
 
-    impl execution::Producer for ShellScriptReader {
+    impl execution::Producer<Candidate> for ShellScriptReader {
         /// Streams the input (a file, or standard input when the path is
         /// `-`) through the parser and sends each recognized command down
         /// the channel as its line completes; memory stays bounded by the
         /// longest logical line. Skipped lines are logged as warnings;
         /// when every non-empty line was skipped, the run fails so the
         /// caller does not exit successfully having emitted nothing.
-        fn produce(&self, destination: SyncSender<intercept::Execution>) -> Result<(), DynError> {
+        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
             let input: Box<dyn io::BufRead> = if super::is_stdio(&self.path) {
                 Box::new(io::stdin().lock())
             } else {
@@ -726,7 +911,7 @@ mod impls {
                         // Trim the environment to the build-relevant subset,
                         // matching the shape `bear intercept` emits (see
                         // `intercept::Execution::trim`).
-                        if destination.send(execution.trim()).is_err() {
+                        if destination.send(Candidate::Event(execution.trim())).is_err() {
                             log::debug!("Consumer channel closed; stopping execution forwarding");
                             break;
                         }
@@ -838,29 +1023,58 @@ mod impls {
         }
     }
 
-    impl execution::Consumer for SemanticEventWriter {
-        /// Consume the intercepted executions, transform them into semantic events,
-        /// and write them into the target file (with the right format).
-        fn consume(
-            self: Box<Self>,
-            executions: Receiver<intercept::Execution>,
-        ) -> Result<AtomicFile, DynError> {
-            let stats = Arc::clone(self.writer.statistics());
+    impl SemanticEventWriter {
+        /// The statistics the output pipeline collects.
+        pub(super) fn statistics(&self) -> Arc<output::OutputStatistics> {
+            Arc::clone(self.writer.statistics())
+        }
 
-            let semantics =
-                executions.into_iter().filter_map(|execution| match self.interpreter.recognize(execution) {
+        /// Transform the candidates into what the output writes, and write it
+        /// into the target file (with the right format).
+        ///
+        /// An event that is not a compiler call gives nothing. A database entry
+        /// that is not one is kept as written.
+        fn write_all(self, candidates: impl Iterator<Item = Candidate>) -> Result<AtomicFile, DynError> {
+            let stats = self.statistics();
+
+            let products = candidates.filter_map(|candidate| {
+                let (execution, entry) = match candidate {
+                    Candidate::Event(execution) => (execution, None),
+                    Candidate::DbEntry { execution, entry } => (execution, Some(entry)),
+                };
+                match self.interpreter.recognize(execution) {
                     semantic::RecognizeResult::Recognized(recognized) => {
                         stats.semantic_commands_received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        Some(recognized)
+                        Some(output::Product::Recognized(recognized))
                     }
                     semantic::RecognizeResult::Ignored { .. } => {
                         stats.semantic_commands_received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         None
                     }
-                    semantic::RecognizeResult::NotRecognized(_) => None,
-                });
+                    semantic::RecognizeResult::NotRecognized(execution) => {
+                        entry.map(|entry| output::Product::Kept(kept_entry(execution, entry)))
+                    }
+                }
+            });
 
-            Ok(self.writer.write(semantics)?)
+            Ok(self.writer.write(products)?)
+        }
+    }
+
+    impl execution::Consumer for SemanticEventWriter {
+        /// Consume the intercepted executions.
+        fn consume(
+            self: Box<Self>,
+            executions: Receiver<intercept::Execution>,
+        ) -> Result<AtomicFile, DynError> {
+            self.write_all(executions.into_iter().map(Candidate::Event))
+        }
+    }
+
+    impl execution::Consumer<Candidate> for SemanticEventWriter {
+        /// Consume what a replay reads: events and database entries.
+        fn consume(self: Box<Self>, candidates: Receiver<Candidate>) -> Result<AtomicFile, DynError> {
+            self.write_all(candidates.into_iter())
         }
     }
 
@@ -973,6 +1187,292 @@ mod tests {
         }
     }
 
+    mod input {
+        use super::*;
+        use crate::output::OutputStatistics;
+        use std::io::{self, BufRead};
+        use std::sync::mpsc::sync_channel;
+
+        fn database(entries: &[serde_json::Value]) -> String {
+            serde_json::Value::Array(entries.to_vec()).to_string()
+        }
+
+        fn gcc_entry(directory: &str, file: &str) -> serde_json::Value {
+            serde_json::json!({ "directory": directory, "file": file, "arguments": ["gcc", "-c", file] })
+        }
+
+        fn event_line(directory: &str) -> String {
+            serde_json::json!({
+                "executable": "gcc",
+                "arguments": ["gcc", "-c", "a.c"],
+                "working_dir": directory,
+                "environment": {}
+            })
+            .to_string()
+        }
+
+        /// Produces what the reader finds in `text`, read as the file `name` in a fresh folder.
+        fn produced_from(
+            text: &str,
+            stats: &Arc<OutputStatistics>,
+        ) -> (Result<(), execution::DynError>, Vec<Candidate>) {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("input.json");
+            std::fs::write(&path, text).expect("write input");
+            let reader =
+                impls::InputReader::create(&path, dir.path()).expect("reader").counting_in(Arc::clone(stats));
+            let (sender, receiver) = sync_channel(64);
+
+            let result = execution::Producer::produce(&reader, sender);
+
+            (result, receiver.try_iter().collect())
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn the_content_tells_a_database_from_events() {
+            // (case, text, is a database)
+            let cases = [
+                ("array", "[]", true),
+                ("array after blanks", " \n\t [ {", true),
+                ("event", "{\"executable\": \"gcc\"}", false),
+                ("event after blank lines", "\n\n{\"executable\": \"gcc\"}", false),
+                ("empty", "", false),
+                ("blanks only", "  \n ", false),
+                ("shell text", "gcc -c a.c\n", false),
+            ];
+
+            for (case, text, expected) in cases {
+                let mut reader = io::BufReader::new(text.as_bytes());
+
+                let result = impls::sniff(&mut reader).unwrap();
+
+                assert_eq!(result == impls::Kind::Database, expected, "case: {case}");
+            }
+        }
+
+        // Requirements: input-events-format
+        #[test]
+        fn sniffing_leaves_leading_blank_lines_so_event_line_numbers_hold() {
+            let mut reader = io::BufReader::new("\n\n{\"executable\"".as_bytes());
+
+            impls::sniff(&mut reader).unwrap();
+
+            assert_eq!(reader.fill_buf().unwrap(), "\n\n{\"executable\"".as_bytes());
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_relative_directory_is_taken_against_the_folder_of_the_input() {
+            let cwd = Path::new("/work");
+            // (case, input, expected base)
+            let cases = [
+                ("file in a folder", "sub/db.json", PathBuf::from("/work").join("sub")),
+                ("file in the current folder", "db.json", PathBuf::from("/work")),
+                ("standard input", "-", PathBuf::from("/work")),
+            ];
+
+            for (case, input, expected) in cases {
+                let result = impls::base_directory(Path::new(input), cwd);
+
+                assert_eq!(result, expected, "case: {case}");
+            }
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn an_entry_is_read_as_a_call_with_an_empty_environment() {
+            let entry = |directory: &str, command: Option<&str>| {
+                let mut value = gcc_entry(directory, "a.c");
+                if let Some(command) = command {
+                    value.as_object_mut().unwrap().remove("arguments");
+                    value["command"] = command.into();
+                }
+                serde_json::from_value::<crate::output::clang::Entry>(value).unwrap()
+            };
+            let base = PathBuf::from("/work").join("sub");
+            let absolute = std::env::temp_dir();
+            let absolute_text = absolute.to_str().unwrap();
+
+            let from_arguments = impls::execution_of(&entry(absolute_text, None), &base).unwrap();
+            let from_command =
+                impls::execution_of(&entry("build", Some(r#"gcc -DNAME="a b" -c a.c"#)), &base).unwrap();
+
+            assert_eq!(
+                from_arguments,
+                intercept::Execution {
+                    executable: "gcc".into(),
+                    arguments: vec!["gcc".into(), "-c".into(), "a.c".into()],
+                    working_dir: absolute,
+                    environment: HashMap::new(),
+                }
+            );
+            assert_eq!(from_command.arguments, vec!["gcc", "-DNAME=a b", "-c", "a.c"]);
+            assert_eq!(impls::execution_of(&entry(".", None), &base).unwrap().working_dir, base);
+            assert_eq!(
+                impls::execution_of(&entry("../build/./x", None), &base).unwrap().working_dir,
+                PathBuf::from("/work").join("build").join("x")
+            );
+            assert_eq!(from_command.working_dir, base.join("build"));
+            assert!(from_command.environment.is_empty());
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn an_entry_with_no_words_is_not_a_call() {
+            let entry = serde_json::from_value::<crate::output::clang::Entry>(
+                serde_json::json!({ "directory": "/p", "file": "a.c", "command": "  " }),
+            )
+            .unwrap();
+
+            assert!(impls::execution_of(&entry, Path::new("/work")).is_none());
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_database_gives_its_entries_as_database_candidates() {
+            let stats = OutputStatistics::new();
+            let text = database(&[gcc_entry("/p", "a.c"), gcc_entry("/p", "b.c")]);
+
+            let (result, candidates) = produced_from(&text, &stats);
+
+            result.unwrap();
+            assert_eq!(candidates.len(), 2);
+            assert!(candidates.iter().all(|candidate| matches!(candidate, Candidate::DbEntry { .. })));
+        }
+
+        // Requirements: input-events-format
+        #[test]
+        fn events_give_event_candidates() {
+            let stats = OutputStatistics::new();
+
+            let (result, candidates) = produced_from(&event_line("/p"), &stats);
+
+            result.unwrap();
+            assert!(matches!(candidates.as_slice(), [Candidate::Event(_)]));
+        }
+
+        // Requirements: input-compilation-database, cli-exit-codes
+        #[test]
+        fn a_database_with_no_valid_entry_or_a_break_before_the_first_fails() {
+            let stats = OutputStatistics::new();
+            let invalid = serde_json::json!({ "file": "a.c", "arguments": ["gcc"] });
+            let cases = [
+                ("only invalid", database(&[invalid.clone(), invalid])),
+                ("break before the first", "[ {\"directory\": \"/p\", \"fi".to_string()),
+            ];
+
+            for (case, text) in cases {
+                let (result, candidates) = produced_from(&text, &stats);
+
+                assert!(result.is_err(), "case: {case}");
+                assert!(candidates.is_empty(), "case: {case}");
+            }
+        }
+
+        // Requirements: input-compilation-database, cli-exit-codes
+        #[test]
+        fn an_empty_array_and_a_database_with_a_valid_entry_succeed() {
+            let stats = OutputStatistics::new();
+            let invalid = serde_json::json!({ "file": "a.c", "arguments": ["gcc"] });
+            let cases = [
+                ("empty array", "[]".to_string(), 0),
+                ("one valid among invalid", database(&[invalid, gcc_entry("/p", "a.c")]), 1),
+            ];
+
+            for (case, text, expected) in cases {
+                let (result, candidates) = produced_from(&text, &stats);
+
+                assert!(result.is_ok(), "case: {case}");
+                assert_eq!(candidates.len(), expected, "case: {case}");
+            }
+        }
+
+        // Requirements: input-compilation-database, output-json-compilation-database
+        #[test]
+        fn invalid_input_entries_reach_the_end_of_run_count() {
+            let stats = OutputStatistics::new();
+            let invalid = serde_json::json!({ "file": "a.c", "arguments": ["gcc"] });
+            let text = database(&[invalid, gcc_entry("/p", "a.c")]);
+
+            produced_from(&text, &stats).0.unwrap();
+
+            let counted = stats.entries_dropped_invalid_existing.load(std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(counted, 1);
+        }
+    }
+
+    mod kept {
+        use super::*;
+
+        fn entry(file: &str, output: Option<&str>) -> crate::output::clang::Entry {
+            let mut value = serde_json::json!({ "directory": "/p", "file": file, "arguments": ["x"] });
+            if let Some(output) = output {
+                value["output"] = output.into();
+            }
+            serde_json::from_value(value).unwrap()
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_kept_entry_has_no_launcher_and_takes_the_resolved_directory() {
+            let execution = intercept::Execution::from_strings(
+                "ccache",
+                vec!["ccache", "iccarm", "a.c", "-o", "a.o"],
+                "/resolved",
+                HashMap::new(),
+            );
+
+            let result = impls::kept_entry(execution, entry("a.c", Some("a.o")));
+
+            let expected = crate::output::clang::Entry::kept(
+                "a.c",
+                vec!["iccarm".into(), "a.c".into(), "-o".into(), "a.o".into()],
+                "/resolved",
+                Some("a.o".into()),
+            );
+            assert_eq!(result, expected);
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_database_entry_of_an_unrecognized_compiler_is_kept_and_an_event_is_not() {
+            let dir = tempfile::tempdir().unwrap();
+            let output = dir.path().join("out.json");
+            let config = config::Main {
+                filter: config::Filter {
+                    missing_sources: config::MissingSources::Keep,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let args = args::BuildSemantic { path: output.clone(), append: false };
+            let sut = impls::SemanticEventWriter::create(
+                args,
+                &config,
+                CompilerHints::new(),
+                ProgramMatcher::new(),
+                false,
+                true,
+            )
+            .unwrap();
+            let execution =
+                intercept::Execution::from_strings("iccarm", vec!["iccarm", "a.c"], "/p", HashMap::new());
+            let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+            sender.send(Candidate::Event(execution.clone())).unwrap();
+            sender.send(Candidate::DbEntry { execution, entry: entry("a.c", None) }).unwrap();
+            drop(sender);
+
+            let result = execution::Consumer::<Candidate>::consume(Box::new(sut), receiver).unwrap();
+
+            result.commit().unwrap();
+            let text = std::fs::read_to_string(output).unwrap();
+            let written: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+            assert_eq!(written.len(), 1, "{text}");
+            assert_eq!(written[0]["arguments"], serde_json::json!(["iccarm", "a.c"]));
+        }
+    }
+
     mod fixture {
         use super::*;
         use tempfile::TempDir;
@@ -1043,8 +1543,8 @@ mod tests {
                     config: Some(self.config_file.display().to_string()),
                     overrides: vec![],
                     local_lookups: true,
-                    mode: args::Mode::Semantic {
-                        input: args::BuildEvents { path: PathBuf::from("-") },
+                    mode: args::Mode::Rewrite {
+                        inputs: vec![PathBuf::from("-")],
                         output: args::BuildSemantic { path: PathBuf::from("-"), append: false },
                     },
                 }

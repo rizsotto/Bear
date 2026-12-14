@@ -32,9 +32,12 @@ const INTERCEPT_CHANNEL_CAPACITY: usize = 1024;
 /// use low.
 const REPLAY_CHANNEL_CAPACITY: usize = 10;
 
-/// A trait for consuming events from a channel-based stream.
+/// A trait for consuming items from a channel-based stream.
+///
+/// The item is an [`intercept::Execution`] unless the pipeline carries
+/// something else.
 #[cfg_attr(test, mockall::automock)]
-pub trait Consumer: Send {
+pub trait Consumer<T: Send + 'static = intercept::Execution>: Send {
     /// Consumes all items from the receiver until the channel is closed.
     ///
     /// This is a blocking operation that processes each received item.
@@ -44,18 +47,18 @@ pub trait Consumer: Send {
     /// The consumer writes its output but does not publish it: only the
     /// caller knows whether the whole run succeeded, so it commits the
     /// returned file or drops it to roll it back.
-    fn consume(self: Box<Self>, receiver: Receiver<intercept::Execution>) -> Result<AtomicFile, DynError>;
+    fn consume(self: Box<Self>, receiver: Receiver<T>) -> Result<AtomicFile, DynError>;
 }
 
-/// A trait for producing events to a channel-based stream.
+/// A trait for producing items to a channel-based stream.
 #[cfg_attr(test, mockall::automock)]
-pub trait Producer: Send + Sync {
+pub trait Producer<T: Send + Sync + 'static = intercept::Execution>: Send + Sync {
     /// Produces items by sending them through the provided sender.
     ///
     /// This is a blocking operation that continues until all items are produced
     /// or an error occurs. The producer should close the sender when finished
     /// to signal completion to consumers.
-    fn produce(&self, sender: SyncSender<intercept::Execution>) -> Result<(), DynError>;
+    fn produce(&self, sender: SyncSender<T>) -> Result<(), DynError>;
 }
 
 /// A trait for cancelling ongoing operations.
@@ -69,7 +72,7 @@ pub trait Cancellable: Send + Sync {
 ///
 /// Combines `Producer` and `Cancellable` functionality for event production
 /// that can be cancelled mid-operation.
-pub trait CancellableProducer: Producer + Cancellable {}
+pub trait CancellableProducer: Producer<intercept::Execution> + Cancellable {}
 
 /// A trait for executing build commands.
 ///
@@ -205,20 +208,20 @@ pub struct WhenInterrupted {
 /// - Re-analyzing previously captured intercept events (with different configurations)
 /// - Testing semantic analysis changes against archived event data
 /// - Interpreting shell command text into execution events (parse-sh)
-pub struct Replayer {
-    producer: Box<dyn Producer>,
-    consumer: Box<dyn Consumer>,
+pub struct Replayer<T = intercept::Execution> {
+    producer: Box<dyn Producer<T>>,
+    consumer: Box<dyn Consumer<T>>,
 }
 
-impl Replayer {
-    /// Pairs a producer with the consumer that processes its events.
-    pub fn new(producer: Box<dyn Producer>, consumer: Box<dyn Consumer>) -> Self {
+impl<T: Send + Sync + 'static> Replayer<T> {
+    /// Pairs a producer with the consumer that processes its items.
+    pub fn new(producer: Box<dyn Producer<T>>, consumer: Box<dyn Consumer<T>>) -> Self {
         Self { producer, consumer }
     }
 
-    /// Replays stored intercept events through the processing pipeline.
+    /// Replays stored input through the processing pipeline.
     pub fn run(self) -> Result<ExitCode, RuntimeError> {
-        let (sender, receiver) = sync_channel::<intercept::Execution>(REPLAY_CHANNEL_CAPACITY);
+        let (sender, receiver) = sync_channel::<T>(REPLAY_CHANNEL_CAPACITY);
 
         let producer_thread = {
             let producer = self.producer;
@@ -442,10 +445,10 @@ mod tests {
             create_test_execution("/usr/bin/g++"),
         ];
 
-        let captured_events = Arc::new(Mutex::new(Vec::new()));
+        let captured_events: Arc<Mutex<Vec<Execution>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_events_clone = Arc::clone(&captured_events);
 
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(move |sender| {
             let test_events = vec![
                 create_test_execution("/usr/bin/gcc"),
@@ -479,7 +482,7 @@ mod tests {
 
     #[test]
     fn test_replayer_producer_failure() {
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(|_| {
             Err(Box::new(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "Test failure")))
         });
@@ -494,7 +497,7 @@ mod tests {
 
     #[test]
     fn test_replayer_consumer_failure() {
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(|sender| {
             // The consumer fails without receiving, so the send may observe
             // a dropped receiver; the producer must not turn that into its
@@ -522,7 +525,7 @@ mod tests {
     fn test_replayer_producer_stops_when_consumer_drops_receiver_mid_stream() {
         // More events than the channel holds, so the producer blocks in send
         // until the consumer drops its receiver.
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(|sender| {
             for _ in 0..(REPLAY_CHANNEL_CAPACITY * 5) {
                 if sender.send(create_test_execution("/usr/bin/gcc")).is_err() {
@@ -548,10 +551,10 @@ mod tests {
 
     #[test]
     fn test_replayer_empty_events() {
-        let captured_events = Arc::new(Mutex::new(Vec::new()));
+        let captured_events: Arc<Mutex<Vec<Execution>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_events_clone = Arc::clone(&captured_events);
 
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(|_| Ok(()));
 
         let mut consumer_mock = MockConsumer::new();
@@ -574,7 +577,7 @@ mod tests {
     fn test_interceptor_happy_path() {
         let events = vec![create_test_execution("/usr/bin/gcc"), create_test_execution("/usr/bin/clang")];
 
-        let captured_events = Arc::new(Mutex::new(Vec::new()));
+        let captured_events: Arc<Mutex<Vec<Execution>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_events_clone = Arc::clone(&captured_events);
 
         let producer_mock = Arc::new(MockCancellableProducer::new(events.clone()));
@@ -772,7 +775,7 @@ mod tests {
             create_test_execution("/usr/bin/g++"),
         ];
 
-        let captured_events = Arc::new(Mutex::new(Vec::new()));
+        let captured_events: Arc<Mutex<Vec<Execution>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_events_clone = Arc::clone(&captured_events);
 
         let producer_mock = Arc::new(MockCancellableProducer::new(events.clone()));
@@ -824,10 +827,10 @@ mod tests {
             create_test_execution("/usr/bin/g++"),
         ];
 
-        let captured_events = Arc::new(Mutex::new(Vec::new()));
+        let captured_events: Arc<Mutex<Vec<Execution>>> = Arc::new(Mutex::new(Vec::new()));
         let captured_events_clone = Arc::clone(&captured_events);
 
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(move |sender| {
             let test_events = vec![
                 create_test_execution("/usr/bin/gcc"),
@@ -864,7 +867,7 @@ mod tests {
 
     /// A consumer that drains the channel and hands back a pending file
     /// for `final_path`, as the real file-backed consumers do.
-    fn consumer_with_pending_output(final_path: &std::path::Path) -> MockConsumer {
+    fn consumer_with_pending_output(final_path: &std::path::Path) -> MockConsumer<Execution> {
         let (output, file) = AtomicFile::create(final_path).expect("Failed to create the atomic file");
         drop(file);
         let output = Mutex::new(Some(output));
@@ -988,7 +991,7 @@ mod tests {
     fn test_replayer_rolls_back_when_producer_fails() {
         let dir = tempfile::tempdir().unwrap();
         let final_path = dir.path().join("output.json");
-        let mut producer_mock = MockProducer::new();
+        let mut producer_mock = MockProducer::<Execution>::new();
         producer_mock.expect_produce().times(1).returning(|_| {
             Err(Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "Test failure")))
         });

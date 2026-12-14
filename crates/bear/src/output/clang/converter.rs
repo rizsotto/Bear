@@ -102,6 +102,28 @@ impl EntryConverter {
             .collect())
     }
 
+    /// Formats an entry kept as written: its directory, file and output go
+    /// through the path resolvers and the `output` and `write_as` settings
+    /// apply. The arguments stay as they are.
+    pub fn format_kept(&self, entry: Entry) -> Result<Entry, UnresolvedDirectory> {
+        let Entry { file, arguments, directory, output, .. } = entry;
+        let formatted_directory =
+            (self.directory_resolver)(&directory, &directory).map_err(|error| UnresolvedDirectory {
+                directory: directory.clone(),
+                files: vec![file.clone()],
+                reason: error.to_string(),
+            })?;
+        let formatted_file = self.format_file(&formatted_directory, &file);
+        let formatted_output = self.format_output_file(&formatted_directory, output.as_deref());
+
+        let formatted = if self.fields.arguments.write_as == config::WriteAs::Arguments {
+            Entry::with_arguments(formatted_file, arguments, formatted_directory, formatted_output)
+        } else {
+            Entry::with_command(formatted_file, arguments, formatted_directory, formatted_output)
+        };
+        Ok(Entry { kept: true, ..formatted })
+    }
+
     /// Builds a single compilation database entry for a compile step.
     fn build_entry(
         &self,
@@ -1310,5 +1332,77 @@ mod tests {
 
         // Verify -pipe is included in the command
         assert!(result[0].arguments.contains(&"-pipe".to_string()));
+    }
+
+    fn resolver_tagging(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
+        Ok(PathBuf::from(format!("R:{}", path.display())))
+    }
+
+    fn kept_entry() -> Entry {
+        Entry::kept("a.c", vec!["iccarm".into(), "-c".into(), "a.c".into()], "/p", Some("a.o".into()))
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_format_kept_keeps_arguments_and_formats_paths() {
+        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_tagging, resolver_tagging);
+
+        let result = sut.format_kept(kept_entry()).unwrap();
+
+        let expected = Entry::kept(
+            "R:a.c",
+            vec!["iccarm".into(), "-c".into(), "a.c".into()],
+            "R:/p",
+            Some("R:a.o".into()),
+        );
+        assert_eq!(result, expected);
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_format_kept_follows_the_output_and_write_as_settings() {
+        // (case, output on, as arguments, expected output, expected command)
+        let cases = [
+            ("output on", true, true, Some(PathBuf::from("a.o")), ""),
+            ("output off", false, true, None, ""),
+            ("command form", true, false, Some(PathBuf::from("a.o")), "iccarm -c a.c"),
+        ];
+
+        for (case, output, array, expected_output, expected_command) in cases {
+            let sut =
+                EntryConverter::from_resolvers(fields(array, output), resolver_identity, resolver_identity);
+
+            let result = sut.format_kept(kept_entry()).unwrap();
+
+            assert_eq!(result.output, expected_output, "case: {case}");
+            assert_eq!(result.command, expected_command, "case: {case}");
+            assert_eq!(result.arguments.is_empty(), !array, "case: {case}");
+        }
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_format_kept_reports_an_unresolvable_directory() {
+        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_always_fails, resolver_identity);
+
+        let result = sut.format_kept(kept_entry());
+
+        let error = result.unwrap_err();
+        assert_eq!(error.directory, PathBuf::from("/p"));
+        assert_eq!(error.files, vec![PathBuf::from("a.c")]);
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_format_kept_falls_back_to_the_written_file_and_output() {
+        let sut = EntryConverter::from_resolvers(
+            Fields::default(),
+            resolver_identity,
+            resolver_fail_for_object_files,
+        );
+
+        let result = sut.format_kept(kept_entry()).unwrap();
+
+        assert_eq!(result.output, Some(PathBuf::from("a.o")));
     }
 }

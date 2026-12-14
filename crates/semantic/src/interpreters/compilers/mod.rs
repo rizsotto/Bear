@@ -14,7 +14,7 @@ mod print;
 mod probe;
 mod response_file;
 
-pub use launcher::is_launcher_name;
+pub use launcher::{is_launcher_name, launcher_prefix_len};
 pub use print::print_compilers;
 
 use super::super::{Interpreter, RecognizeResult};

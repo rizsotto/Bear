@@ -19,7 +19,7 @@ mod synthesis;
 mod validating;
 
 use super::statistics::OutputStatistics;
-use super::{AtomicFile, SerializationError, WriterCreationError, WriterError};
+use super::{AtomicFile, Product, SerializationError, WriterCreationError, WriterError};
 use crate::args::is_stdio;
 use crate::{args, config};
 use std::path::PathBuf;
@@ -82,7 +82,7 @@ enum Pipeline {
     Stdout(ClangWriterStdoutStack),
 }
 
-/// An opaque writer that accepts semantic commands and produces a compilation database.
+/// An opaque writer that accepts recognized calls and kept entries and produces a compilation database.
 ///
 /// This struct hides the concrete pipeline type from consumers. Use [`create_pipeline`]
 /// to construct one.
@@ -99,9 +99,10 @@ impl SemanticCommandWriter {
     /// rolls it back, and the error names the output path.
     pub(crate) fn write(
         self,
-        semantics: impl Iterator<Item = semantic::Recognized>,
+        semantics: impl Iterator<Item = impl Into<Product>>,
     ) -> Result<AtomicFile, WriterError> {
         let Self { inner, path, output } = self;
+        let semantics = semantics.map(Into::into);
         match inner {
             Pipeline::File(writer) => writer.write(semantics),
             Pipeline::Stdout(writer) => writer.write(semantics),
@@ -394,7 +395,7 @@ mod tests {
         let pipeline =
             create_pipeline(&args, &keep_missing_sources(), excluding("nvcc"), Arc::clone(&stats)).unwrap();
 
-        pipeline.write(std::iter::empty()).unwrap().commit().unwrap();
+        pipeline.write(std::iter::empty::<Product>()).unwrap().commit().unwrap();
 
         let content = std::fs::read_to_string(&output_path).unwrap();
         assert!(content.contains("old.c"), "{content}");
@@ -436,7 +437,7 @@ mod tests {
         let stats = OutputStatistics::new();
 
         let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
-        pipeline.write(std::iter::empty()).unwrap().commit().unwrap();
+        pipeline.write(std::iter::empty::<Product>()).unwrap().commit().unwrap();
 
         assert!(output_path.exists());
         assert_eq!(stats.semantic_commands_received.load(Ordering::Relaxed), 0);

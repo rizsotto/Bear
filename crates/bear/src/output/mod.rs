@@ -7,7 +7,8 @@
 //! handle duplicates, and format the output as needed.
 //!
 //! The `OutputWriter` struct represents the main entry point for writing output.
-//! The input to the `OutputWriter` is a stream of `semantic::Recognized` instances.
+//! The input to the `OutputWriter` is a stream of [`Product`]s: recognized
+//! calls, and entries of a database kept as written.
 
 mod atomic;
 pub mod clang;
@@ -26,6 +27,21 @@ pub use atomic::AtomicFile;
 pub use formats::{SerializationError, SerializationFormat};
 pub use intercept::ExecutionEventDatabase;
 pub use statistics::OutputStatistics;
+
+/// What reaches the output stage.
+pub enum Product {
+    /// A call Bear recognized as a compiler call.
+    Recognized(semantic::Recognized),
+    /// An entry of a database whose compiler Bear does not recognize. It is
+    /// written as it is, after the filters and the path format.
+    Kept(clang::Entry),
+}
+
+impl From<semantic::Recognized> for Product {
+    fn from(recognized: semantic::Recognized) -> Self {
+        Product::Recognized(recognized)
+    }
+}
 
 /// Represents the output writer for JSON compilation databases.
 ///
@@ -57,17 +73,17 @@ impl OutputWriter {
         self
     }
 
-    /// Writes semantic commands using the configured output writer.
+    /// Writes the products using the configured output writer.
     ///
     /// # Arguments
-    /// * `semantics` - An iterator of semantic commands to write
+    /// * `semantics` - An iterator of recognized calls or kept entries to write
     ///
     /// # Returns
     /// The written output, still to be committed, or a `WriterError` if
     /// writing fails.
     pub fn write(
         self,
-        semantics: impl Iterator<Item = semantic::Recognized>,
+        semantics: impl Iterator<Item = impl Into<Product>>,
     ) -> Result<AtomicFile, WriterError> {
         let result = self.writer.write(semantics);
 

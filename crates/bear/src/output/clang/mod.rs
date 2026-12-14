@@ -49,6 +49,11 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub(crate) output: Option<path::PathBuf>,
+    /// Set for an entry read from a database whose compiler Bear does not
+    /// recognize. It is not part of the format: it only keeps such an entry
+    /// from donating its arguments to a header entry.
+    #[serde(skip)]
+    pub(crate) kept: bool,
 }
 
 impl Entry {
@@ -65,6 +70,7 @@ impl Entry {
             command: String::default(),
             directory: directory.into(),
             output: output.map(|o| o.into()),
+            kept: false,
         }
     }
 
@@ -81,7 +87,19 @@ impl Entry {
             command: shell_words::join(&arguments),
             directory: directory.into(),
             output: output.map(|o| o.into()),
+            kept: false,
         }
+    }
+
+    /// Create an Entry for a compiler call Bear did not recognize. The
+    /// arguments are as written.
+    pub fn kept(
+        file: impl Into<path::PathBuf>,
+        arguments: Vec<String>,
+        directory: impl Into<path::PathBuf>,
+        output: Option<path::PathBuf>,
+    ) -> Self {
+        Entry { kept: true, ..Self::with_arguments(file, arguments, directory, output) }
     }
 
     /// Semantic validation of the entry. Checking all fields for
@@ -119,6 +137,7 @@ impl Entry {
             arguments: arguments.into_iter().map(String::from).collect(),
             directory: directory.into(),
             output: output.map(|o| o.into()),
+            kept: false,
         }
     }
 
@@ -131,6 +150,7 @@ impl Entry {
             command: command.into(),
             directory: directory.into(),
             output: output.map(|o| o.into()),
+            kept: false,
         }
     }
 }
@@ -192,6 +212,7 @@ mod tests {
                     command: "".to_string(),
                     directory: "/tmp".into(),
                     output: None,
+                    kept: false,
                 },
                 EntryError::CommandOrArgumentsAreMissing,
             ),
@@ -202,6 +223,7 @@ mod tests {
                     command: "clang".to_string(),
                     directory: "/tmp".into(),
                     output: None,
+                    kept: false,
                 },
                 EntryError::CommandOrArgumentsArePresent,
             ),

@@ -11,14 +11,15 @@ use std::fmt;
 
 /// Common constants used in the module.
 const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
+const MODE_REWRITE_SUBCOMMAND: &str = "rewrite";
 const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const CONFIG_SHOW_SUBCOMMAND: &str = "show";
 const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
-/// Default for `parse-sh`'s and `semantic`'s `--input`: the `-` sentinel,
-/// meaning standard input, so these non-executing modes read a pipe with no
+/// Default for `parse-sh`'s, `rewrite`'s and `semantic`'s `--input`: the `-`
+/// sentinel, meaning standard input, so these non-executing modes read a pipe with no
 /// flags. Their output defaults to the compilation database name instead
 /// (`-` names standard output explicitly). `intercept` has no event-file
 /// default at all: it cannot fall back to standard output (the build owns
@@ -49,10 +50,23 @@ pub struct Arguments {
 /// Represents the mode of the application.
 #[derive(Debug, PartialEq)]
 pub enum Mode {
-    Intercept { input: BuildCommand, output: BuildEvents },
-    Semantic { input: BuildEvents, output: BuildSemantic },
-    Combined { input: BuildCommand, output: BuildSemantic },
-    ParseSh { input: ShScript, output: BuildSemantic },
+    Intercept {
+        input: BuildCommand,
+        output: BuildEvents,
+    },
+    /// `rewrite`, and `semantic`, its alias: the inputs are events or databases.
+    Rewrite {
+        inputs: Vec<std::path::PathBuf>,
+        output: BuildSemantic,
+    },
+    Combined {
+        input: BuildCommand,
+        output: BuildSemantic,
+    },
+    ParseSh {
+        input: ShScript,
+        output: BuildSemantic,
+    },
     PrintCompilers,
     ConfigInit,
     ConfigShow,
@@ -110,9 +124,11 @@ impl fmt::Display for Mode {
                 writeln!(f, "  Input: {}", input)?;
                 write!(f, "  Output: {}", output)
             }
-            Mode::Semantic { input, output } => {
-                writeln!(f, "Semantic Analysis")?;
-                writeln!(f, "  Input: {}", input)?;
+            Mode::Rewrite { inputs, output } => {
+                writeln!(f, "Rewrite")?;
+                for input in inputs {
+                    writeln!(f, "  Input: {}", input.display())?;
+                }
                 write!(f, "  Output: {}", output)
             }
             Mode::Combined { input, output } => {
@@ -221,7 +237,7 @@ fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The flag exists on the `semantic` and `parse-sh` subcommands only.
+/// The flag exists on the `rewrite`, `semantic` and `parse-sh` subcommands only.
 fn local_lookups_enabled(matches: &ArgMatches) -> bool {
     matches
         .subcommand()
@@ -242,18 +258,19 @@ impl TryFrom<ArgMatches> for Mode {
 
                 Ok(Mode::Intercept { input, output: BuildEvents { path } })
             }
-            Some((MODE_SEMANTIC_SUBCOMMAND, semantic_matches)) => {
-                if semantic_matches.get_flag("print-compilers") {
+            Some((MODE_SEMANTIC_SUBCOMMAND | MODE_REWRITE_SUBCOMMAND, rewrite_matches)) => {
+                // Only `semantic` declares the flag.
+                if matches!(rewrite_matches.try_get_one::<bool>("print-compilers"), Ok(Some(true))) {
                     return Ok(Mode::PrintCompilers);
                 }
 
-                let path = semantic_matches
+                let path = rewrite_matches
                     .get_one::<String>("input")
                     .map(std::path::PathBuf::from)
                     .expect("input is defaulted");
 
-                let output = BuildSemantic::try_from(semantic_matches)?;
-                Ok(Mode::Semantic { input: BuildEvents { path }, output })
+                let output = BuildSemantic::try_from(rewrite_matches)?;
+                Ok(Mode::Rewrite { inputs: vec![path], output })
             }
             Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => {
                 let input = parse_sh_matches
@@ -325,6 +342,26 @@ pub fn usage_error(error: &ParseError) -> ! {
     cli().error(clap::error::ErrorKind::ArgumentConflict, error).exit()
 }
 
+/// The arguments `rewrite` and `semantic` share.
+fn rewrite_args() -> Vec<Arg> {
+    vec![
+        arg!(-i --input <FILE> "Path of the compilation database or event file to read")
+            .default_value(DEFAULT_STDIO)
+            .hide_default_value(false),
+        arg!(-o --output <FILE> "Path of the result file")
+            .default_value(DEFAULT_OUTPUT_FILE)
+            .hide_default_value(false),
+        arg!(-a --append "Append result to an existing output file").action(ArgAction::SetTrue),
+        arg!(--overwrite "Overwrite an existing output file (the default)")
+            .action(ArgAction::SetTrue)
+            .conflicts_with("append"),
+        arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
+            .action(ArgAction::SetTrue),
+        config_arg(),
+        override_arg(),
+    ]
+}
+
 fn config_arg() -> Arg {
     arg!(-c --config <FILE> "Path of the config file")
 }
@@ -382,31 +419,31 @@ pub fn cli() -> Command {
                 .arg_required_else_help(true),
         )
         .subcommand(
+            Command::new(MODE_REWRITE_SUBCOMMAND)
+                .about("run Bear's pipeline on events or a compilation database")
+                .args(rewrite_args())
+                .arg_required_else_help(false)
+                .after_help(
+                    "Reads a compilation database, or the event stream that `bear intercept` \
+                     writes, and produces the compilation database. The input kind is told \
+                     from its content, not its name, e.g.:\n\n  \
+                     bear rewrite -i build/compile_commands.json",
+                ),
+        )
+        .subcommand(
             Command::new(MODE_SEMANTIC_SUBCOMMAND)
                 .about("detect semantics of command executions")
-                .args(&[
-                    arg!(-i --input <FILE> "Path of the event file to read")
-                        .default_value(DEFAULT_STDIO)
-                        .hide_default_value(false),
-                    arg!(-o --output <FILE> "Path of the result file")
-                        .default_value(DEFAULT_OUTPUT_FILE)
-                        .hide_default_value(false),
-                    arg!(-a --append "Append result to an existing output file").action(ArgAction::SetTrue),
-                    arg!(--overwrite "Overwrite an existing output file (the default)")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("append"),
+                .args(rewrite_args())
+                .arg(
                     arg!(--"print-compilers" "Print the compilers Bear recognizes and exit")
-                        .action(ArgAction::SetTrue),
-                    arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
                         .action(ArgAction::SetTrue)
-                        .conflicts_with("print-compilers"),
-                    config_arg(),
-                    override_arg(),
-                ])
+                        .conflicts_with("no-local-lookups"),
+                )
                 .arg_required_else_help(false)
                 .after_help(
                     "Reads the event stream that `bear intercept` (or a third-party \
-                     producer) writes and produces the compilation database, e.g.:\n\n  \
+                     producer) writes, or a compilation database, and produces the \
+                     compilation database, e.g.:\n\n  \
                      bear semantic --input events.json",
                 ),
         )
@@ -523,8 +560,8 @@ mod test {
                 config: Some("~/bear.yaml".into()),
                 local_lookups: true,
                 overrides: vec![],
-                mode: Mode::Semantic {
-                    input: BuildEvents { path: "custom.json".into() },
+                mode: Mode::Rewrite {
+                    inputs: vec!["custom.json".into()],
                     output: BuildSemantic { path: "result.json".into(), append: true },
                 },
             }
@@ -548,8 +585,8 @@ mod test {
                 config: None,
                 local_lookups: true,
                 overrides: vec![],
-                mode: Mode::Semantic {
-                    input: BuildEvents { path: "-".into() },
+                mode: Mode::Rewrite {
+                    inputs: vec!["-".into()],
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
                 },
             }
@@ -570,8 +607,8 @@ mod test {
                 config: None,
                 local_lookups: true,
                 overrides: vec![],
-                mode: Mode::Semantic {
-                    input: BuildEvents { path: "-".into() },
+                mode: Mode::Rewrite {
+                    inputs: vec!["-".into()],
                     output: BuildSemantic { path: "compile_commands.json".into(), append: false },
                 },
             }
@@ -680,6 +717,81 @@ mod test {
         );
     }
 
+    // Requirements: input-compilation-database
+    //
+    // `rewrite` reads standard input and writes the database under its
+    // contracted name, like `semantic`, which is its alias.
+    #[test]
+    fn test_rewrite_defaults_and_alias() {
+        for verb in ["rewrite", "semantic"] {
+            let matches = cli().get_matches_from(vec!["bear", verb]);
+
+            let arguments = Arguments::try_from(matches).unwrap();
+
+            assert_eq!(
+                arguments,
+                Arguments {
+                    config: None,
+                    local_lookups: true,
+                    overrides: vec![],
+                    mode: Mode::Rewrite {
+                        inputs: vec!["-".into()],
+                        output: BuildSemantic { path: "compile_commands.json".into(), append: false },
+                    },
+                },
+                "verb: {verb}"
+            );
+        }
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_rewrite_call() {
+        let execution = vec![
+            "bear",
+            "--set",
+            "headers.from=siblings",
+            "rewrite",
+            "-i",
+            "in.json",
+            "-o",
+            "-",
+            "-a",
+            "-c",
+            "x.yml",
+        ];
+
+        let matches = cli().get_matches_from(execution);
+        let arguments = Arguments::try_from(matches).unwrap();
+
+        assert_eq!(
+            arguments,
+            Arguments {
+                config: Some("x.yml".into()),
+                local_lookups: true,
+                overrides: vec![("headers.from".into(), "siblings".into())],
+                mode: Mode::Rewrite {
+                    inputs: vec!["in.json".into()],
+                    output: BuildSemantic { path: "-".into(), append: true },
+                },
+            }
+        );
+    }
+
+    // Requirements: input-compilation-database
+    //
+    // `--print-compilers` is the old spelling of a different verb, so only
+    // `semantic` keeps it.
+    #[test]
+    fn test_only_semantic_prints_the_compilers() {
+        assert!(cli().try_get_matches_from(["bear", "semantic", "--print-compilers"]).is_ok());
+
+        let result = cli().try_get_matches_from(["bear", "rewrite", "--print-compilers"]);
+
+        let error = result.expect_err("rewrite has no --print-compilers");
+        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+
     // Requirements: recognition-compiler-names
     #[test]
     fn test_semantic_print_compilers() {
@@ -740,6 +852,7 @@ mod test {
         let executions = vec![
             vec!["bear", "--overwrite", "--", "make", "all"],
             vec!["bear", "semantic", "--overwrite"],
+            vec!["bear", "rewrite", "--overwrite"],
             vec!["bear", "parse-sh", "--overwrite"],
         ];
 
@@ -749,7 +862,7 @@ mod test {
 
             let output = match &arguments.mode {
                 Mode::Combined { output, .. } => output,
-                Mode::Semantic { output, .. } => output,
+                Mode::Rewrite { output, .. } => output,
                 Mode::ParseSh { output, .. } => output,
                 other => panic!("unexpected mode {:?} for {:?}", other, execution),
             };
@@ -770,6 +883,8 @@ mod test {
             vec!["bear", "--overwrite", "-a", "--", "make", "all"],
             vec!["bear", "semantic", "--append", "--overwrite"],
             vec!["bear", "semantic", "--overwrite", "--append"],
+            vec!["bear", "rewrite", "--append", "--overwrite"],
+            vec!["bear", "rewrite", "--overwrite", "--append"],
             vec!["bear", "parse-sh", "--append", "--overwrite"],
             vec!["bear", "parse-sh", "--overwrite", "--append"],
         ];
@@ -810,6 +925,7 @@ mod test {
     fn test_no_local_lookups_is_accepted_by_semantic_and_parse_sh() {
         let executions = vec![
             vec!["bear", "semantic", "--no-local-lookups"],
+            vec!["bear", "rewrite", "--no-local-lookups"],
             vec!["bear", "parse-sh", "--no-local-lookups"],
         ];
 

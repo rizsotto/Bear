@@ -2,14 +2,14 @@
 
 use super::IteratorWriter;
 use crate::config;
-use crate::output::SerializationError;
 use crate::output::clang;
 use crate::output::statistics::OutputStatistics;
+use crate::output::{Product, SerializationError};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-/// Converts `semantic::Recognized` instances into compilation database `Entry` objects,
-/// tracking pipeline statistics.
+/// Converts recognized calls into compilation database `Entry` objects, and
+/// formats the entries kept as written, tracking pipeline statistics.
 pub(crate) struct ConverterClangOutputWriter<T: IteratorWriter<clang::Entry>> {
     converter: clang::EntryConverter,
     writer: T,
@@ -22,28 +22,34 @@ impl<T: IteratorWriter<clang::Entry>> ConverterClangOutputWriter<T> {
     }
 }
 
-impl<T: IteratorWriter<clang::Entry>> IteratorWriter<semantic::Recognized> for ConverterClangOutputWriter<T> {
-    fn write(self, semantics: impl Iterator<Item = semantic::Recognized>) -> Result<(), SerializationError> {
+impl<T: IteratorWriter<clang::Entry>> IteratorWriter<Product> for ConverterClangOutputWriter<T> {
+    fn write(self, items: impl Iterator<Item = Product>) -> Result<(), SerializationError> {
         let stats = Arc::clone(&self.stats);
 
         let dropped_stats = Arc::clone(&self.stats);
-        let entries = semantics.flat_map(move |cmd| match self.converter.try_convert(&cmd) {
-            Ok(entries) => entries,
-            Err(unresolved) => {
-                // Counted like a validation drop, so the run summary and the
-                // all-dropped error cover it too.
-                let dropped = unresolved.files.len();
-                dropped_stats.compilation_entries_produced.fetch_add(dropped, Ordering::Relaxed);
-                dropped_stats.entries_dropped_missing_directory.fetch_add(dropped, Ordering::Relaxed);
-                for file in &unresolved.files {
-                    log::info!(
-                        "Dropping compilation database entry for file {:?}: cannot resolve directory {:?}: {}",
-                        file,
-                        unresolved.directory,
-                        unresolved.reason
-                    );
+        let entries = items.flat_map(move |item| {
+            let converted = match item {
+                Product::Recognized(recognized) => self.converter.try_convert(&recognized),
+                Product::Kept(entry) => self.converter.format_kept(entry).map(|entry| vec![entry]),
+            };
+            match converted {
+                Ok(entries) => entries,
+                Err(unresolved) => {
+                    // Counted like a validation drop, so the run summary and the
+                    // all-dropped error cover it too.
+                    let dropped = unresolved.files.len();
+                    dropped_stats.compilation_entries_produced.fetch_add(dropped, Ordering::Relaxed);
+                    dropped_stats.entries_dropped_missing_directory.fetch_add(dropped, Ordering::Relaxed);
+                    for file in &unresolved.files {
+                        log::info!(
+                            "Dropping compilation database entry for file {:?}: cannot resolve directory {:?}: {}",
+                            file,
+                            unresolved.directory,
+                            unresolved.reason
+                        );
+                    }
+                    vec![]
                 }
-                vec![]
             }
         });
         let counted_entries = entries.inspect(move |_| {
@@ -105,7 +111,7 @@ mod tests {
         let commands =
             vec![make_recognized("file1.c"), make_recognized("file2.c"), make_recognized("file3.c")];
 
-        sut.write(commands.into_iter()).unwrap();
+        sut.write(commands.into_iter().map(Product::Recognized)).unwrap();
 
         assert_eq!(stats.compilation_entries_produced.load(Ordering::Relaxed), 3);
 
@@ -125,7 +131,7 @@ mod tests {
 
         let commands = vec![make_preprocessing_command(), make_link_only_command()];
 
-        sut.write(commands.into_iter()).unwrap();
+        sut.write(commands.into_iter().map(Product::Recognized)).unwrap();
 
         assert_eq!(stats.compilation_entries_produced.load(Ordering::Relaxed), 0);
     }
@@ -154,7 +160,7 @@ mod tests {
             ],
         );
 
-        sut.write(std::iter::once(command)).unwrap();
+        sut.write(std::iter::once(Product::Recognized(command))).unwrap();
 
         assert!(collected.lock().unwrap().is_empty());
         assert_eq!(stats.entries_dropped_missing_directory.load(Ordering::Relaxed), 2);
@@ -171,5 +177,48 @@ mod tests {
         sut.write(std::iter::empty()).unwrap();
 
         assert_eq!(stats.compilation_entries_produced.load(Ordering::Relaxed), 0);
+    }
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn test_a_kept_entry_is_formatted_and_counted() {
+        let stats = OutputStatistics::new();
+        let (writer, collected) = CollectingWriter::new();
+        let sut = ConverterClangOutputWriter::new(writer, &config::Entry::default(), Arc::clone(&stats));
+        let kept = clang::Entry::kept("a.c", vec!["iccarm".into(), "a.c".into()], "/p", Some("a.o".into()));
+
+        sut.write(std::iter::once(Product::Kept(kept))).unwrap();
+
+        let entries = collected.lock().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].arguments, vec!["iccarm", "a.c"]);
+        assert_eq!(entries[0].output, Some(PathBuf::from("a.o")));
+        assert_eq!(stats.compilation_entries_produced.load(Ordering::Relaxed), 1);
+    }
+
+    // Requirements: input-compilation-database, output-path-format
+    #[test]
+    fn test_a_kept_entry_with_an_unresolvable_directory_counts_as_dropped() {
+        let stats = OutputStatistics::new();
+        let (writer, collected) = CollectingWriter::new();
+        let format = config::Entry {
+            paths: config::Paths {
+                directory: config::PathResolver::Canonical,
+                file: config::PathResolver::AsIs,
+            },
+            ..config::Entry::default()
+        };
+        let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));
+        let kept = clang::Entry::kept(
+            "a.c",
+            vec!["iccarm".into(), "a.c".into()],
+            "/nonexistent/bear/working/dir",
+            None,
+        );
+
+        sut.write(std::iter::once(Product::Kept(kept))).unwrap();
+
+        assert!(collected.lock().unwrap().is_empty());
+        assert_eq!(stats.entries_dropped_missing_directory.load(Ordering::Relaxed), 1);
     }
 }

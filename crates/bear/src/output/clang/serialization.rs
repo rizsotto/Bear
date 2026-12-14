@@ -10,7 +10,11 @@
 
 use super::json;
 use super::{Entry, EntryError};
+use crate::output::statistics::OutputStatistics;
 use crate::output::{SerializationError, SerializationFormat};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The type represents a JSON compilation database format.
 pub struct JsonCompilationDatabase;
@@ -48,13 +52,91 @@ impl SerializationFormat<Entry> for JsonCompilationDatabase {
     }
 }
 
+/// The valid entries of a database, with the policy for the rest: an invalid
+/// entry is skipped, logged at the info level and counted, and a break in
+/// the JSON is logged as a warning and ends the stream. This is the one
+/// reader of every database Bear reads, an input and the existing output
+/// when appending.
+///
+/// The counts are available once the entries are drawn.
+pub(crate) struct EntryReader<I> {
+    entries: I,
+    label: PathBuf,
+    what: &'static str,
+    stats: Arc<OutputStatistics>,
+    read: usize,
+    invalid: usize,
+    broke_before_first: bool,
+}
+
+/// Reads the entries of the database in `reader`. `label` names it in the
+/// logs, and `what` names its entries in the warning for a break.
+///
+/// Valid entries count in `entries_read_from_existing` and invalid ones in
+/// `entries_dropped_invalid_existing`, which the end-of-run warning reports.
+pub(crate) fn read_entries(
+    label: PathBuf,
+    what: &'static str,
+    reader: impl std::io::Read,
+    stats: Arc<OutputStatistics>,
+) -> EntryReader<impl Iterator<Item = Result<Entry, SerializationError>>> {
+    EntryReader {
+        entries: JsonCompilationDatabase::read(reader),
+        label,
+        what,
+        stats,
+        read: 0,
+        invalid: 0,
+        broke_before_first: false,
+    }
+}
+
+impl<I> EntryReader<I> {
+    /// The number of invalid entries skipped.
+    pub(crate) fn invalid(&self) -> usize {
+        self.invalid
+    }
+
+    /// Whether the JSON broke before any entry, valid or not, was seen.
+    pub(crate) fn broke_before_first(&self) -> bool {
+        self.broke_before_first
+    }
+}
+
+impl<I: Iterator<Item = Result<Entry, SerializationError>>> Iterator for EntryReader<I> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        loop {
+            match self.entries.next()? {
+                Ok(entry) => {
+                    self.read += 1;
+                    self.stats.entries_read_from_existing.fetch_add(1, Ordering::Relaxed);
+                    return Some(entry);
+                }
+                Err(SerializationError::Semantic(error)) => {
+                    self.invalid += 1;
+                    self.stats.entries_dropped_invalid_existing.fetch_add(1, Ordering::Relaxed);
+                    log::info!("Dropping invalid entry from {}: {error}", self.label.display());
+                }
+                Err(error) => {
+                    self.broke_before_first |= self.read + self.invalid == 0;
+                    log::warn!("cannot read {} from {}: {error}", self.what, self.label.display());
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::JsonCompilationDatabase as Sut;
+    use super::{Arc, Ordering, OutputStatistics, read_entries};
     use super::{Entry, SerializationError, SerializationFormat};
     use serde_json::error::Category;
     use serde_json::json;
     use std::io::{Cursor, Seek, SeekFrom};
+    use std::path::PathBuf;
 
     macro_rules! assert_json_error {
         ($x:expr) => {
@@ -377,5 +459,50 @@ mod test {
         assert_eq!(expected_quoted_with_array_syntax(), content);
 
         Ok(())
+    }
+
+    fn database_text(parts: &[&str]) -> String {
+        format!("[{}", parts.join(","))
+    }
+
+    const VALID: &str = r#"{"directory": "/p", "file": "a.c", "arguments": ["gcc", "-c", "a.c"]}"#;
+    const INVALID: &str = r#"{"file": "b.c", "arguments": ["gcc", "-c", "b.c"]}"#;
+
+    // Requirements: input-compilation-database
+    #[test]
+    fn reader_counts_valid_and_invalid_entries() {
+        // (case, text, read, invalid, broke before first)
+        let cases = [
+            ("mixed", database_text(&[VALID, INVALID, VALID]) + "]", 2, 1, false),
+            ("empty array", "[]".to_string(), 0, 0, false),
+            ("not json", "this is not json".to_string(), 0, 0, true),
+            ("break inside the first entry", database_text(&[r#"{"directory": "/p", "fi"#]), 0, 0, true),
+            ("break after a valid entry", database_text(&[VALID, r#"{"directory": "/p", "fi"#]), 1, 0, false),
+            (
+                "break after an invalid entry",
+                database_text(&[INVALID, r#"{"directory": "/p", "fi"#]),
+                0,
+                1,
+                false,
+            ),
+        ];
+
+        for (case, text, read, invalid, broke) in cases {
+            let stats = OutputStatistics::new();
+            let mut sut =
+                read_entries(PathBuf::from("db.json"), "entries", text.as_bytes(), Arc::clone(&stats));
+
+            let result: Vec<Entry> = sut.by_ref().collect();
+
+            assert_eq!(result.len(), read, "case: {case}");
+            assert_eq!(sut.invalid(), invalid, "case: {case}");
+            assert_eq!(sut.broke_before_first(), broke, "case: {case}");
+            assert_eq!(stats.entries_read_from_existing.load(Ordering::Relaxed), read, "case: {case}");
+            assert_eq!(
+                stats.entries_dropped_invalid_existing.load(Ordering::Relaxed),
+                invalid,
+                "case: {case}"
+            );
+        }
     }
 }

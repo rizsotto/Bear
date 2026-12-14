@@ -43,10 +43,11 @@ pub struct OutputStatistics {
     /// Number of compilation database entries produced by the converter.
     pub compilation_entries_produced: AtomicUsize,
 
-    /// Number of entries read from an existing compilation database (append mode).
+    /// Number of entries read from a compilation database: the existing output when
+    /// appending, or an input of `rewrite`.
     pub entries_read_from_existing: AtomicUsize,
 
-    /// Number of invalid entries skipped while reading an existing compilation database.
+    /// Number of invalid entries skipped while reading a compilation database.
     pub entries_dropped_invalid_existing: AtomicUsize,
 
     /// Number of duplicate entries detected and removed.

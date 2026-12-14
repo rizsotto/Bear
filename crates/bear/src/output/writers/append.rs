@@ -3,11 +3,9 @@
 use super::IteratorWriter;
 use crate::output::WriterCreationError;
 use crate::output::clang;
-use crate::output::clang::serialization::JsonCompilationDatabase;
-use crate::output::formats::{SerializationError, SerializationFormat};
+use crate::output::formats::SerializationError;
 use crate::output::statistics::OutputStatistics;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::{fs, io, path};
 
 /// The type represents a writer that handles appending entries to an existing Clang output file.
@@ -54,28 +52,15 @@ impl<T: IteratorWriter<clang::Entry>> AppendClangOutputWriter<T> {
 impl<T: IteratorWriter<clang::Entry>> IteratorWriter<clang::Entry> for AppendClangOutputWriter<T> {
     fn write(self, entries: impl Iterator<Item = clang::Entry>) -> Result<(), SerializationError> {
         if let Some(path) = self.path {
-            let stats = Arc::clone(&self.stats);
-
             // Opened before the build already; a failure now means the file
             // changed during the build.
             let file = fs::File::open(&path)?;
 
-            let entries_from_db = JsonCompilationDatabase::read(io::BufReader::new(file)).filter_map(
-                move |result| match result {
-                    Ok(entry) => {
-                        stats.entries_read_from_existing.fetch_add(1, Ordering::Relaxed);
-                        Some(entry)
-                    }
-                    Err(SerializationError::Semantic(error)) => {
-                        stats.entries_dropped_invalid_existing.fetch_add(1, Ordering::Relaxed);
-                        log::info!("Dropping invalid entry from {}: {error}", path.display());
-                        None
-                    }
-                    Err(error) => {
-                        log::warn!("cannot read previous entries from {}: {error}", path.display());
-                        None
-                    }
-                },
+            let entries_from_db = clang::serialization::read_entries(
+                path.clone(),
+                "previous entries",
+                io::BufReader::new(file),
+                Arc::clone(&self.stats),
             );
 
             let final_entries = entries.chain(entries_from_db);

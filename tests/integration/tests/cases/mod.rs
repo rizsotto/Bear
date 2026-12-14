@@ -50,6 +50,7 @@ pub mod parse_sh;
 pub mod report_channel;
 #[cfg(all(has_preload_library, has_executable_compiler_c, has_executable_shell))]
 pub mod response_files;
+pub mod rewrite;
 pub mod semantic;
 #[cfg(unix)]
 pub mod signals;

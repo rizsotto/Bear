@@ -124,11 +124,12 @@ impl DirectoryCollector {
         Self { records: HashMap::new() }
     }
 
-    /// Records `entry`'s own directory as a scan target, unless it is
-    /// command-form (no `arguments` to clone) or not a C-family source.
+    /// Records `entry`'s own directory as a scan target, unless it was kept
+    /// as written (its language is unknown), is command-form (no
+    /// `arguments` to clone) or not a C-family source.
     /// First-seen donor wins per physical directory.
     fn observe(&mut self, entry: &Entry) {
-        if entry.arguments.is_empty() {
+        if entry.kept || entry.arguments.is_empty() {
             return;
         }
         if !is_c_family_source(&entry.file) {
@@ -241,11 +242,11 @@ impl DepFilesCollector {
 
 impl HeaderCollector for DepFilesCollector {
     /// Records `entry` as a donor, with the dependency file its build is
-    /// expected to have emitted, unless it is command-form (no `arguments`
+    /// expected to have emitted, unless it was kept as written, is command-form (no `arguments`
     /// to clone), not a C-family source, or its arguments do not locate a
     /// dependency file at all.
     fn observe(&mut self, entry: &Entry) {
-        if entry.arguments.is_empty() {
+        if entry.kept || entry.arguments.is_empty() {
             return;
         }
         if !is_c_family_source(&entry.file) {
@@ -729,6 +730,27 @@ mod tests {
 
         let entry =
             Entry::from_command_str("src/main.c", "cc -c src/main.c", fixture.path().to_str().unwrap(), None);
+
+        sut.write(vec![entry].into_iter()).unwrap();
+
+        let out = collected.lock().unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(stats.entries_synthesized.load(Ordering::Relaxed), 0);
+    }
+
+    // Requirements: input-compilation-database, output-header-entries
+    #[test]
+    fn test_an_entry_kept_as_written_is_not_a_donor() {
+        let fixture = fixture::Fixture::new();
+        let stats = OutputStatistics::new();
+        let (writer, collected) = CollectingWriter::new();
+        let sut = HeaderEntrySynthesizer::new(writer, enabled_config(), Arc::clone(&stats));
+        let entry = Entry::kept(
+            "src/main.c",
+            vec!["iccarm".into(), "-c".into(), "src/main.c".into()],
+            fixture.path(),
+            None,
+        );
 
         sut.write(vec![entry].into_iter()).unwrap();
 
