@@ -411,8 +411,11 @@ mod tests {
     fn test_effective_reads_back_as_the_same_configuration() {
         let dir = tempfile::tempdir().unwrap();
         let base = serde_json::to_string(&dir.path().display().to_string()).unwrap();
+        // Windows has no report socket, so a socket section is an error there.
+        let socket =
+            if cfg!(windows) { String::new() } else { format!("  socket: {{dir: {base}, access: all}}\n") };
         let file = format!(
-            "schema: 5\nbase: {base}\nintercept:\n  mode: wrapper\n  socket: {{dir: {base}, access: all}}\n  wrap: [arm-none-eabi-gcc]\n\
+            "schema: 5\nbase: {base}\nintercept:\n  mode: wrapper\n{socket}  wrap: [arm-none-eabi-gcc]\n\
              recognize:\n  - {{match: my-gcc.sh, as: gcc}}\n  - {{match: \"xtensa-*-elf-gcc\", as: gcc}}\n\
              filter:\n  tools: {{exclude: [nvcc]}}\n  sources:\n    include: [./src]\n    exclude: [\"moc_*.cpp\", third_party]\n\
              \x20 duplicates: [file, arguments]\n  missing_sources: keep\n\
