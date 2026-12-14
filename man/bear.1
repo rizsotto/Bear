@@ -201,6 +201,10 @@ Standard input may be one of them, but naming \f[CR]\-\f[R] twice is a
 usage error.
 When any input cannot be read, Bear reports it and writes nothing, and
 the previous output is unchanged.
+When the output file is also an input
+(\f[CR]\-i compile_commands.json\f[R] with the default output), Bear
+rewrites it in place and does not merge the existing output: an entry
+the rewrite drops is gone.
 .TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:

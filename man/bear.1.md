@@ -190,6 +190,10 @@ match, the earlier input's. Standard input may be one of them, but
 naming `-` twice is a usage error. When any input cannot be read, Bear
 reports it and writes nothing, and the previous output is unchanged.
 
+: When the output file is also an input (`-i compile_commands.json` with
+the default output), Bear rewrites it in place and does not merge the
+existing output: an entry the rewrite drops is gone.
+
 **-o, \-\-output** *FILE*
 : Path of the compilation database to write (default:
 `compile_commands.json`). Pass `-` to write to standard output; that

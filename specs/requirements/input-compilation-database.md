@@ -68,6 +68,11 @@ unrecognized call gives none in a build. A recognition hint keeps it.
   [`output-duplicate-detection`](output-duplicate-detection.md): with
   the default match, the entry of the earlier input.
 - Standard input may be one of several inputs.
+- **Given** an input that is also the output (`-i compile_commands.json`
+  with the default output, or `-i ./db.json -o db.json`), **when**
+  semantic mode runs, **then** the database is that input rewritten, and
+  the existing output is not merged in
+  ([`output-append`](output-append.md)).
 - **Given** several inputs and one that cannot be read, **when**
   semantic mode starts, **then** Bear reports that input, writes no
   output, and the previous output is unchanged

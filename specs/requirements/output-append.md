@@ -78,6 +78,14 @@ events, and it does not apply to standard output.
 - **Given** a build killed by a signal that did not go through Bear,
   **when** Bear ends, **then** the build is a failed build, not an
   interrupted one, and it publishes.
+- **Given** semantic mode whose output file is also one of its inputs
+  (`-i compile_commands.json` with the default output, or
+  `-i ./db.json -o db.json`), **when** it runs, **then** Bear does not
+  merge the existing output. That file is already read as an input, and
+  the database is that input rewritten: an entry the rewrite drops, for
+  an unrecognized compiler for example, is gone. Overwriting gives the
+  same result. Standard input never names the output, and an output that
+  does not exist has nothing to merge.
 - Which entry survives when a file is in both the new and the existing
   entries is owned by `output-duplicate-detection`.
 
