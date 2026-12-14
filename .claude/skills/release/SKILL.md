@@ -9,7 +9,8 @@ This skill captures the release process. The goal is that running through it
 mechanically produces a tagged, published release with consistent metadata.
 
 Replace `X.Y.Z` with the version being released (e.g. `4.1.2`). The release
-candidate branch is `next`; the release branch is `master`.
+candidate branch is `next`; the release branch is `master`. Release
+candidates and 4.3.x fix releases have their own sections near the end.
 
 Pushing the tag and publishing the GitHub release are outward-facing and hard
 to undo. Drive the steps below and confirm with the user before any
@@ -236,6 +237,130 @@ Alternatively, paste through the web UI.
   changes (install layout, prerequisites, breaking flags). Past channels:
   Homebrew, Arch, Debian/Fedora maintainers.
 
+## Release candidate (5.0.0-rcN)
+
+Use this path for `5.0.0-rc1`, `-rc2`, and so on. Steps 1 to 2 and 4 to 7
+of the stable flow apply, with the differences below. Skip step 3 (merge
+to master) and step 8 (announcement). `master` stays on 4.3.x until
+5.0.0, because packagers follow it.
+
+Replace `N` with the candidate number.
+
+Preconditions:
+
+- Local `next` matches `origin/next`. The RC tags the `next` head as it
+  is. There is no RC branch.
+- Every workflow on the `origin/next` head commit is green (step 1).
+- The `master` check in step 1 is not needed. `master` is not touched.
+- The workspace version in `Cargo.toml` is `5.0.0-rc.N` (with a dot).
+  Check `Cargo.lock` is in sync. If not, commit
+  `chore(release): bump version to 5.0.0-rc.N` on `next`, push, and let
+  CI run.
+
+Differences from the stable flow:
+
+- The tag is `5.0.0-rcN` (no dot, no `v`), on the `next` head:
+  ```sh
+  git tag -s 5.0.0-rcN -m "v5.0.0-rcN"
+  git tag --verify 5.0.0-rcN
+  ```
+- The tag name and the Cargo version differ (`5.0.0-rcN` vs
+  `5.0.0-rc.N`), so `CARGO_PKG_VERSION` does not match the tag. The tag
+  uses the 3.0.0-rc1 form. Cargo needs the dot to read it as a
+  pre-release.
+- Push only the tag. Do not push or fast-forward `master`:
+  ```sh
+  git push origin 5.0.0-rcN
+  ```
+- The release notes use the sections in step 6, plus a first paragraph
+  that says:
+  - this is a release candidate;
+  - the `schema: 5` configuration file may still change before 5.0.0;
+  - the migration guide from schema 4 to 5, linked at the tag, because
+    the docs site deploys from `master` only and shows the 4.3 docs
+    until 5.0.0:
+    `https://github.com/rizsotto/Bear/blob/5.0.0-rcN/site/src/guides/migrate-to-schema-5.md`
+
+  Check the link opens before you publish. The path comes from the
+  `MIGRATION_GUIDE` URL in `crates/bear/src/config/loader.rs`
+  (`.../guides/migrate-to-schema-5.html`).
+- Mark it as a pre-release:
+  ```sh
+  gh release create 5.0.0-rcN \
+      --title 5.0.0-rcN \
+      --notes-file /tmp/release-notes.md \
+      --prerelease \
+      --verify-tag
+  ```
+  Do not pass `--latest`. The Latest release stays on 4.3.x.
+- Compare against the previous tag in the changelog trailer (the last
+  RC, or the last 4.3.x tag for `rc1`).
+- No announcement in discussion #399 unless the user asks. Do not notify
+  packagers. A candidate is not for packaging.
+
+Ask the user before pushing the tag and before creating the release.
+
+## 4.3.x fix release
+
+Use this path for a fix to the 4.3 series while `master` is on 4.3.x and
+`next` carries 5.0 work. Replace `4.3.M` with the new version.
+
+Allowed only for: a security issue, a build failure on a current
+compiler, OS or toolchain, a crash, or wrong or missing entries that 4.3
+introduced. Everything else waits for 5.0. If the fix does not fit, stop
+and ask the user.
+
+Preconditions:
+
+- The fix is already on `next`, merged and green. `next` is never
+  rewritten for a fix release.
+- Find the last 4.3.x tag (`git tag --list '4.3.*' --sort=-v:refname`).
+  Cut or reuse `fix/4.3.x` from it:
+  ```sh
+  git checkout -b fix/4.3.x PREV      # first time only
+  git checkout fix/4.3.x              # later fixes
+  ```
+- Cherry-pick the fix commits with `-x`, so the origin is recorded:
+  ```sh
+  git cherry-pick -x COMMIT...
+  ```
+  Resolve conflicts by hand. The code differs from `next`, so re-run
+  the checks, do not trust the pick.
+- Run the pre-flight checks (step 2) on `fix/4.3.x`. The workspace
+  version must be `4.3.M`. Bump it with
+  `chore(release): bump version to 4.3.M` and a refreshed `Cargo.lock`
+  if needed. Set the man page date to today.
+- Push `fix/4.3.x` and wait for CI. Every workflow on its head commit
+  must be `completed success`:
+  ```sh
+  gh run list --branch fix/4.3.x --commit "$(git rev-parse origin/fix/4.3.x)"
+  ```
+
+Differences from the stable flow:
+
+- Skip step 3. `master` does not move and `next` is not touched.
+- Tag the `fix/4.3.x` head, not `master`:
+  ```sh
+  git tag -s 4.3.M -m "v4.3.M"
+  git tag --verify 4.3.M
+  git push origin 4.3.M
+  ```
+- Release notes list only the fix and its closed issues. Compare against
+  the previous 4.3.x tag.
+- Publish as the Latest release, since `master` users follow 4.3.x:
+  ```sh
+  gh release create 4.3.M \
+      --title 4.3.M \
+      --notes-file /tmp/release-notes.md \
+      --latest \
+      --verify-tag
+  ```
+- Announce in discussion #399 (step 8) and notify packagers (step 9).
+  A fix release is what packagers want, especially a security fix.
+
+Ask the user before pushing the branch, pushing the tag, creating the
+release, and posting the announcement.
+
 ## Conventions reference
 
 | Item | Convention |
@@ -248,3 +373,6 @@ Alternatively, paste through the web UI.
 | GitHub release title | `X.Y.Z` |
 | Merge style | fast-forward only |
 | Version source of truth | `Cargo.toml` `[workspace.package].version` |
+| RC tag / Cargo version | `5.0.0-rcN` / `5.0.0-rc.N` |
+| RC release | `--prerelease`, tagged on `next`, `master` not moved |
+| 4.3.x fix release | tagged on `fix/4.3.x`, `--latest`, `master` not moved |
