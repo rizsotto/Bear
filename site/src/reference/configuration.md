@@ -233,6 +233,30 @@ header-entry synthesis is on. Rejected with `--no-local-lookups`.
 - **`headers.from`**: `siblings` or `dependency-files`. Required. An
   empty `headers` section is an error that lists both choices.
 
+## One-off overrides
+
+`--set KEY=VALUE` changes one key for one run, without editing the file.
+`KEY` is a dotted path such as `filter.sources.exclude`. `VALUE` is YAML.
+Repeat the flag for more keys. It works before or after a subcommand.
+
+```sh
+bear --set 'filter.duplicates=[file]' --set filter.missing_sources=keep -- make
+```
+
+- The override applies on top of the file Bear found, the file named with
+  `--config`, or the defaults when there is no file. Files are never
+  merged. For the same key the last override wins.
+- A list replaces the whole list in the file, and a mapping replaces the
+  whole section. Settings next to the key keep their values.
+- An empty value or `null` removes the key, so the setting has its default
+  and a list of rules is off: `--set filter.sources=null`.
+- A relative path in an override starts from the directory Bear runs in,
+  not from the file and not from `base`. `--set base=$PWD` moves the start
+  for the file's own relative rules. `base` must be absolute.
+- An error about an override names it (`--set filter.sourcez`), and an
+  unknown key gets the same suggestion as in a file. A key never names a
+  position in a list.
+
 ## Checking what is actually in effect
 
 Bear logs its fully resolved configuration as YAML whenever `RUST_LOG`

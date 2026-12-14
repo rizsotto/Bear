@@ -49,6 +49,15 @@ No flag mirrors a config key. Options turned down:
   comes in with `--set`.
 - A `--remap` flag for the container case. Rejected for the same reason
   as any key flag. The one-step recipe passes the host path with `--set`.
+- A list position in a key (`recognize[0].as`). Rejected: a position
+  changes when the list changes. Set the whole list instead.
+- Deep merge of a map value. Rejected: it is a second merge rule next
+  to "a list replaces". A map value replaces the whole section. To
+  change one key, use a dotted key.
+- A relative `base` given as an override. Rejected: `base` has one rule,
+  it is absolute. `--set base=$PWD` covers the need.
+- Accepting `--set` in the run that lists the compilers. Rejected: that
+  run reads no configuration, so the override would be ignored silently.
 
 ### Files are never merged
 

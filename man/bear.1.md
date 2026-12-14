@@ -84,6 +84,11 @@ compiler recognition, source filtering, duplicate handling, and output
 formatting (see CONFIGURATION). Given before a subcommand it applies to
 that subcommand too.
 
+**\-\-set** *KEY=VALUE*
+: Override one configuration key for this run, on top of the file (see
+One-off overrides under CONFIGURATION). May be repeated, and may be given
+before or after a subcommand. Not accepted with `--print-compilers`.
+
 **-o, \-\-output** *FILE*
 : Path of the compilation database to write (default:
 `compile_commands.json`). `-` is not accepted here, because in combined
@@ -565,6 +570,33 @@ The header extension set is fixed (the built-in C-family headers).
 Synthesized entries pass through duplicate detection like any other
 entry, so a header with a real compilation entry is not duplicated.
 
+
+## One-off overrides
+
+**\-\-set** *KEY=VALUE* changes one key for one run, for a CI line or an
+experiment, without editing the file. *KEY* is the dotted path of the
+key, as in `filter.sources.exclude`. It names a setting or a section,
+never a position in a list. *VALUE* is YAML, so a list is written
+`--set 'filter.duplicates=[file]'` and a mapping
+`--set 'filter={missing_sources: keep}'`.
+
+The override applies on top of the one file Bear found, or the file named
+with `--config`, or the built-in defaults when there is no file. Files are
+never merged. Given twice for the same key, the last one wins.
+
+- A list replaces the whole list in the file. A mapping replaces the whole
+  section. Settings next to the key keep their values.
+- An empty value or `null` removes the key, so the setting has its
+  default and a list of rules is off: `--set filter.sources=null`.
+- A relative path or pattern in an override starts from the directory Bear
+  runs in, never from the directory of the file and never from `base`. To
+  move the start for the file's own relative rules, set the base:
+  `--set base=$PWD`.
+- `base` must be absolute, so `--set base=.` is an error.
+- An error about an override names it, as in `--set filter.sourcez`,
+  where an error about the file names the file. A key Bear does not know
+  gets the same suggestion as in a file. A command line with no `=`, or
+  with an empty key, is a usage error.
 
 # EXIT STATUS
 

@@ -54,6 +54,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 | Flag | Description | Default |
 |---|---|---|
 | `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
 | `-a, --append` | Append result to an existing output file | - |
 | `--overwrite` | Overwrite an existing output file (the default) | - |
@@ -65,7 +66,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 intercepts command execution
 
 ```
-bear intercept --output <FILE> -- <BUILD_COMMAND>...
+bear intercept [OPTIONS] --output <FILE> -- <BUILD_COMMAND>...
 ```
 
 ### Arguments
@@ -79,6 +80,7 @@ bear intercept --output <FILE> -- <BUILD_COMMAND>...
 | Flag | Description | Default |
 |---|---|---|
 | `-o, --output <FILE>` | Path of the event file to write | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
 ## bear semantic
@@ -99,6 +101,7 @@ bear semantic [OPTIONS]
 | `--overwrite` | Overwrite an existing output file (the default) | - |
 | `--print-compilers` | Print the compilers Bear recognizes and exit | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
 Reads the event stream that `bear intercept` (or a third-party producer) writes and produces the compilation database, e.g.:
@@ -125,6 +128,7 @@ bear parse-sh [OPTIONS]
 | `--overwrite` | Overwrite an existing output file (the default) | - |
 | `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
 Parses the text a build system prints in dry-run mode and writes the compilation database, without running a build, e.g.:

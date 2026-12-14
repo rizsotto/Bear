@@ -1,6 +1,6 @@
 ---
 title: Finding and reading the configuration file
-status: accepted
+status: implemented
 ---
 
 ## Intent
@@ -48,7 +48,7 @@ Which file is used:
   the built-in defaults apply and no diagnostic says so.
 - **Given** semantic mode asked to list the compilers it recognizes,
   **when** it runs, **then** no configuration file is read, and naming
-  one is a malformed command line.
+  one, or giving a one-off override, is a malformed command line.
 
 The schema version:
 
@@ -109,8 +109,44 @@ Relative paths in the file:
   diagnostic names the file and the setting that is missing.
 - **Given** a relative path or pattern given as a one-off override on
   the command line, **when** Bear applies it, **then** it starts from
-  the directory Bear runs in. No test covers this yet, because the
-  override does not exist yet.
+  the directory Bear runs in, even when a base directory is set.
+
+One-off overrides:
+
+- **Given** a one-off override of a setting on the command line,
+  **when** Bear runs, **then** the override applies on top of the
+  configuration Bear would otherwise use: the named file, the found
+  file, or the built-in defaults when there is none. It is accepted
+  before or after the run mode. Files are never merged.
+- **Given** an override whose value is a list or a mapping, **when**
+  Bear applies it, **then** the whole list or section is replaced.
+  Settings next to it keep their values.
+- **Given** an override whose value is empty or `null`, **when** Bear
+  applies it, **then** the setting is as if the file left it out: it has
+  its default, and a list of rules is off.
+- **Given** the same setting overridden twice, **when** Bear applies
+  them, **then** the last one wins.
+- **Given** an override of a key Bear does not know, at any level,
+  **when** Bear runs, **then** it exits non-zero before any work
+  starts. The diagnostic names the override and the full path of the
+  key, and suggests the known key with the closest spelling when one is
+  close. The key is checked before the value is read.
+- **Given** an override whose value is not one of the setting's allowed
+  values, **when** Bear runs, **then** it exits non-zero before any work
+  starts. The diagnostic names the override and lists the allowed
+  values.
+- **Given** an override whose value is not valid YAML, **when** Bear
+  runs, **then** it exits non-zero before any work starts. The
+  diagnostic names the override.
+- **Given** a relative base directory given as an override, **when**
+  Bear runs, **then** it exits non-zero before any work starts. The
+  diagnostic names the override.
+- **Given** an override with no separator between the key and the
+  value, or with an empty key, **when** Bear runs, **then** the command
+  line is malformed.
+- **Given** an override that names a position in a list, **when** Bear
+  runs, **then** it exits non-zero before any work starts, as for a key
+  Bear does not know.
 
 What a file leaves out:
 

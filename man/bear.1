@@ -84,6 +84,12 @@ filtering, duplicate handling, and output formatting (see
 CONFIGURATION).
 Given before a subcommand it applies to that subcommand too.
 .TP
+\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]
+Override one configuration key for this run, on top of the file (see
+One\-off overrides under CONFIGURATION).
+May be repeated, and may be given before or after a subcommand.
+Not accepted with \f[CR]\-\-print\-compilers\f[R].
+.TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:
 \f[CR]compile_commands.json\f[R]).
@@ -661,6 +667,45 @@ build to have left dependency files on disk.
 The header extension set is fixed (the built\-in C\-family headers).
 Synthesized entries pass through duplicate detection like any other
 entry, so a header with a real compilation entry is not duplicated.
+.SS One\-off overrides
+\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R] changes one key for one run, for a
+CI line or an experiment, without editing the file.
+\f[I]KEY\f[R] is the dotted path of the key, as in
+\f[CR]filter.sources.exclude\f[R].
+It names a setting or a section, never a position in a list.
+\f[I]VALUE\f[R] is YAML, so a list is written
+\f[CR]\-\-set \(aqfilter.duplicates=[file]\(aq\f[R] and a mapping
+\f[CR]\-\-set \(aqfilter={missing_sources: keep}\(aq\f[R].
+.PP
+The override applies on top of the one file Bear found, or the file
+named with \f[CR]\-\-config\f[R], or the built\-in defaults when there
+is no file.
+Files are never merged.
+Given twice for the same key, the last one wins.
+.IP \(bu 2
+A list replaces the whole list in the file.
+A mapping replaces the whole section.
+Settings next to the key keep their values.
+.IP \(bu 2
+An empty value or \f[CR]null\f[R] removes the key, so the setting has
+its default and a list of rules is off:
+\f[CR]\-\-set filter.sources=null\f[R].
+.IP \(bu 2
+A relative path or pattern in an override starts from the directory Bear
+runs in, never from the directory of the file and never from
+\f[CR]base\f[R].
+To move the start for the file\(cqs own relative rules, set the base:
+\f[CR]\-\-set base=$PWD\f[R].
+.IP \(bu 2
+\f[CR]base\f[R] must be absolute, so \f[CR]\-\-set base=.\f[R] is an
+error.
+.IP \(bu 2
+An error about an override names it, as in
+\f[CR]\-\-set filter.sourcez\f[R], where an error about the file names
+the file.
+A key Bear does not know gets the same suggestion as in a file.
+A command line with no \f[CR]=\f[R], or with an empty key, is a usage
+error.
 .SH EXIT STATUS
 In combined and intercept mode, Bear ends the way the build ended.
 When the build exits on its own, Bear exits with the same code: 0 when
