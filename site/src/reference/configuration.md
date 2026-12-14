@@ -95,11 +95,19 @@ recognize:
 
 Default: no items (every compiler is recognized automatically).
 
-- **`recognize.match`**: a name (no `/`) or a path (has a `/`).
-  Required. A path need not exist on this machine, and cannot hold glob
-  characters. A name pattern is not supported yet and is an error. The
-  same text may not appear twice. A name matches a build that invokes
-  the compiler by that bare name.
+- **`recognize.match`**: a path (has a `/`), a name (no `/`), or a name
+  pattern (a name with a glob character: `*`, `?`, `[`). Required. A
+  path need not exist on this machine, and cannot hold glob characters.
+  A name matches the file name in any directory, so `my-gcc.sh` matches
+  `my-gcc.sh`, `./my-gcc.sh` and `/any/dir/my-gcc.sh`. On Windows it also
+  matches the name with a `.exe` suffix. A name pattern matches the file
+  name the same way, so `xtensa-*-elf-gcc` matches
+  `xtensa-esp32-elf-gcc`. A pattern that does not compile is an error.
+  The same text may not appear twice. When items overlap, the most
+  specific wins, in this order: a path (as written, then as resolved), a
+  name, a name pattern, and last the bare file name of a path, for a
+  build that spells only that name. Within one of these, the first item
+  in the file wins.
 - **`recognize.as`**: the compiler family. Required. The accepted values
   are the family ids listed on [Supported
   compilers](supported-compilers.md), which is generated from Bear's own

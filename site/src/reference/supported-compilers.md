@@ -66,10 +66,10 @@ does not match a known signature.
 
 ## `recognize` hints
 
-A `recognize:` item in the configuration names a compiler, by name or by
-path, and the `as` value (the family to parse it with). Reach for it
-when a compiler sits at a path or under a name the table below does not
-cover, or when a generic name is misclassified. The generic names `cc`
+A `recognize:` item in the configuration names a compiler, by name, by name
+pattern or by path, and the `as` value (the family to parse it with).
+Reach for it when a compiler sits at a path or under a name the table
+below does not cover, or when a generic name is misclassified. The generic names `cc`
 and `c++` are the usual reason to add an item, since not every custom
 build of GCC or Clang answers `--version` in a way the probe
 recognizes. To drop the entries of a tool instead, list it in

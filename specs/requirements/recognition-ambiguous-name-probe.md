@@ -1,6 +1,6 @@
 ---
 title: Disambiguate ambiguous compiler names by version probe
-status: accepted
+status: implemented
 ---
 
 ## Intent

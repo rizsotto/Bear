@@ -431,11 +431,18 @@ it intercepts every executed program regardless of this section.
 Use this section when a compiler is not recognized, or is recognized
 wrongly. The value is a list of items:
 
-- **match**: A name (no `/`) or a path (has a `/`). Required. A path
-need not exist on this machine. A path cannot hold glob characters
-(`*`, `?`, `[`). A name pattern is not supported yet and is an error.
-The same text may not appear twice. A name matches a build that invokes
-the compiler by that bare name.
+- **match**: A path (has a `/`), a name (no `/`), or a name pattern (a
+name with a glob character: `*`, `?`, `[`). Required. A path need not
+exist on this machine, and cannot hold glob characters. A name matches
+the file name in any directory, so `my-gcc.sh` matches `my-gcc.sh`,
+`./my-gcc.sh` and `/any/dir/my-gcc.sh`; on Windows it also matches the
+name with a `.exe` suffix. A name pattern matches the file name the same
+way, so `xtensa-*-elf-gcc` matches `xtensa-esp32-elf-gcc`. A pattern that
+does not compile is an error. The same text may not appear twice. When
+items overlap, the most specific wins, in this order: a path (as written,
+then as resolved), a name, a name pattern, and last the bare file name of
+a path, for a build that spells only that name. Within one of these, the
+first item in the file wins.
 - **as**: The compiler family. Required. The accepted values are the
 `as` names shown by `bear semantic --print-compilers`. A launcher is
 not a valid value, and Bear refuses the item. Launchers (`ccache`,

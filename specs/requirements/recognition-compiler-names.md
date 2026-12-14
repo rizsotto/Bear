@@ -1,6 +1,6 @@
 ---
 title: Recognize compiler names across toolchains
-status: accepted
+status: implemented
 ---
 
 ## Intent

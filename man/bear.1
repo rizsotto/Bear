@@ -479,15 +479,24 @@ Use this section when a compiler is not recognized, or is recognized
 wrongly.
 The value is a list of items:
 .IP \(bu 2
-\f[B]match\f[R]: A name (no \f[CR]/\f[R]) or a path (has a
-\f[CR]/\f[R]).
+\f[B]match\f[R]: A path (has a \f[CR]/\f[R]), a name (no \f[CR]/\f[R]),
+or a name pattern (a name with a glob character: \f[CR]*\f[R],
+\f[CR]?\f[R], \f[CR][\f[R]).
 Required.
-A path need not exist on this machine.
-A path cannot hold glob characters (\f[CR]*\f[R], \f[CR]?\f[R],
-\f[CR][\f[R]).
-A name pattern is not supported yet and is an error.
+A path need not exist on this machine, and cannot hold glob characters.
+A name matches the file name in any directory, so \f[CR]my\-gcc.sh\f[R]
+matches \f[CR]my\-gcc.sh\f[R], \f[CR]./my\-gcc.sh\f[R] and
+\f[CR]/any/dir/my\-gcc.sh\f[R]; on Windows it also matches the name with
+a \f[CR].exe\f[R] suffix.
+A name pattern matches the file name the same way, so
+\f[CR]xtensa\-*\-elf\-gcc\f[R] matches
+\f[CR]xtensa\-esp32\-elf\-gcc\f[R].
+A pattern that does not compile is an error.
 The same text may not appear twice.
-A name matches a build that invokes the compiler by that bare name.
+When items overlap, the most specific wins, in this order: a path (as
+written, then as resolved), a name, a name pattern, and last the bare
+file name of a path, for a build that spells only that name.
+Within one of these, the first item in the file wins.
 .IP \(bu 2
 \f[B]as\f[R]: The compiler family.
 Required.
