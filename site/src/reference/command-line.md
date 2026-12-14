@@ -44,7 +44,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 |---|---|
 | `intercept` | intercepts command execution |
 | `semantic` | detect semantics of command executions |
-| `config` | Print a starter bear.yml |
+| `config` | Print a starter bear.yml, or the effective configuration |
 | `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
 | `help` | Print this message or the help of the given subcommand(s) |
 
@@ -147,7 +147,7 @@ make -n | bear parse-sh
 
 ## bear config
 
-Print a starter bear.yml
+Print a starter bear.yml, or the effective configuration
 
 ```
 bear config <COMMAND>
@@ -158,6 +158,7 @@ bear config <COMMAND>
 | Command | Description |
 |---|---|
 | `init` | Print a starter bear.yml |
+| `show` | Print the effective configuration |
 | `help` | Print this message or the help of the given subcommand(s) |
 
 ### Options
@@ -178,6 +179,22 @@ bear config init
 
 | Flag | Description | Default |
 |---|---|---|
+| `-h, --help` | Print help | - |
+
+## bear config show
+
+Print the effective configuration
+
+```
+bear config show [OPTIONS]
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
 <!-- END GENERATED -->

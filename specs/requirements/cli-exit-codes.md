@@ -28,6 +28,8 @@ requirements.
 | semantic, parse-sh | the input is empty, or is understood even when the output is empty | `0` |
 | semantic, parse-sh | non-empty input in which nothing is understood | non-zero |
 | config | the starter configuration is printed | `0` |
+| config | the effective configuration is printed | `0` |
+| config | the configuration cannot be used | non-zero, nothing on standard output |
 
 Which command lines are malformed is owned by the mode requirements, for
 example [`input-events-format`](input-events-format.md)

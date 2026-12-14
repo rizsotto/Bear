@@ -19,6 +19,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear config init**
 
+**bear config show** [*OPTIONS*]
+
 
 # DESCRIPTION
 
@@ -262,6 +264,7 @@ initial working directory. Pass `-C` with the directory as it was on the
 other machine, or those entries carry the directory Bear runs in. `-C`
 is taken as written and is not checked. Write source filter rules and
 compiler paths in the configuration as the paths appear in the log.
+
 ## bear config init
 
 Prints a starter configuration file on standard output and exits. Save
@@ -279,6 +282,36 @@ what to change.
 Bear reads no configuration file and writes no file. `--config` and
 `--set` do not apply: naming a file or giving an override is a usage
 error.
+
+## bear config show
+
+Prints the configuration Bear would use for a run, as YAML, and exits.
+Bear reads the output back as the same configuration. It runs no build
+and writes no file.
+
+**bear config show** [**\-\-config** *FILE*] [**\-\-set** *KEY=VALUE*]...
+
+The first line is a comment that names the file and how Bear found it:
+named with `--config`, in the current directory, in a directory above
+it, or in the user configuration directory. With no file it says the
+built-in defaults apply. When relative paths in the file have a start
+directory, a second comment names it. Relative source rules print
+as Bear uses them, so they show as absolute paths.
+
+A trailing comment says where a value came from. `# default` marks a
+setting the file leaves out, and `# --set` marks one that an override
+set. A value from the file has no comment. Interception `mode` shows
+the default of this platform. A list of rules that is off, and a
+section that is not written, show as one comment line, such as
+`# tools: none`, `# sources: none`, `# recognize: none`, `# wrap: none`,
+`# socket: default` and `# headers: off`. `base` shows only when set.
+
+`--config` and `--set` work before or after `show`. A file that cannot
+be used, or an override that is wrong, is the same error as in every
+other mode, the exit status is non-zero, and standard output is empty.
+So `bear config show > /dev/null` checks a file without a build. Do not
+redirect the output onto the file Bear reads: the shell empties that
+file first.
 
 
 # OUTPUT
@@ -336,7 +369,8 @@ is written at all must say `schema: 5`; every section below it is
 optional. A key Bear does not know is an error. The message names the
 file and the full key, and suggests the closest known key when one is
 close. The example below shows every section. `bear config init` prints a starter
-file with every key in comments:
+file with every key in comments, and `bear config show` prints what Bear
+would use for a run:
 
 ```yaml
 schema: 5
@@ -656,6 +690,9 @@ no build is running, Bear ends by that signal on Unix and exits with
 If Bear exits 0, it published the output.
 
 `bear config init` exits 0 once it has printed the starter file.
+`bear config show` exits 0 once it has printed the configuration, and
+non-zero, with nothing on standard output, when the configuration cannot
+be used.
 
 In semantic mode, Bear exits 0 on success and non-zero when the analysis
 fails.
@@ -788,6 +825,12 @@ configurations without rebuilding:
 Start a configuration file:
 
     bear config init > bear.yml
+
+See what a run would use, or check a file without a build:
+
+    bear config show
+    bear --set 'filter.duplicates=[file]' config show
+    bear config show > /dev/null
 
 Recover a database from a dry run, without building:
 

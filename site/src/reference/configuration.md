@@ -10,7 +10,7 @@ canonical source for every key, accepted value, and default is the
 
 To start a file, run `bear config init > bear.yml`. It prints every key as
 a comment, with its default or an example, and `schema: 5` as the only live
-line.
+line. To see what Bear would use, run `bear config show`.
 
 ## Where the file is found
 
@@ -280,17 +280,24 @@ bear --set 'filter.duplicates=[file]' --set filter.missing_sources=keep -- make
 
 ## Checking what is actually in effect
 
-Bear logs its fully resolved configuration as YAML whenever `RUST_LOG`
-is set to `info` or a more verbose level:
+`bear config show` prints the configuration Bear would use for a run, as
+YAML, and runs no build:
 
 ```sh
-RUST_LOG=info bear -- true
+bear config show
+bear --set 'filter.duplicates=[file]' config show
 ```
 
-This is the same line whether the values came from a `bear.yml` or from
-built-in defaults, so it is the way to check what a given file actually
-changed on this machine, rather than working it out from the sections
-above.
+The first line names the file and how Bear found it. A trailing `# default`
+marks a setting the file leaves out, and `# --set` marks one that an
+override changed. A list of rules that is off shows as one comment line,
+such as `# tools: none`. Relative source rules show as absolute paths, and
+a comment names the directory they start from.
+
+A file Bear cannot use gives a non-zero exit status and empty standard
+output, so `bear config show > /dev/null` checks a file in CI. Do not
+redirect the output onto the file Bear reads: the shell empties that file
+first.
 
 See also: [How Bear works](../understanding/how-it-works.md) for the interception and
 semantic-analysis mechanism this configuration shapes, [Supported

@@ -14,6 +14,8 @@ bear \- generate a compilation database for Clang tooling
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear config init\f[R]
+.PP
+\f[B]bear config show\f[R] [\f[I]OPTIONS\f[R]]
 .SH DESCRIPTION
 Bear produces a JSON compilation database
 (\f[CR]compile_commands.json\f[R]).
@@ -284,8 +286,7 @@ or those entries carry the directory Bear runs in.
 \f[CR]\-C\f[R] is taken as written and is not checked.
 Write source filter rules and compiler paths in the configuration as the
 paths appear in the log.
-## bear config init
-.PP
+.SS bear config init
 Prints a starter configuration file on standard output and exits.
 Save it with a redirect:
 .IP
@@ -304,6 +305,44 @@ uncomments what to change.
 Bear reads no configuration file and writes no file.
 \f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] do not apply: naming a file
 or giving an override is a usage error.
+.SS bear config show
+Prints the configuration Bear would use for a run, as YAML, and exits.
+Bear reads the output back as the same configuration.
+It runs no build and writes no file.
+.PP
+\f[B]bear config show\f[R] [\f[B]\-\-config\f[R] \f[I]FILE\f[R]]
+[\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]]\&...
+.PP
+The first line is a comment that names the file and how Bear found it:
+named with \f[CR]\-\-config\f[R], in the current directory, in a
+directory above it, or in the user configuration directory.
+With no file it says the built\-in defaults apply.
+When relative paths in the file have a start directory, a second comment
+names it.
+Relative source rules print as Bear uses them, so they show as absolute
+paths.
+.PP
+A trailing comment says where a value came from.
+\f[CR]# default\f[R] marks a setting the file leaves out, and
+\f[CR]# \-\-set\f[R] marks one that an override set.
+A value from the file has no comment.
+Interception \f[CR]mode\f[R] shows the default of this platform.
+A list of rules that is off, and a section that is not written, show as
+one comment line, such as \f[CR]# tools: none\f[R],
+\f[CR]# sources: none\f[R], \f[CR]# recognize: none\f[R],
+\f[CR]# wrap: none\f[R], \f[CR]# socket: default\f[R] and
+\f[CR]# headers: off\f[R].
+\f[CR]base\f[R] shows only when set.
+.PP
+\f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] work before or after
+\f[CR]show\f[R].
+A file that cannot be used, or an override that is wrong, is the same
+error as in every other mode, the exit status is non\-zero, and standard
+output is empty.
+So \f[CR]bear config show > /dev/null\f[R] checks a file without a
+build.
+Do not redirect the output onto the file Bear reads: the shell empties
+that file first.
 .SH OUTPUT
 Bear writes a JSON compilation database conforming to the Clang JSON
 Compilation Database specification (see SEE ALSO): a JSON array of entry
@@ -364,7 +403,8 @@ The message names the file and the full key, and suggests the closest
 known key when one is close.
 The example below shows every section.
 \f[CR]bear config init\f[R] prints a starter file with every key in
-comments:
+comments, and \f[CR]bear config show\f[R] prints what Bear would use for
+a run:
 .IP
 .EX
 schema\f[B]:\f[R] 5
@@ -775,6 +815,9 @@ If Bear exits 0, it published the output.
 .PP
 \f[CR]bear config init\f[R] exits 0 once it has printed the starter
 file.
+\f[CR]bear config show\f[R] exits 0 once it has printed the
+configuration, and non\-zero, with nothing on standard output, when the
+configuration cannot be used.
 .PP
 In semantic mode, Bear exits 0 on success and non\-zero when the
 analysis fails.
@@ -924,6 +967,14 @@ Start a configuration file:
 .IP
 .EX
 bear config init > bear.yml
+.EE
+.PP
+See what a run would use, or check a file without a build:
+.IP
+.EX
+bear config show
+bear \-\-set \(aqfilter.duplicates=[file]\(aq config show
+bear config show > /dev/null
 .EE
 .PP
 Recover a database from a dry run, without building:
