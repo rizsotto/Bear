@@ -43,10 +43,10 @@ Splitting a `command`. Options considered:
   writes `command` with POSIX quoting on every platform, so a file Bear
   wrote would not read back the same on Windows. It also needs a second
   tokenizer.
-- POSIX shell words everywhere, with the tokenizer parse-sh mode uses.
-  Chosen. A `command` written with Windows quoting, as CMake writes on
-  Windows, loses its backslashes. That is a known limitation; an entry
-  with `arguments` is not affected.
+- POSIX shell words everywhere, the split the entry validator and the
+  tool filter already use. Chosen. A `command` written with Windows
+  quoting, as CMake writes on Windows, loses its backslashes. That is a
+  known limitation; an entry with `arguments` is not affected.
 
 An entry with both `arguments` and `command`. Clang tools accept it and
 use `arguments`. Bear already treats it as invalid when it reads the
@@ -76,4 +76,3 @@ invalid.
 - [output-env-derived-flags](../requirements/output-env-derived-flags.md), the flags an empty environment leaves out
 - [cli-and-config-design](cli-and-config-design.md), why unrecognized compilers are kept
 - [no-relative-directory-format](no-relative-directory-format.md), why the resolved directory is written
-- [parse-sh-single-tokenizer](parse-sh-single-tokenizer.md), the tokenizer that splits `command`

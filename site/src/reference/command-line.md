@@ -43,6 +43,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 | Command | Description |
 |---|---|
 | `intercept` | intercepts command execution |
+| `rewrite` | run Bear's pipeline on events or a compilation database |
 | `semantic` | detect semantics of command executions |
 | `config` | Print a starter bear.yml, or the effective configuration |
 | `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
@@ -89,6 +90,33 @@ bear intercept [OPTIONS] --output <FILE> -- <BUILD_COMMAND>...
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
+## bear rewrite
+
+run Bear's pipeline on events or a compilation database
+
+```
+bear rewrite [OPTIONS]
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-i, --input <FILE>` | Path of the compilation database or event file to read | `-` |
+| `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
+| `-a, --append` | Append result to an existing output file | - |
+| `--overwrite` | Overwrite an existing output file (the default) | - |
+| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
+| `-h, --help` | Print help | - |
+
+Reads a compilation database, or the event stream that `bear intercept` writes, and produces the compilation database. The input kind is told from its content, not its name, e.g.:
+
+```sh
+bear rewrite -i build/compile_commands.json
+```
+
 ## bear semantic
 
 detect semantics of command executions
@@ -101,17 +129,17 @@ bear semantic [OPTIONS]
 
 | Flag | Description | Default |
 |---|---|---|
-| `-i, --input <FILE>` | Path of the event file to read | `-` |
+| `-i, --input <FILE>` | Path of the compilation database or event file to read | `-` |
 | `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
 | `-a, --append` | Append result to an existing output file | - |
 | `--overwrite` | Overwrite an existing output file (the default) | - |
-| `--print-compilers` | Print the compilers Bear recognizes and exit | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
 | `-c, --config <FILE>` | Path of the config file | - |
 | `--set <KEY=VALUE>` | Override a configuration key | - |
+| `--print-compilers` | Print the compilers Bear recognizes and exit | - |
 | `-h, --help` | Print help | - |
 
-Reads the event stream that `bear intercept` (or a third-party producer) writes and produces the compilation database, e.g.:
+Reads the event stream that `bear intercept` (or a third-party producer) writes, or a compilation database, and produces the compilation database, e.g.:
 
 ```sh
 bear semantic --input events.json

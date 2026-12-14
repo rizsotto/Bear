@@ -1,6 +1,6 @@
 ---
 title: JSON compilation database output
-status: accepted
+status: implemented
 ---
 
 ## Intent

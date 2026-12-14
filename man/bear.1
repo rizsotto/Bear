@@ -9,6 +9,8 @@ bear \- generate a compilation database for Clang tooling
 \f[B]bear intercept\f[R] [\f[I]OPTIONS\f[R]] \-\-output \f[I]FILE\f[R]
 \-\- \f[I]BUILD_COMMAND\f[R]\&...
 .PP
+\f[B]bear rewrite\f[R] [\f[I]OPTIONS\f[R]]
+.PP
 \f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
@@ -48,12 +50,14 @@ Useful when the build is expensive and you want to run it once and
 process the events several times, for example to try different output
 configurations.
 .TP
-\f[B]Semantic mode\f[R]
-\f[CR]bear semantic\f[R] runs no build: it is a filter that reads an
+\f[B]Rewrite mode\f[R]
+\f[CR]bear rewrite\f[R] runs no build: it is a filter that reads an
 event stream (from \f[CR]bear intercept\f[R], or any producer of the
-documented event format) and writes the compilation database.
+documented event format), or a compilation database (from CMake, Ninja,
+Meson, or Bear itself), and writes the compilation database.
 Combine it with intercept mode to re\-generate the database without
 rebuilding.
+\f[CR]bear semantic\f[R] is its older name and still works.
 .TP
 \f[B]Parse\-sh mode\f[R]
 \f[CR]bear parse\-sh\f[R] produces the compilation database from shell
@@ -100,7 +104,7 @@ Path of the compilation database to write (default:
 \f[CR]compile_commands.json\f[R]).
 \f[CR]\-\f[R] is not accepted here, because in combined mode standard
 output belongs to the build.
-To stream the database, use \f[CR]bear semantic \-\-output \-\f[R] (see
+To stream the database, use \f[CR]bear rewrite \-\-output \-\f[R] (see
 COMMANDS).
 .TP
 \f[B]\-a, \-\-append\f[R]
@@ -136,18 +140,51 @@ analyzing them.
 Path of the event file to write.
 Required, and \f[CR]\-\f[R] is not accepted: the build owns standard
 output, and there is no default event\-file name.
-.SS bear semantic
-Reads an event stream and writes the compilation database.
+.SS bear rewrite
+Reads an event stream or a compilation database and writes the
+compilation database.
 It runs no build, so it behaves as a plain filter: diagnostics go to
 standard error, and both ends can be standard streams.
 .PP
-\f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
+\f[B]bear rewrite\f[R] [\f[I]OPTIONS\f[R]]
 .TP
 \f[B]\-i, \-\-input\f[R] \f[I]FILE\f[R]
-Path of the event file to read (default: \f[CR]\-\f[R], standard input).
+Path of the event file or compilation database to read (default:
+\f[CR]\-\f[R], standard input).
+Bear tells the two apart by the content, never by the file name: an
+input whose first non\-blank character is \f[CR][\f[R] is a compilation
+database, and any other input is an event stream.
 Any producer of a conforming event stream can pipe into it.
-When standard input is a terminal, or the stream turns out to be empty,
-a warning is printed on standard error.
+When standard input is a terminal, or the input turns out to be empty, a
+warning is printed on standard error.
+Bear reads each entry of a database as the compiler call it records, run
+in its \f[CR]directory\f[R], with no environment, and treats it like an
+intercepted call: a launcher is dropped, the \f[CR]recognize\f[R] hints
+apply, the flags are parsed, and the entries are rebuilt in the
+configured form.
+A \f[CR]command\f[R] is split as POSIX shell words.
+A relative \f[CR]directory\f[R] is taken against the folder that holds
+the input file, or the current directory for standard input, and the
+resolved directory is written.
+Flags the producer\(cqs compiler took from the environment do not show
+up.
+An entry whose compiler Bear does not recognize is kept as written, with
+its \f[CR]directory\f[R], \f[CR]file\f[R], arguments and
+\f[CR]output\f[R], apart from a launcher in front, which is dropped.
+It passes the source lists, the missing\-source check, duplicate
+detection and the path format like any other entry, and the
+\f[CR]filter.tools.exclude\f[R] list drops it by name.
+It gives no arguments to a header entry.
+This holds for database entries only: an unrecognized call in an event
+stream gives nothing.
+An entry with both \f[CR]arguments\f[R] and \f[CR]command\f[R], or with
+neither, is invalid.
+A database with some invalid entries is read without them, and the
+end\-of\-run warning counts them.
+A database that is not valid JSON is read up to the break, with a
+warning.
+A database that is an empty JSON array gives an empty database and a
+warning.
 .TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:
@@ -170,7 +207,6 @@ Bear does not check that sources exist: the missing\-source filter is
 off, whatever \f[CR]filter.missing_sources\f[R] says, and no diagnostic
 names it.
 Entries already in an \f[CR]\-\-append\f[R] output file are kept.
-Not accepted together with \f[CR]\-\-print\-compilers\f[R].
 Bear does not run a compiler to identify it.
 A \f[CR]cc\f[R], \f[CR]c++\f[R], or \f[CR]CC\f[R] with no configured
 family is parsed as Clang.
@@ -191,6 +227,16 @@ Leaving \f[CR]entry.fields.arguments.from_response_files\f[R] unset is
 fine: it runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
+.SS bear semantic
+The older name of \f[CR]bear rewrite\f[R], kept for a few releases.
+It takes the same options and reads the same input.
+It also takes \f[CR]\-\-print\-compilers\f[R], which prints the
+compilers Bear recognizes and exits.
+That option consults no configuration, so it is not accepted with
+\f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R] or
+\f[CR]\-\-no\-local\-lookups\f[R].
+.PP
+\f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
 .SS bear parse\-sh
 Produces the compilation database from shell command text, without
 running anything.
@@ -231,7 +277,7 @@ For a log from another machine, pass the directory as it was on the
 other machine (see \f[CR]\-\-no\-local\-lookups\f[R]).
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
-Same as in semantic mode.
+Same as in rewrite mode.
 In addition, Bear\(cqs own environment is not used: only a
 \f[CR]VAR=value\f[R] word in front of a command applies to that command.
 .PP
@@ -674,12 +720,12 @@ A relative \f[CR]file\f[R] is checked against the entry\(cqs
 A file that cannot be checked (for example, access to a parent directory
 is denied) counts as missing.
 The check runs when each entry is written, so in combined mode a file
-the build deletes after compiling it is usually kept, while in semantic
+the build deletes after compiling it is usually kept, while in rewrite
 and parse\-sh mode it is dropped.
 Entries read with \f[CR]\-\-append\f[R] are checked the same way, so
 \f[CR]bear \-\-append \-\- true\f[R] trims entries for files that are
 gone.
-The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear semantic\f[R]
+The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear rewrite\f[R]
 and \f[CR]bear parse\-sh\f[R] turns the check off, whatever this key
 says.
 .SS entry
@@ -709,7 +755,7 @@ With \f[CR]\-\-no\-local\-lookups\f[R] it is always off, and an explicit
 When off, an \f[CR]\(atfile\f[R] argument is recorded verbatim.
 A missing or unreadable file is left literal with a warning.
 Some build tools delete the file once the compile is done (Ninja does),
-so a later \f[CR]bear semantic\f[R] run may find it gone.
+so a later \f[CR]bear rewrite\f[R] run may find it gone.
 .IP \(bu 2
 \f[B]fields.arguments.from_environment\f[R]: Fold compiler environment
 variables that act as implicit flags into the arguments.
@@ -819,8 +865,14 @@ file.
 configuration, and non\-zero, with nothing on standard output, when the
 configuration cannot be used.
 .PP
-In semantic mode, Bear exits 0 on success and non\-zero when the
-analysis fails.
+In rewrite mode, Bear exits 0 on success and non\-zero when the analysis
+fails.
+It exits non\-zero when every non\-empty line of an event stream is
+rejected, and when a compilation database holds entries but no valid
+one, or breaks before its first entry.
+A database with at least one valid entry gives 0, even when no entry is
+written, and so does a database that is an empty JSON array, with a
+warning.
 .PP
 In parse\-sh mode, Bear exits 0 when the input could be parsed \- even
 when the database comes out empty because the text named no compiler
@@ -854,7 +906,7 @@ On Windows only Ctrl\-C and \f[CR]SIGTERM\f[R] are seen, and Bear waits
 for the build.
 .PP
 While no build runs, a signal aborts Bear.
-This covers semantic mode, parse\-sh mode, and the time Bear writes the
+This covers rewrite mode, parse\-sh mode, and the time Bear writes the
 output.
 Bear removes its temporary files, leaves an output file as it was, and
 ends by the signal.
@@ -959,8 +1011,15 @@ This allows trying output configurations without rebuilding:
 .IP
 .EX
 bear intercept \-\-output events.json \-\- make
-bear semantic \-\-input events.json
-bear \-\-config strict.yml semantic \-\-input events.json \-\-output strict.json
+bear rewrite \-\-input events.json
+bear \-\-config strict.yml rewrite \-\-input events.json \-\-output strict.json
+.EE
+.PP
+Apply Bear\(cqs filters and header entries to a database that CMake
+wrote, without building:
+.IP
+.EX
+bear \-\-set headers.from=siblings rewrite \-i build/compile_commands.json
 .EE
 .PP
 Start a configuration file:
