@@ -15,6 +15,7 @@ const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
+const CONFIG_SHOW_SUBCOMMAND: &str = "show";
 const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
 /// Default for `parse-sh`'s and `semantic`'s `--input`: the `-` sentinel,
 /// meaning standard input, so these non-executing modes read a pipe with no
@@ -54,6 +55,7 @@ pub enum Mode {
     ParseSh { input: ShScript, output: BuildSemantic },
     PrintCompilers,
     ConfigInit,
+    ConfigShow,
 }
 
 /// Represents the execution of a command.
@@ -125,6 +127,7 @@ impl fmt::Display for Mode {
             }
             Mode::PrintCompilers => write!(f, "Print Compilers"),
             Mode::ConfigInit => write!(f, "Config Init"),
+            Mode::ConfigShow => write!(f, "Config Show"),
         }
     }
 }
@@ -264,6 +267,7 @@ impl TryFrom<ArgMatches> for Mode {
             }
             Some((MODE_CONFIG_SUBCOMMAND, config_matches)) => match config_matches.subcommand() {
                 Some((CONFIG_INIT_SUBCOMMAND, _)) => Ok(Mode::ConfigInit),
+                Some((CONFIG_SHOW_SUBCOMMAND, _)) => Ok(Mode::ConfigShow),
                 _ => Err(ParseError::UnrecognizedSubcommand),
             },
             None => {
@@ -408,10 +412,15 @@ pub fn cli() -> Command {
         )
         .subcommand(
             Command::new(MODE_CONFIG_SUBCOMMAND)
-                .about("Print a starter bear.yml")
+                .about("Print a starter bear.yml, or the effective configuration")
                 .subcommand_required(true)
                 .arg_required_else_help(true)
-                .subcommand(Command::new(CONFIG_INIT_SUBCOMMAND).about("Print a starter bear.yml")),
+                .subcommand(Command::new(CONFIG_INIT_SUBCOMMAND).about("Print a starter bear.yml"))
+                .subcommand(
+                    Command::new(CONFIG_SHOW_SUBCOMMAND)
+                        .about("Print the effective configuration")
+                        .args(&[config_arg(), override_arg()]),
+                ),
         )
         .subcommand(
             Command::new(MODE_PARSE_SH_SUBCOMMAND)
@@ -1030,5 +1039,62 @@ mod test {
 
         let error = result.expect_err("config without a verb is a usage error");
         assert_eq!(error.exit_code(), 2);
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_config_show_call() {
+        let matches = cli().get_matches_from(vec!["bear", "config", "show"]);
+
+        let result = Arguments::try_from(matches);
+
+        assert_eq!(
+            result.unwrap(),
+            Arguments { config: None, local_lookups: true, overrides: vec![], mode: Mode::ConfigShow }
+        );
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_config_show_takes_the_config_and_the_overrides_at_any_level() {
+        let cases = [
+            vec!["bear", "-c", "a.yml", "--set", "x=1", "config", "show", "--set", "y=2"],
+            vec!["bear", "--set", "x=1", "config", "show", "-c", "a.yml", "--set", "y=2"],
+        ];
+
+        for execution in cases {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches).unwrap();
+
+            assert_eq!(result.config, Some("a.yml".to_string()), "case: {execution:?}");
+            assert_eq!(
+                result.overrides,
+                vec![("x".to_string(), "1".to_string()), ("y".to_string(), "2".to_string())],
+                "case: {execution:?}"
+            );
+            assert_eq!(result.mode, Mode::ConfigShow, "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-effective-configuration, cli-exit-codes
+    #[test]
+    fn test_config_show_names_the_config_once() {
+        let matches = cli().get_matches_from(vec!["bear", "-c", "a.yml", "config", "show", "-c", "b.yml"]);
+
+        let result = Arguments::try_from(matches);
+
+        assert!(matches!(result, Err(ParseError::ConfigGivenTwice)));
+    }
+
+    // Requirements: cli-effective-configuration, cli-exit-codes
+    #[test]
+    fn test_config_show_rejects_what_it_does_not_take() {
+        for execution in
+            [vec!["bear", "config", "-c", "a.yml", "show"], vec!["bear", "config", "show", "out.yml"]]
+        {
+            let result = cli().try_get_matches_from(execution.clone());
+
+            assert!(result.is_err(), "case: {execution:?}");
+        }
     }
 }

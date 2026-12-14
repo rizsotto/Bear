@@ -42,6 +42,9 @@ pub enum Mode {
     PrintCompilers,
     /// Print the starter configuration, then exit. Consults no config.
     ConfigInit,
+    /// Print the effective configuration, then exit. The text is ready: the
+    /// configuration loaded and validated like it does for every run mode.
+    ConfigShow(String),
 }
 
 impl Mode {
@@ -92,6 +95,10 @@ impl Mode {
         )?;
 
         match mode {
+            args::Mode::ConfigShow => {
+                log::debug!("Mode: print the effective configuration");
+                Ok(Self::ConfigShow(config::effective(&config, &origins)))
+            }
             args::Mode::Intercept { input, output } => {
                 log::debug!("Mode: intercept build and write events");
 
@@ -230,6 +237,10 @@ impl Mode {
             Self::ConfigInit => {
                 abort_on_termination(signals);
                 return Exit::Own(print_to_stdout(&config::starter()));
+            }
+            Self::ConfigShow(text) => {
+                abort_on_termination(signals);
+                return Exit::Own(print_to_stdout(&text));
             }
         };
         status.unwrap_or_else(|error| {

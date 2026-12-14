@@ -12,12 +12,25 @@ pub struct Loader {}
 /// The migration guide a schema 4 file is pointed to.
 const MIGRATION_GUIDE: &str = "https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html";
 
-/// Where a found file lives. A file in the user configuration directory
+/// How the file was found. A file in the user configuration directory
 /// belongs to no project, so it has nowhere to start relative paths from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Origin {
-    Project,
+    Named,
+    CurrentDir,
+    Parent,
     UserDir,
+}
+
+/// Where the value of a setting came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    /// The file and the overrides leave it out.
+    Default,
+    /// A one-off override set it.
+    Override,
+    /// The file set it.
+    File,
 }
 
 /// Where the configuration came from: the file, if any, and the keys that
@@ -25,7 +38,12 @@ enum Origin {
 #[derive(Debug)]
 pub struct Origins {
     file: Option<PathBuf>,
+    origin: Option<Origin>,
     cwd: PathBuf,
+    /// The directory relative paths in the file start from, when there is one.
+    start: Option<PathBuf>,
+    /// The key paths in the merged tree: the file, then the overrides.
+    present: Vec<String>,
     set_keys: Vec<String>,
 }
 
@@ -53,12 +71,65 @@ impl Origins {
         self.file.as_ref().map_or_else(|| String::from("configuration"), |path| path.display().to_string())
     }
 
+    /// The comment lines that open the effective configuration: the file and
+    /// how it was found, and where its relative paths start.
+    pub fn header(&self) -> String {
+        let mut header = match (&self.file, self.origin) {
+            (Some(file), Some(origin)) => {
+                let (shown, how) = match origin {
+                    Origin::Named => (file.display().to_string(), "named with --config"),
+                    Origin::CurrentDir => ("./bear.yml".to_string(), "found in the current directory"),
+                    Origin::Parent => {
+                        let dir = file.parent().unwrap_or(Path::new(""));
+                        let up = self.cwd.ancestors().position(|ancestor| ancestor == dir).unwrap_or(1);
+                        (
+                            format!("{}bear.yml", "../".repeat(up)),
+                            "found walking up from the current directory",
+                        )
+                    }
+                    Origin::UserDir => {
+                        (file.display().to_string(), "found in the user configuration directory")
+                    }
+                };
+                format!("# file: {shown} ({how})")
+            }
+            _ => String::from("# file: none (built-in defaults)"),
+        };
+        if let Some(start) = &self.start {
+            header.push_str(&format!("\n# relative paths start from: {}", start.display()));
+        }
+        header
+    }
+
+    /// Where the value at `key` came from. A key the merged tree lacks has
+    /// its default, also when an override removed it.
+    pub fn mark(&self, key: &str) -> Mark {
+        if !self.present.iter().any(|present| present == key) {
+            Mark::Default
+        } else if self.set_keys.iter().any(|set| covers(set, key)) {
+            Mark::Override
+        } else {
+            Mark::File
+        }
+    }
+
     /// The directory relative rules of the list at `key` start from. A list
     /// is replaced whole, so it came from an override exactly when an
     /// override key is `key` or a section around it. Such a list starts at
     /// the directory Bear runs in, not at the file.
     fn start_for<'a>(&'a self, key: &str, file_start: Option<&'a Path>) -> Option<&'a Path> {
         if self.set_keys.iter().any(|set| covers(set, key)) { Some(self.cwd.as_path()) } else { file_start }
+    }
+}
+
+/// The dotted paths of every key that holds a value. A list is one path.
+fn collect_paths(tree: &serde_json::Value, prefix: &str, found: &mut Vec<String>) {
+    if let serde_json::Value::Object(map) = tree {
+        for (name, value) in map.iter().filter(|(_, value)| !value.is_null()) {
+            let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}.{name}") };
+            collect_paths(value, &path, found);
+            found.push(path);
+        }
     }
 }
 
@@ -88,7 +159,7 @@ impl Loader {
         let cwd = context.current_directory.as_path();
         let file = if let Some(path) = filename {
             // A named file starts relative paths at its own directory, as a project file does.
-            Some((PathBuf::from(path), Origin::Project))
+            Some((PathBuf::from(path), Origin::Named))
         } else {
             let locations = Self::candidates(cwd, &|name| std::env::var_os(name));
             let found = Self::select(&locations, |path| {
@@ -123,8 +194,13 @@ impl Loader {
     /// is used; remaining locations are not consulted. A variable that is set
     /// to an empty value counts as unset.
     fn candidates(cwd: &Path, env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<(PathBuf, Origin)> {
-        let mut locations: Vec<(PathBuf, Origin)> =
-            cwd.ancestors().map(|dir| (dir.join("bear.yml"), Origin::Project)).collect();
+        let mut locations: Vec<(PathBuf, Origin)> = cwd
+            .ancestors()
+            .enumerate()
+            .map(|(up, dir)| {
+                (dir.join("bear.yml"), if up == 0 { Origin::CurrentDir } else { Origin::Parent })
+            })
+            .collect();
 
         let env = |name: &str| env(name).filter(|value| !value.is_empty());
         #[cfg(unix)]
@@ -166,7 +242,7 @@ impl Loader {
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
     pub fn from_file(path: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
         let cwd = std::env::current_dir().unwrap_or_default();
-        Self::read(path, Origin::Project, &cwd, local_lookups)
+        Self::read(path, Origin::Named, &cwd, local_lookups)
     }
 
     #[cfg(test)]
@@ -192,7 +268,10 @@ impl Loader {
         };
         let mut origins = Origins {
             file: file.as_ref().map(|(path, _)| path.clone()),
+            origin: file.as_ref().map(|(_, origin)| *origin),
             cwd: cwd.to_path_buf(),
+            start: None,
+            present: Vec::new(),
             set_keys: Vec::new(),
         };
         for (key, value) in overrides {
@@ -214,6 +293,7 @@ impl Loader {
         if let Some(headers) = tree.get_mut("headers").filter(|headers| headers.is_null()) {
             *headers = serde_json::Value::Object(Default::default());
         }
+        collect_paths(&tree, "", &mut origins.present);
         // `5` and `"5"` both pass the check; the typed struct wants the number.
         tree["schema"] = serde_json::Value::from(SUPPORTED_SCHEMA_VERSION);
         let mut main: Main = serde_json::from_value(tree)
@@ -237,6 +317,7 @@ impl Loader {
             log::info!("relative paths start from: {}", start.display());
         }
         anchor_source_rules(&mut main.filter.sources, starts);
+        origins.start = file_start;
         Ok((main, origins))
     }
 
@@ -1071,10 +1152,14 @@ mod discovery_tests {
         move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(value))
     }
 
-    fn project(dir: &[&str]) -> (PathBuf, Origin) {
+    fn project_as(dir: &[&str], origin: Origin) -> (PathBuf, Origin) {
         let mut parts = dir.to_vec();
         parts.push("bear.yml");
-        (at(&parts), Origin::Project)
+        (at(&parts), origin)
+    }
+
+    fn project(dir: &[&str]) -> (PathBuf, Origin) {
+        project_as(dir, Origin::Parent)
     }
 
     // Requirements: cli-configuration-file
@@ -1089,7 +1174,11 @@ mod discovery_tests {
 
         let result = Loader::candidates(&cwd, &env);
 
-        let mut expected = vec![project(&["p", "build"]), project(&["p"]), project(&[])];
+        let mut expected = vec![
+            project_as(&["p", "build"], Origin::CurrentDir),
+            project_as(&["p"], Origin::Parent),
+            project_as(&[], Origin::Parent),
+        ];
         if cfg!(windows) {
             for dir in [r"C:\local", r"C:\roaming"] {
                 expected.push((PathBuf::from(dir).join("bear.yml"), Origin::UserDir));
@@ -1163,24 +1252,24 @@ mod discovery_tests {
         let relative_base = Main { base: Some(PathBuf::from("rel")), ..Main::default() };
         let none = Main::default();
         let cases = [
-            ("file in a parent", &none, at(&["p", "bear.yml"]), Origin::Project, Some(at(&["p"]))),
+            ("file in a parent", &none, at(&["p", "bear.yml"]), Origin::Parent, Some(at(&["p"]))),
             (
                 "named, relative",
                 &none,
                 PathBuf::from("conf/bear.yml"),
-                Origin::Project,
+                Origin::Named,
                 Some(at(&["p", "build", "conf"])),
             ),
-            ("named, no directory", &none, PathBuf::from("bear.yml"), Origin::Project, Some(cwd.clone())),
-            ("named, dot dot", &none, PathBuf::from("../bear.yml"), Origin::Project, Some(at(&["p"]))),
+            ("named, no directory", &none, PathBuf::from("bear.yml"), Origin::Named, Some(cwd.clone())),
+            ("named, dot dot", &none, PathBuf::from("../bear.yml"), Origin::Named, Some(at(&["p"]))),
             ("user dir, no base", &none, at(&["u", "bear.yml"]), Origin::UserDir, None),
             ("user dir, base", &with_base, at(&["u", "bear.yml"]), Origin::UserDir, Some(at(&["base"]))),
-            ("project, base wins", &with_base, at(&["p", "bear.yml"]), Origin::Project, Some(at(&["base"]))),
+            ("project, base wins", &with_base, at(&["p", "bear.yml"]), Origin::Named, Some(at(&["base"]))),
             (
                 "relative base is ignored",
                 &relative_base,
                 at(&["p", "bear.yml"]),
-                Origin::Project,
+                Origin::Named,
                 Some(at(&["p"])),
             ),
         ];
@@ -1209,7 +1298,7 @@ mod discovery_tests {
         let path = write_config(&project, "bear.yml", RULES);
         let cwd = project.join("build");
 
-        let result = Loader::read(&path, Origin::Project, &cwd, true).unwrap();
+        let result = Loader::read(&path, Origin::Named, &cwd, true).unwrap();
 
         let start = project.to_string_lossy().into_owned();
         let sep = std::path::MAIN_SEPARATOR;
@@ -1282,7 +1371,14 @@ mod override_tests {
     }
 
     fn origins(file: Option<PathBuf>, set_keys: &[&str]) -> Origins {
-        Origins { file, cwd: at(&["cwd"]), set_keys: set_keys.iter().map(|key| key.to_string()).collect() }
+        Origins {
+            file,
+            origin: None,
+            cwd: at(&["cwd"]),
+            start: None,
+            present: Vec::new(),
+            set_keys: set_keys.iter().map(|key| key.to_string()).collect(),
+        }
     }
 
     // Requirements: cli-configuration-file
@@ -1489,7 +1585,7 @@ mod override_tests {
     ) -> Result<(Main, Origins), ConfigError> {
         let path = dir.join("bear.yml");
         std::fs::write(&path, yaml).unwrap();
-        Loader::assemble(Some((path, Origin::Project)), overrides, cwd, true)
+        Loader::assemble(Some((path, Origin::Named)), overrides, cwd, true)
     }
 
     // Requirements: cli-configuration-file
@@ -1642,5 +1738,104 @@ mod override_tests {
 
         let (main, _) = result.unwrap();
         assert_eq!(main.filter, Filter::default());
+    }
+
+    fn located(file: &Path, origin: Origin, cwd: &Path) -> Origins {
+        Origins {
+            file: Some(file.to_path_buf()),
+            origin: Some(origin),
+            cwd: cwd.to_path_buf(),
+            start: None,
+            present: Vec::new(),
+            set_keys: Vec::new(),
+        }
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_header_names_the_file_and_how_it_was_found() {
+        let cwd = at(&["p", "a", "b"]);
+        type Case<'a> = (&'a str, Origins, String);
+        let user = at(&["u", "bear.yml"]);
+        let cases: Vec<Case> = vec![
+            ("none", origins(None, &[]), "# file: none (built-in defaults)".to_string()),
+            (
+                "named",
+                located(Path::new("x/other.yml"), Origin::Named, &cwd),
+                "# file: x/other.yml (named with --config)".to_string(),
+            ),
+            (
+                "current",
+                located(&cwd.join("bear.yml"), Origin::CurrentDir, &cwd),
+                "# file: ./bear.yml (found in the current directory)".to_string(),
+            ),
+            (
+                "parent",
+                located(&at(&["p", "a", "bear.yml"]), Origin::Parent, &cwd),
+                "# file: ../bear.yml (found walking up from the current directory)".to_string(),
+            ),
+            (
+                "grandparent",
+                located(&at(&["p", "bear.yml"]), Origin::Parent, &cwd),
+                "# file: ../../bear.yml (found walking up from the current directory)".to_string(),
+            ),
+            (
+                "user",
+                located(&user, Origin::UserDir, &cwd),
+                format!("# file: {} (found in the user configuration directory)", user.display()),
+            ),
+        ];
+
+        for (case, sut, expected) in cases {
+            let result = sut.header();
+
+            assert_eq!(result, expected, "case: {case}");
+        }
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_header_names_the_start_directory_of_relative_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, sut) = assemble_file("schema: 5\n", &[], dir.path(), dir.path()).unwrap();
+
+        let result = sut.header();
+
+        let start = lexical_normalize(dir.path());
+        assert!(result.ends_with(&format!("\n# relative paths start from: {}", start.display())), "{result}");
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_mark_tells_default_override_and_file_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = "schema: 5\nfilter:\n  missing_sources: keep\n  duplicates: [file]\n";
+        let overrides = [pair("filter.duplicates", "[directory]"), pair("entry.fields.output", "false")];
+        let (_, sut) = assemble_file(file, &overrides, dir.path(), dir.path()).unwrap();
+        let cases = [
+            ("filter.missing_sources", Mark::File),
+            ("filter.duplicates", Mark::Override),
+            ("entry.fields.output", Mark::Override),
+            ("entry.fields.arguments.write_as", Mark::Default),
+            ("intercept.mode", Mark::Default),
+        ];
+
+        for (key, expected) in cases {
+            let result = sut.mark(key);
+
+            assert_eq!(result, expected, "case: {key}");
+        }
+    }
+
+    // Requirements: cli-effective-configuration
+    #[test]
+    fn test_mark_of_a_key_removed_by_an_override_is_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = "schema: 5\nfilter:\n  missing_sources: keep\n";
+
+        let (_, sut) =
+            assemble_file(file, &[pair("filter.missing_sources", "null")], dir.path(), dir.path()).unwrap();
+
+        assert_eq!(sut.mark("filter.missing_sources"), Mark::Default);
     }
 }

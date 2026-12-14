@@ -58,8 +58,8 @@
 //! ```
 
 // Re-Export the types and the loader module content.
-pub use loader::{ConfigError, Loader};
-pub use render::starter;
+pub use loader::{ConfigError, Loader, Mark, Origins};
+pub use render::{effective, starter};
 pub(crate) use source_rule::SourceRule;
 pub use types::*;
 mod keys;
