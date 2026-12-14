@@ -18,6 +18,10 @@ everything after `--` is the build command, passed through untouched.
   text, such as a build's dry-run output or a saved build log, without
   running anything.
 
+`bear config init` is not a run mode. It prints a starter `bear.yml` to
+standard output and does nothing else. Save it with `bear config init >
+bear.yml`.
+
 See [How Bear works](../understanding/how-it-works.md) for the mechanism
 behind capture and analysis, [Configure Bear](configuration.md) for every
 key the `-c`/`--config` file accepts, and [Exit status](exit-status.md)
@@ -40,6 +44,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 |---|---|
 | `intercept` | intercepts command execution |
 | `semantic` | detect semantics of command executions |
+| `config` | Print a starter bear.yml |
 | `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
 | `help` | Print this message or the help of the given subcommand(s) |
 
@@ -139,5 +144,40 @@ Parses the text a build system prints in dry-run mode and writes the compilation
 ```sh
 make -n | bear parse-sh
 ```
+
+## bear config
+
+Print a starter bear.yml
+
+```
+bear config <COMMAND>
+```
+
+### Subcommands
+
+| Command | Description |
+|---|---|
+| `init` | Print a starter bear.yml |
+| `help` | Print this message or the help of the given subcommand(s) |
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-h, --help` | Print help | - |
+
+## bear config init
+
+Print a starter bear.yml
+
+```
+bear config init
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-h, --help` | Print help | - |
 
 <!-- END GENERATED -->

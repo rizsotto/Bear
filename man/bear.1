@@ -12,6 +12,8 @@ bear \- generate a compilation database for Clang tooling
 \f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
+.PP
+\f[B]bear config init\f[R]
 .SH DESCRIPTION
 Bear produces a JSON compilation database
 (\f[CR]compile_commands.json\f[R]).
@@ -282,6 +284,26 @@ or those entries carry the directory Bear runs in.
 \f[CR]\-C\f[R] is taken as written and is not checked.
 Write source filter rules and compiler paths in the configuration as the
 paths appear in the log.
+## bear config init
+.PP
+Prints a starter configuration file on standard output and exits.
+Save it with a redirect:
+.IP
+.EX
+bear config init > bear.yml
+.EE
+.PP
+\f[B]bear config init\f[R]
+.PP
+Only \f[CR]schema: 5\f[R] is live.
+Every other key appears as a comment: the settings at their defaults,
+and the lists of rules as examples.
+Saved as is, the file means the built\-in defaults, so the user
+uncomments what to change.
+.PP
+Bear reads no configuration file and writes no file.
+\f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] do not apply: naming a file
+or giving an override is a usage error.
 .SH OUTPUT
 Bear writes a JSON compilation database conforming to the Clang JSON
 Compilation Database specification (see SEE ALSO): a JSON array of entry
@@ -340,7 +362,9 @@ section below it is optional.
 A key Bear does not know is an error.
 The message names the file and the full key, and suggests the closest
 known key when one is close.
-The example below shows every section:
+The example below shows every section.
+\f[CR]bear config init\f[R] prints a starter file with every key in
+comments:
 .IP
 .EX
 schema\f[B]:\f[R] 5
@@ -749,6 +773,9 @@ signal on Unix and exits with \f[CR]0xC000013A\f[R] on Windows.
 .PP
 If Bear exits 0, it published the output.
 .PP
+\f[CR]bear config init\f[R] exits 0 once it has printed the starter
+file.
+.PP
 In semantic mode, Bear exits 0 on success and non\-zero when the
 analysis fails.
 .PP
@@ -891,6 +918,12 @@ This allows trying output configurations without rebuilding:
 bear intercept \-\-output events.json \-\- make
 bear semantic \-\-input events.json
 bear \-\-config strict.yml semantic \-\-input events.json \-\-output strict.json
+.EE
+.PP
+Start a configuration file:
+.IP
+.EX
+bear config init > bear.yml
 .EE
 .PP
 Recover a database from a dry run, without building:

@@ -12,6 +12,7 @@ transform data report whether Bear understood its input.
 | `bear semantic` | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. |
 | `bear parse-sh` | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
 | `bear semantic --print-compilers` | Always `0`. |
+| `bear config init` | `0` once the starter file is printed. |
 | `bear --help` (or a subcommand's `--help`) | Always `0`. |
 | A malformed invocation (unknown flag, missing build command) | Non-zero (`2`), reported before anything runs. |
 

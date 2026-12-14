@@ -8,6 +8,10 @@ states its default, so a key you do not write keeps that value. The
 canonical source for every key, accepted value, and default is the
 [`bear(1)` man page][manpage] CONFIGURATION section.
 
+To start a file, run `bear config init > bear.yml`. It prints every key as
+a comment, with its default or an example, and `schema: 5` as the only live
+line.
+
 ## Where the file is found
 
 Without `--config`, Bear searches for `bear.yml` in the current working

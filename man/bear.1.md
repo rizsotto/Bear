@@ -17,6 +17,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear parse-sh** [*OPTIONS*]
 
+**bear config init**
+
 
 # DESCRIPTION
 
@@ -260,6 +262,24 @@ initial working directory. Pass `-C` with the directory as it was on the
 other machine, or those entries carry the directory Bear runs in. `-C`
 is taken as written and is not checked. Write source filter rules and
 compiler paths in the configuration as the paths appear in the log.
+## bear config init
+
+Prints a starter configuration file on standard output and exits. Save
+it with a redirect:
+
+    bear config init > bear.yml
+
+**bear config init**
+
+Only `schema: 5` is live. Every other key appears as a comment: the
+settings at their defaults, and the lists of rules as examples. Saved
+as is, the file means the built-in defaults, so the user uncomments
+what to change.
+
+Bear reads no configuration file and writes no file. `--config` and
+`--set` do not apply: naming a file or giving an override is a usage
+error.
+
 
 # OUTPUT
 
@@ -315,7 +335,8 @@ named with `--config`. Without one, built-in defaults apply. A file that
 is written at all must say `schema: 5`; every section below it is
 optional. A key Bear does not know is an error. The message names the
 file and the full key, and suggests the closest known key when one is
-close. The example below shows every section:
+close. The example below shows every section. `bear config init` prints a starter
+file with every key in comments:
 
 ```yaml
 schema: 5
@@ -634,6 +655,8 @@ no build is running, Bear ends by that signal on Unix and exits with
 
 If Bear exits 0, it published the output.
 
+`bear config init` exits 0 once it has printed the starter file.
+
 In semantic mode, Bear exits 0 on success and non-zero when the analysis
 fails.
 
@@ -761,6 +784,10 @@ configurations without rebuilding:
     bear intercept --output events.json -- make
     bear semantic --input events.json
     bear --config strict.yml semantic --input events.json --output strict.json
+
+Start a configuration file:
+
+    bear config init > bear.yml
 
 Recover a database from a dry run, without building:
 
