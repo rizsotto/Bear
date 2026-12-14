@@ -2417,6 +2417,176 @@ fn listing_compilers_reads_no_configuration_file() -> Result<()> {
     Ok(())
 }
 
+// bear-7lb.6: discovery walk-up and relative paths.
+
+const BUILD_LOG: &str =
+    "gcc -c ../src/main.c\ngcc -c ../src/test/u.c\ngcc -c ../gen/x.c\ngcc -c ../other/src/test/o.c\n";
+
+/// Runs `bear parse-sh` in `<test dir>/build` on `BUILD_LOG`. The user
+/// configuration directories point inside the test directory. No source
+/// exists, so a configuration must set `missing_sources: keep` to keep entries.
+fn run_in_build_dir(
+    env: &TestEnvironment,
+    extra_args: &[&str],
+    xdg: Option<&str>,
+) -> Result<std::process::Output> {
+    let build = env.test_dir().join("build");
+    std::fs::create_dir_all(&build)?;
+    std::fs::write(build.join("build.log"), BUILD_LOG)?;
+    let home = env.test_dir().join("home");
+    std::fs::create_dir_all(&home)?;
+
+    let mut cmd = env.command_bear();
+    cmd.current_dir(&build)
+        .env("RUST_LOG", "info")
+        .env("HOME", &home)
+        .env("LOCALAPPDATA", home.join("local"))
+        .env("APPDATA", home.join("roaming"));
+    match xdg {
+        Some(value) => cmd.env("XDG_CONFIG_HOME", value),
+        None => cmd.env_remove("XDG_CONFIG_HOME"),
+    };
+    cmd.args(extra_args).args(["parse-sh", "-i", "build.log"]);
+    Ok(cmd.output()?)
+}
+
+fn build_files(env: &TestEnvironment) -> Result<Vec<String>> {
+    let path = env.test_dir().join("build").join("compile_commands.json");
+    let db: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let mut files: Vec<String> = db
+        .as_array()
+        .map(|entries| entries.iter().filter_map(|e| e["file"].as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    files.sort();
+    Ok(files)
+}
+
+fn stderr_of(result: &std::process::Output) -> String {
+    String::from_utf8_lossy(&result.stderr).into_owned()
+}
+
+const EXCLUDE_TEST_AND_GEN: &str =
+    "schema: 5\nfilter:\n  missing_sources: keep\n  sources:\n    exclude: [./src/test, 'gen/*.c']\n";
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn config_in_a_parent_is_found_and_relative_rules_start_there() -> Result<()> {
+    let env = TestEnvironment::new("config_parent_found")?;
+    write_at(&env.test_dir().join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+
+    let result = run_in_build_dir(&env, &[], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../other/src/test/o.c", "../src/main.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+fn nearest_config_wins_over_a_parent() -> Result<()> {
+    let env = TestEnvironment::new("config_nearest_wins")?;
+    write_at(&env.test_dir().join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+    write_at(&env.test_dir().join("build/bear.yml"), KEEP_MISSING)?;
+
+    let result = run_in_build_dir(&env, &[], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?.len(), 4, "the parent file must not be merged in");
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(unix)]
+fn config_found_walking_up_wins_over_the_user_directory() -> Result<()> {
+    let env = TestEnvironment::new("config_parent_over_xdg")?;
+    let xdg = env.test_dir().join("xdg");
+    write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
+    write_at(&xdg.join("bear.yml"), DROP_MISSING)?;
+
+    let result = run_in_build_dir(&env, &[], Some(xdg.to_str().unwrap()))?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?.len(), 4);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn named_config_starts_relative_rules_at_its_own_directory() -> Result<()> {
+    let env = TestEnvironment::new("config_named_anchor")?;
+    // From the build directory this would be `../../src/test`, outside the test directory.
+    write_at(
+        &env.test_dir().join("build/conf/bear.yml"),
+        "schema: 5\nfilter:\n  missing_sources: keep\n  sources:\n    exclude: [../../src/test]\n",
+    )?;
+
+    let result = run_in_build_dir(&env, &["--config", "conf/bear.yml"], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../other/src/test/o.c", "../src/main.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+fn base_replaces_the_directory_of_the_file() -> Result<()> {
+    let env = TestEnvironment::new("config_base_anchor")?;
+    let other = std::fs::canonicalize(env.test_dir())?.join("other");
+    write_at(
+        &env.test_dir().join("bear.yml"),
+        &format!(
+            "schema: 5\nbase: '{}'\nfilter:\n  missing_sources: keep\n  sources:\n    exclude: [./src/test]\n",
+            other.display()
+        ),
+    )?;
+
+    let result = run_in_build_dir(&env, &[], None)?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../src/main.c", "../src/test/u.c"]);
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(unix)]
+fn user_directory_file_with_a_relative_rule_needs_a_base() -> Result<()> {
+    let env = TestEnvironment::new("config_user_dir_relative")?;
+    let xdg = env.test_dir().join("xdg");
+    write_at(&xdg.join("bear.yml"), EXCLUDE_TEST_AND_GEN)?;
+
+    let result = run_in_build_dir(&env, &[], Some(xdg.to_str().unwrap()))?;
+
+    assert!(!result.status.success());
+    let stderr = stderr_of(&result);
+    assert!(stderr.contains("xdg/bear.yml"), "{stderr}");
+    assert!(stderr.contains("filter.sources.exclude[0]") && stderr.contains("base"), "{stderr}");
+    assert!(!env.file_exists("build/compile_commands.json"));
+    Ok(())
+}
+
+// Requirements: cli-configuration-file, output-source-filter
+#[test]
+#[cfg(unix)]
+fn user_directory_file_with_a_base_starts_relative_rules_there() -> Result<()> {
+    let env = TestEnvironment::new("config_user_dir_base")?;
+    let xdg = env.test_dir().join("xdg");
+    write_at(
+        &xdg.join("bear.yml"),
+        &format!(
+            "schema: 5\nbase: '{}'\nfilter:\n  missing_sources: keep\n  sources:\n    exclude: [./src/test]\n",
+            std::fs::canonicalize(env.test_dir())?.display()
+        ),
+    )?;
+
+    let result = run_in_build_dir(&env, &[], Some(xdg.to_str().unwrap()))?;
+
+    assert!(result.status.success(), "{}", stderr_of(&result));
+    assert_eq!(build_files(&env)?, vec!["../gen/x.c", "../other/src/test/o.c", "../src/main.c"]);
+    Ok(())
+}
+
 // bear-7lb.4: schema 5 diagnostics.
 
 // Requirements: cli-configuration-file

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use super::source_rule::anchor;
 use super::validation::validate_loaded;
-use super::{Main, SUPPORTED_SCHEMA_VERSION, keys};
+use super::{Main, SUPPORTED_SCHEMA_VERSION, SourceFilter, keys};
+use crate::lexical::lexical_normalize;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -9,6 +11,14 @@ pub struct Loader {}
 
 /// The migration guide a schema 4 file is pointed to.
 const MIGRATION_GUIDE: &str = "https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html";
+
+/// Where a found file lives. A file in the user configuration directory
+/// belongs to no project, so it has nowhere to start relative paths from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Origin {
+    Project,
+    UserDir,
+}
 
 impl Loader {
     /// Loads the configuration from the specified file or the default locations.
@@ -26,18 +36,20 @@ impl Loader {
         filename: &Option<String>,
         local_lookups: bool,
     ) -> Result<(Main, Option<PathBuf>), ConfigError> {
+        let cwd = context.current_directory.as_path();
         if let Some(path) = filename {
-            // If the configuration file is specified, use it.
+            // A named file starts relative paths at its own directory, as a project file does.
             let path = PathBuf::from(path);
-            Ok((Self::from_file(&path, local_lookups)?, Some(path)))
+            Ok((Self::read(&path, Origin::Project, cwd, local_lookups)?, Some(path)))
         } else {
-            // Otherwise, try to find the configuration file in the default locations.
-            let locations = Self::file_locations(context);
-            for location in locations {
-                log::debug!("Checking configuration file: {}", location.display());
-                if location.exists() {
-                    return Ok((Self::from_file(location.as_path(), local_lookups)?, Some(location)));
-                }
+            let locations = Self::candidates(cwd, &|name| std::env::var_os(name));
+            let found = Self::select(&locations, |path| {
+                log::debug!("Checking configuration file: {}", path.display());
+                // An entry that is not a directory is the file, even a dangling link: reading it fails loudly.
+                path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())
+            });
+            if let Some((path, origin)) = found {
+                return Ok((Self::read(&path, origin, cwd, local_lookups)?, Some(path)));
             }
             // If the configuration file is not found, return the default configuration.
             log::debug!("Configuration file not found. Using the default configuration.");
@@ -45,10 +57,11 @@ impl Loader {
         }
     }
 
-    /// The default locations searched for the configuration file.
+    /// The locations searched for the configuration file, nearest first.
     ///
     /// The search order is:
-    /// - the current working directory
+    /// - the current working directory, then each directory above it up to
+    ///   the file system root
     /// - on Unix:
     ///   - `$XDG_CONFIG_HOME` if set, else `$HOME/.config`
     ///   - `<above>/Bear/`
@@ -59,35 +72,31 @@ impl Loader {
     ///   - `%APPDATA%\Bear`
     ///
     /// Each directory is probed for a `bear.yml` file. The first existing file
-    /// is used; remaining locations are not consulted.
-    fn file_locations(context: &intercept_supervisor::context::Context) -> Vec<PathBuf> {
-        let mut locations: Vec<PathBuf> = Vec::new();
+    /// is used; remaining locations are not consulted. A variable that is set
+    /// to an empty value counts as unset.
+    fn candidates(cwd: &Path, env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<(PathBuf, Origin)> {
+        let mut locations: Vec<(PathBuf, Origin)> =
+            cwd.ancestors().map(|dir| (dir.join("bear.yml"), Origin::Project)).collect();
 
-        locations.push(context.current_directory.clone().join("bear.yml"));
-
+        let env = |name: &str| env(name).filter(|value| !value.is_empty());
         #[cfg(unix)]
         {
-            let base = std::env::var_os("XDG_CONFIG_HOME")
-                .filter(|v| !v.is_empty())
+            let base = env("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("HOME")
-                        .filter(|v| !v.is_empty())
-                        .map(|home| PathBuf::from(home).join(".config"))
-                });
+                .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".config")));
             if let Some(dir) = base {
-                locations.push(dir.join("bear.yml"));
-                locations.push(dir.join("Bear").join("bear.yml"));
+                locations.push((dir.join("bear.yml"), Origin::UserDir));
+                locations.push((dir.join("Bear").join("bear.yml"), Origin::UserDir));
             }
         }
 
         #[cfg(windows)]
         {
             for var in &["LOCALAPPDATA", "APPDATA"] {
-                if let Some(value) = std::env::var_os(var).filter(|v| !v.is_empty()) {
+                if let Some(value) = env(var) {
                     let dir = PathBuf::from(value);
-                    locations.push(dir.join("bear.yml"));
-                    locations.push(dir.join("Bear").join("bear.yml"));
+                    locations.push((dir.join("bear.yml"), Origin::UserDir));
+                    locations.push((dir.join("Bear").join("bear.yml"), Origin::UserDir));
                 }
             }
         }
@@ -97,22 +106,45 @@ impl Loader {
         locations
     }
 
-    /// Loads the configuration from the specified file.
+    /// The first candidate that is a file. A broken file is still the one
+    /// found: the search never skips it.
+    fn select(locations: &[(PathBuf, Origin)], is_file: impl Fn(&Path) -> bool) -> Option<(PathBuf, Origin)> {
+        locations.iter().find(|(path, _)| is_file(path)).cloned()
+    }
+
+    /// Loads the configuration from the specified file. Relative paths in it
+    /// start from the directory of the file, or from `base` when it is set.
+    #[cfg(test)]
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
     pub fn from_file(path: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        Self::read(path, Origin::Project, &cwd, local_lookups)
+    }
+
+    #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
+    fn read(path: &Path, origin: Origin, cwd: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
         log::info!("Loading configuration file: {}", path.display());
 
         let content = std::fs::read_to_string(path)
             .map_err(|source| ConfigError::FileAccess { path: path.to_path_buf(), source })?;
 
-        Self::from_text(&content, path, local_lookups)
+        let mut main = Self::from_text(&content, path)?;
+
+        let start = start_directory(&main, path, origin, cwd);
+        validate_loaded(&main, local_lookups, start.as_deref())
+            .map_err(|source| ConfigError::ValidationError { path: path.to_path_buf(), source })?;
+        if let Some(start) = &start {
+            log::info!("relative paths start from: {}", start.display());
+            anchor_source_rules(&mut main.filter.sources, start);
+        }
+        Ok(main)
     }
 
     /// Reads the file in three passes: the YAML, then the schema (so an old
     /// file gets the migration error, not an unknown key), then the keys
     /// and the typed structs.
     #[allow(clippy::result_large_err, reason = "config loading runs once at startup")]
-    fn from_text(content: &str, path: &Path, local_lookups: bool) -> Result<Main, ConfigError> {
+    fn from_text(content: &str, path: &Path) -> Result<Main, ConfigError> {
         let file = || path.to_path_buf();
 
         let mut tree: serde_json::Value = serde_saphyr::from_str(content)
@@ -138,13 +170,29 @@ impl Loader {
         // `5` and `"5"` both pass the check; the typed struct wants the number.
         tree["schema"] = serde_json::Value::from(SUPPORTED_SCHEMA_VERSION);
 
-        let content: Main = serde_json::from_value(tree)
-            .map_err(|source| ConfigError::InvalidStructure { path: file(), source })?;
+        serde_json::from_value(tree).map_err(|source| ConfigError::InvalidStructure { path: file(), source })
+    }
+}
 
-        validate_loaded(&content, local_lookups)
-            .map_err(|source| ConfigError::ValidationError { path: file(), source })?;
+/// The directory relative paths in the file start from: `base` when it is a
+/// usable absolute path, else the directory of the file. A file found in the
+/// user configuration directory has no such directory.
+fn start_directory(main: &Main, path: &Path, origin: Origin, cwd: &Path) -> Option<PathBuf> {
+    if let Some(base) = main.base.as_ref().filter(|base| base.is_absolute()) {
+        return Some(lexical_normalize(base));
+    }
+    if origin == Origin::UserDir {
+        return None;
+    }
+    let parent = path.parent().unwrap_or(Path::new(""));
+    Some(lexical_normalize(&cwd.join(parent)))
+}
 
-        Ok(content)
+/// Rewrites the relative source rules to absolute ones, so the output filter
+/// never sees a relative rule.
+fn anchor_source_rules(sources: &mut SourceFilter, start: &Path) {
+    for item in sources.include.iter_mut().chain(sources.exclude.iter_mut()) {
+        *item = anchor(item, start);
     }
 }
 
@@ -812,5 +860,211 @@ headers:
   from: dependency-files
 "#,
         );
+    }
+}
+
+/// Discovery and relative paths (bear-7lb.6).
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" })
+    }
+
+    fn at(parts: &[&str]) -> PathBuf {
+        parts.iter().fold(root(), |path, part| path.join(part))
+    }
+
+    fn env_of(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
+        let pairs = pairs.to_vec();
+        move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(value))
+    }
+
+    fn project(dir: &[&str]) -> (PathBuf, Origin) {
+        let mut parts = dir.to_vec();
+        parts.push("bear.yml");
+        (at(&parts), Origin::Project)
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_candidates_walk_up_to_the_root_then_the_user_directory() {
+        let cwd = at(&["p", "build"]);
+        let env = if cfg!(windows) {
+            env_of(&[("LOCALAPPDATA", r"C:\local"), ("APPDATA", r"C:\roaming")])
+        } else {
+            env_of(&[("XDG_CONFIG_HOME", "/xdg")])
+        };
+
+        let result = Loader::candidates(&cwd, &env);
+
+        let mut expected = vec![project(&["p", "build"]), project(&["p"]), project(&[])];
+        if cfg!(windows) {
+            for dir in [r"C:\local", r"C:\roaming"] {
+                expected.push((PathBuf::from(dir).join("bear.yml"), Origin::UserDir));
+                expected.push((PathBuf::from(dir).join("Bear").join("bear.yml"), Origin::UserDir));
+            }
+        } else {
+            expected.push((PathBuf::from("/xdg/bear.yml"), Origin::UserDir));
+            expected.push((PathBuf::from("/xdg/Bear/bear.yml"), Origin::UserDir));
+        }
+        assert_eq!(result, expected);
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    #[cfg(unix)]
+    fn test_candidates_user_directory_variables() {
+        type Case = (&'static str, Vec<(&'static str, &'static str)>, Vec<&'static str>);
+        let cases: Vec<Case> = vec![
+            ("xdg wins over home", vec![("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")], vec!["/x"]),
+            ("home when xdg is unset", vec![("HOME", "/h")], vec!["/h/.config"]),
+            ("empty xdg is unset", vec![("XDG_CONFIG_HOME", ""), ("HOME", "/h")], vec!["/h/.config"]),
+            ("empty home is unset", vec![("HOME", "")], vec![]),
+            ("nothing set", vec![], vec![]),
+            (
+                "same directory twice",
+                vec![("XDG_CONFIG_HOME", "/h/.config"), ("HOME", "/h")],
+                vec!["/h/.config"],
+            ),
+        ];
+
+        for (case, pairs, dirs) in cases {
+            let result = Loader::candidates(&at(&["p"]), &env_of(&pairs));
+
+            let user: Vec<PathBuf> = result
+                .iter()
+                .filter(|(_, origin)| *origin == Origin::UserDir)
+                .map(|(path, _)| path.clone())
+                .collect();
+            let expected: Vec<PathBuf> = dirs
+                .iter()
+                .flat_map(|dir| {
+                    [PathBuf::from(dir).join("bear.yml"), PathBuf::from(dir).join("Bear/bear.yml")]
+                })
+                .collect();
+            assert_eq!(user, expected, "case: {case}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_select_takes_the_first_file_that_exists() {
+        let locations = vec![project(&["p", "build"]), project(&["p"]), project(&[])];
+        let cases = [
+            ("nearest", vec![project(&["p", "build"]).0, project(&["p"]).0], Some(project(&["p", "build"]))),
+            ("parent only", vec![project(&["p"]).0, project(&[]).0], Some(project(&["p"]))),
+            ("none", vec![], None),
+        ];
+
+        for (case, files, expected) in cases {
+            let result = Loader::select(&locations, |path| files.iter().any(|file| file == path));
+
+            assert_eq!(result, expected, "case: {case}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_start_directory() {
+        let cwd = at(&["p", "build"]);
+        let with_base = Main { base: Some(at(&["b", "..", "base"])), ..Main::default() };
+        let relative_base = Main { base: Some(PathBuf::from("rel")), ..Main::default() };
+        let none = Main::default();
+        let cases = [
+            ("file in a parent", &none, at(&["p", "bear.yml"]), Origin::Project, Some(at(&["p"]))),
+            (
+                "named, relative",
+                &none,
+                PathBuf::from("conf/bear.yml"),
+                Origin::Project,
+                Some(at(&["p", "build", "conf"])),
+            ),
+            ("named, no directory", &none, PathBuf::from("bear.yml"), Origin::Project, Some(cwd.clone())),
+            ("named, dot dot", &none, PathBuf::from("../bear.yml"), Origin::Project, Some(at(&["p"]))),
+            ("user dir, no base", &none, at(&["u", "bear.yml"]), Origin::UserDir, None),
+            ("user dir, base", &with_base, at(&["u", "bear.yml"]), Origin::UserDir, Some(at(&["base"]))),
+            ("project, base wins", &with_base, at(&["p", "bear.yml"]), Origin::Project, Some(at(&["base"]))),
+            (
+                "relative base is ignored",
+                &relative_base,
+                at(&["p", "bear.yml"]),
+                Origin::Project,
+                Some(at(&["p"])),
+            ),
+        ];
+
+        for (case, main, path, origin, expected) in cases {
+            let result = start_directory(main, &path, origin, &cwd);
+
+            assert_eq!(result, expected, "case: {case}");
+        }
+    }
+
+    fn write_config(dir: &Path, name: &str, yaml: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, yaml).unwrap();
+        path
+    }
+
+    const RULES: &str = "schema: 5\nfilter:\n  sources:\n    exclude: [./src/test, 'gen/*.c', third_party, '**/x', moc_*.cpp]\n";
+
+    // Requirements: cli-configuration-file, output-source-filter
+    #[test]
+    fn test_read_starts_relative_rules_at_the_directory_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().canonicalize().unwrap();
+        let path = write_config(&project, "bear.yml", RULES);
+        let cwd = project.join("build");
+
+        let result = Loader::read(&path, Origin::Project, &cwd, true).unwrap();
+
+        let start = project.to_string_lossy().into_owned();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            result.filter.sources.exclude,
+            vec![
+                project.join("src").join("test").to_string_lossy().into_owned(),
+                format!("{}{sep}*.c", glob::Pattern::escape(&project.join("gen").to_string_lossy())),
+                "third_party".to_string(),
+                "**/x".to_string(),
+                "moc_*.cpp".to_string(),
+            ],
+            "start: {start}"
+        );
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_read_a_user_directory_file_needs_a_base_for_relative_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().canonicalize().unwrap();
+        let base = user.join("proj");
+        let with_base = format!("{}base: {}\n", RULES, base.to_str().unwrap().replace('\\', "/"));
+        let without = write_config(&user, "a/bear.yml", RULES);
+        let with = write_config(&user, "b/bear.yml", &with_base);
+
+        let failed = Loader::read(&without, Origin::UserDir, &user, true).unwrap_err().to_string();
+        let worked = Loader::read(&with, Origin::UserDir, &user, true).unwrap();
+
+        assert!(failed.contains("a") && failed.contains("bear.yml"), "{failed}");
+        assert!(failed.contains("filter.sources.exclude[0]") && failed.contains("set base"), "{failed}");
+        assert_eq!(worked.filter.sources.exclude[0], base.join("src").join("test").to_string_lossy());
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn test_read_a_user_directory_file_without_relative_rules_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().canonicalize().unwrap();
+        let path =
+            write_config(&user, "bear.yml", "schema: 5\nfilter:\n  sources:\n    exclude: [third_party]\n");
+
+        let result = Loader::read(&path, Origin::UserDir, &user, true);
+
+        assert!(result.is_ok(), "{result:?}");
     }
 }

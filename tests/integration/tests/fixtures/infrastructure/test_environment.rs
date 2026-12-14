@@ -34,6 +34,18 @@ impl TestEnvironment {
         let test_dir = tempfile::TempDir::new()
             .with_context(|| format!("Failed to create temp dir for test: {}", test_name))?;
 
+        // Bear searches the parents of its working directory for `bear.yml`,
+        // so a stray file above the test directory would change every result.
+        if let Some(stray) =
+            test_dir.path().ancestors().map(|dir| dir.join("bear.yml")).find(|file| file.is_file())
+        {
+            anyhow::bail!(
+                "{} would be read by every test of {}; remove it or move the temporary directory",
+                stray.display(),
+                test_name
+            );
+        }
+
         let preserve_on_failure = std::env::var("BEAR_TEST_PRESERVE_FAILURES")
             .map(|v| v == "1" || v.to_lowercase() == "true")
             .unwrap_or(false);

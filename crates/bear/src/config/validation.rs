@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::SourceRule;
+use super::source_rule::{anchor, needs_start};
 use super::types::*;
+use std::path::Path;
 use thiserror::Error;
 
 /// Trait for validating configuration objects
@@ -26,6 +28,10 @@ pub enum ValidationError {
     GlobInPath { key: &'static str, idx: usize, item: String },
     #[error("{what} is not supported yet")]
     NotSupportedYet { what: String },
+    #[error(
+        "{key}[{idx}]: '{item}' is relative, and a file in the user configuration directory has no project to start from; set base or write an absolute path"
+    )]
+    RelativeWithoutBase { key: &'static str, idx: usize, item: String },
     #[error("{key}[{idx}]: '{item}' is a pattern or a name; the include list takes paths only")]
     SourceRuleNotPath { key: &'static str, idx: usize, item: String },
     #[error("{key}[{idx}]: '{item}' is not a valid pattern: {message}")]
@@ -54,13 +60,18 @@ pub enum ValidationError {
 
 /// Validates a loaded configuration. With `local_lookups` off (the input
 /// comes from another machine) the settings that read this machine's files
-/// are rejected. All problems are reported together.
-pub(super) fn validate_loaded(config: &Main, local_lookups: bool) -> Result<(), ValidationError> {
+/// are rejected. All problems are reported together. `start` is the
+/// directory relative paths in the file start from, when there is one.
+pub(super) fn validate_loaded(
+    config: &Main,
+    local_lookups: bool,
+    start: Option<&Path>,
+) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
     if !local_lookups {
         extend_with(&mut errors, reject_local_file_settings(config));
     }
-    extend_with(&mut errors, Main::validate(config));
+    extend_with(&mut errors, validate_main(config, start));
     collapse(errors)
 }
 
@@ -90,24 +101,28 @@ impl Validator<Main> for Main {
     type Error = ValidationError;
 
     fn validate(config: &Main) -> Result<(), Self::Error> {
-        let mut errors = Vec::new();
-
-        if let Some(base) = config.base.as_ref().filter(|base| !base.is_absolute()) {
-            errors.push(ValidationError::BaseNotAbsolute { path: base.display().to_string() });
-        }
-        extend_with(&mut errors, check_hints(&config.recognize));
-        extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
-        extend_with(&mut errors, check_not_supported_yet(config));
-        extend_with(&mut errors, check_source_rules(&config.filter.sources));
-        extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
-        extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
-        extend_with(&mut errors, Paths::validate(&config.entry.paths));
-        if matches!(config.headers, Some(Headers { from: None })) {
-            errors.push(ValidationError::HeadersWithoutFrom);
-        }
-
-        collapse(errors)
+        validate_main(config, None)
     }
+}
+
+fn validate_main(config: &Main, start: Option<&Path>) -> Result<(), ValidationError> {
+    let mut errors = Vec::new();
+
+    if let Some(base) = config.base.as_ref().filter(|base| !base.is_absolute()) {
+        errors.push(ValidationError::BaseNotAbsolute { path: base.display().to_string() });
+    }
+    extend_with(&mut errors, check_hints(&config.recognize));
+    extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
+    extend_with(&mut errors, check_not_supported_yet(config));
+    extend_with(&mut errors, check_source_rules(&config.filter.sources, start));
+    extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
+    extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
+    extend_with(&mut errors, Paths::validate(&config.entry.paths));
+    if matches!(config.headers, Some(Headers { from: None })) {
+        errors.push(ValidationError::HeadersWithoutFrom);
+    }
+
+    collapse(errors)
 }
 
 /// The report socket needs UNIX sockets, and its directory must not depend on where Bear starts.
@@ -185,8 +200,9 @@ fn check_not_supported_yet(config: &Main) -> Result<(), ValidationError> {
 }
 
 /// The include list holds paths. Both lists hold well-formed rules, and no
-/// path is in both. Relative paths wait for bear-7lb.6, which anchors them.
-fn check_source_rules(sources: &SourceFilter) -> Result<(), ValidationError> {
+/// path is in both. A relative rule is joined to `start` first, so `/p/src`
+/// and `./src` collide. Without a start a relative rule is an error.
+fn check_source_rules(sources: &SourceFilter, start: Option<&Path>) -> Result<(), ValidationError> {
     let mut errors = Vec::new();
     let mut paths: [Vec<std::path::PathBuf>; 2] = [Vec::new(), Vec::new()];
     let lists = [
@@ -199,24 +215,22 @@ fn check_source_rules(sources: &SourceFilter) -> Result<(), ValidationError> {
                 errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}]") });
                 continue;
             }
-            match SourceRule::parse(item) {
+            let text = match (needs_start(item), start) {
+                (false, _) => item.clone(),
+                (true, Some(start)) => anchor(item, start),
+                (true, None) => {
+                    errors.push(ValidationError::RelativeWithoutBase { key, idx, item: item.clone() });
+                    continue;
+                }
+            };
+            match SourceRule::parse(&text) {
                 Err(error) => errors.push(ValidationError::BadSourcePattern {
                     key,
                     idx,
                     item: item.clone(),
                     message: error.to_string(),
                 }),
-                Ok(SourceRule::Path(path)) if !path.is_absolute() => {
-                    errors.push(ValidationError::NotSupportedYet {
-                        what: format!("{key}[{idx}]: '{item}' is relative; a relative path"),
-                    });
-                }
                 Ok(SourceRule::Path(path)) => paths[list].push(path),
-                Ok(SourceRule::Pattern { with_separator: true, .. }) if !is_absolute_pattern(item) => {
-                    errors.push(ValidationError::NotSupportedYet {
-                        what: format!("{key}[{idx}]: the relative pattern '{item}'"),
-                    });
-                }
                 Ok(_) if paths_only => {
                     errors.push(ValidationError::SourceRuleNotPath { key, idx, item: item.clone() });
                 }
@@ -228,11 +242,6 @@ fn check_source_rules(sources: &SourceFilter) -> Result<(), ValidationError> {
         errors.push(ValidationError::SourcePathInBothLists { path: path.display().to_string() });
     }
     collapse(errors)
-}
-
-/// A pattern with a separator is anchored when it starts at the root or with `**`.
-fn is_absolute_pattern(item: &str) -> bool {
-    std::path::Path::new(item).is_absolute() || item.starts_with("**")
 }
 
 fn check_duplicates(fields: &[OutputFields]) -> Result<(), ValidationError> {
@@ -527,11 +536,11 @@ mod tests {
             ),
             ("dot", sources(&["."], &[]), Some("is relative")),
             ("dot dot", sources(&[], &[".."]), Some("is relative")),
-            ("relative pattern with a slash", sources(&[], &["src/*.c"]), Some("not supported yet")),
+            ("relative pattern with a slash", sources(&[], &["src/*.c"]), Some("'src/*.c' is relative")),
         ];
 
         for (case, filter, expected) in cases {
-            let result = check_source_rules(&filter);
+            let result = check_source_rules(&filter, None);
 
             match (result, expected) {
                 (Ok(()), None) => {}
@@ -542,6 +551,51 @@ mod tests {
                 (other, _) => panic!("{case}: unexpected {other:?}"),
             }
         }
+    }
+
+    // Requirements: output-source-filter, cli-configuration-file
+    #[test]
+    #[cfg(unix)]
+    fn test_check_source_rules_with_a_start() {
+        fn sources(include: &[&str], exclude: &[&str]) -> SourceFilter {
+            SourceFilter {
+                include: include.iter().map(|item| item.to_string()).collect(),
+                exclude: exclude.iter().map(|item| item.to_string()).collect(),
+            }
+        }
+
+        let cases: Vec<(&str, SourceFilter, Option<&str>)> = vec![
+            ("relative paths", sources(&["./src"], &["src/test", "../lib"]), None),
+            ("relative pattern", sources(&[], &["gen/*.c"]), None),
+            ("relative include pattern", sources(&["gen/*.c"], &[]), Some("filter.sources.include[0]")),
+            ("absolute and relative collide", sources(&["/p/src"], &["./src"]), Some("'/p/src'")),
+            ("two relative collide", sources(&["./src"], &["src/"]), Some("'/p/src'")),
+        ];
+
+        for (case, filter, expected) in cases {
+            let result = check_source_rules(&filter, Some(Path::new("/p")));
+
+            match (result, expected) {
+                (Ok(()), None) => {}
+                (Err(error), Some(text)) => {
+                    let message = error.to_string();
+                    assert!(message.contains(text), "{case}: {message}");
+                }
+                (other, _) => panic!("{case}: unexpected {other:?}"),
+            }
+        }
+    }
+
+    // Requirements: output-source-filter, cli-configuration-file
+    #[test]
+    #[cfg(unix)]
+    fn test_check_source_rules_with_glob_characters_in_the_start() {
+        let filter =
+            SourceFilter { include: vec!["./src".to_string()], exclude: vec!["./src/test".to_string()] };
+
+        let result = check_source_rules(&filter, Some(Path::new("/tmp/p[1]")));
+
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[test]

@@ -10,11 +10,16 @@
 //! The default configuration file name is `bear.yml`.
 //!
 //! The configuration file location is searched in the following order:
-//! 1. The current working directory
+//! 1. The current working directory, then each directory above it up to
+//!    the file system root
 //! 2. The local configuration directory of the user
 //! 3. The configuration directory of the user
 //! 4. The local configuration directory of the application
 //! 5. The configuration directory of the application
+//!
+//! Relative paths in the file start from the directory that holds it, or
+//! from `base` when that is set. A file in a user configuration directory
+//! has no such directory and needs `base` for relative paths.
 //!
 //! ```yaml
 //! schema: 5
