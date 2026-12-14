@@ -9,7 +9,6 @@
 use crate::fixtures::*;
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::path::Path;
 
 const VERB: &str = "rewrite";
 
@@ -168,10 +167,9 @@ fn other_keys_are_ignored_and_no_output_entry_carries_them() -> Result<()> {
     env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
     let mut recognized = compile(&env, "a.c");
     recognized["extra"] = json!("x");
-    let mut kept = iccarm_entry(&env);
-    kept["file"] = json!("b.c");
-    kept["extra"] = json!({ "nested": true });
-    write_database(&env, "db.json", &[recognized, kept])?;
+    let mut other = compile(&env, "b.c");
+    other["extra"] = json!({ "nested": true });
+    write_database(&env, "db.json", &[recognized, other])?;
 
     env.run_bear_success(&[VERB, "-i", "db.json", "-o", "out.json"])?;
 
@@ -323,56 +321,38 @@ fn a_database_that_bear_wrote_reads_back_the_same() -> Result<()> {
     Ok(())
 }
 
-// Requirements: input-compilation-database
-#[test]
-fn an_unrecognized_compiler_is_kept_as_written() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_arguments")?;
-    env.create_source_files(&[("a.c", "")])?;
-    write_database(&env, "db.json", &[iccarm_entry(&env)])?;
+const WARNING: &str = "entries of unrecognized compilers were dropped";
 
-    env.run_bear_success(&[VERB, "-i", "db.json", "-o", "out.json"])?;
-
-    assert_eq!(entries_of(&env, "out.json")?, vec![iccarm_entry(&env)]);
-    Ok(())
+fn hint(env: &TestEnvironment) -> Result<String> {
+    let config = env.create_config("schema: 5\nrecognize:\n  - match: iccarm\n    as: gcc\n")?;
+    Ok(config.to_str().unwrap().to_string())
 }
 
-// Requirements: input-compilation-database
-#[test]
-fn an_unrecognized_compiler_with_a_command_is_written_in_the_configured_form() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_command")?;
-    env.create_source_files(&[("a.c", "")])?;
-    let entry = json!({
-        "directory": directory(&env),
+fn iccarm_variants(env: &TestEnvironment) -> Vec<Value> {
+    let with_command = json!({
+        "directory": directory(env),
         "file": "a.c",
         "command": "iccarm --cpu 'Cortex M4' a.c -o a.o",
         "output": "a.o"
     });
-    write_database(&env, "db.json", &[entry])?;
-
-    env.run_bear_success(&[VERB, "-i", "db.json", "-o", "out.json"])?;
-
-    let expected = json!({
-        "directory": directory(&env),
-        "file": "a.c",
-        "arguments": ["iccarm", "--cpu", "Cortex M4", "a.c", "-o", "a.o"],
-        "output": "a.o"
-    });
-    assert_eq!(entries_of(&env, "out.json")?, vec![expected]);
-    Ok(())
+    let mut with_launcher = iccarm_entry(env);
+    with_launcher["arguments"] = json!(["ccache", "iccarm", "--cpu", "Cortex-M4", "a.c", "-o", "a.o"]);
+    vec![iccarm_entry(env), with_command, with_launcher]
 }
 
 // Requirements: input-compilation-database
 #[test]
-fn a_launcher_before_an_unrecognized_compiler_is_dropped() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_launcher")?;
+fn an_unrecognized_compiler_gives_no_entry() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_unrecognized")?;
     env.create_source_files(&[("a.c", "")])?;
-    let mut entry = iccarm_entry(&env);
-    entry["arguments"] = json!(["ccache", "iccarm", "--cpu", "Cortex-M4", "a.c", "-o", "a.o"]);
-    write_database(&env, "db.json", &[entry])?;
+    for (index, entry) in iccarm_variants(&env).into_iter().enumerate() {
+        let (db, out) = (format!("db{index}.json"), format!("out{index}.json"));
+        write_database(&env, &db, &[entry])?;
 
-    env.run_bear_success(&[VERB, "-i", "db.json", "-o", "out.json"])?;
+        env.run_bear_success(&[VERB, "-i", &db, "-o", &out])?;
 
-    assert_eq!(entries_of(&env, "out.json")?, vec![iccarm_entry(&env)]);
+        assert!(entries_of(&env, &out)?.is_empty(), "variant {index}");
+    }
     Ok(())
 }
 
@@ -381,30 +361,35 @@ fn a_launcher_before_an_unrecognized_compiler_is_dropped() -> Result<()> {
 fn a_hint_makes_the_compiler_recognized() -> Result<()> {
     let env = TestEnvironment::new("rewrite_hint")?;
     env.create_source_files(&[("a.c", "")])?;
-    // The entry has no `output`: only a parsed `-o` gives the entry one.
     let mut entry = iccarm_entry(&env);
-    entry["arguments"] = json!(["iccarm", "-c", "a.c", "-o", "a.o"]);
+    entry["arguments"] = json!(["ccache", "iccarm", "-c", "a.c", "-o", "a.o"]);
     entry.as_object_mut().unwrap().remove("output");
     write_database(&env, "db.json", &[entry])?;
-    let config = env.create_config("schema: 5\nrecognize:\n  - match: iccarm\n    as: gcc\n")?;
+    let config = hint(&env)?;
 
-    env.run_bear_success(&[VERB, "-i", "db.json", "-o", "kept.json"])?;
-    env.run_bear_success(&["--config", config.to_str().unwrap(), VERB, "-i", "db.json", "-o", "hint.json"])?;
+    env.run_bear_success(&["--config", &config, VERB, "-i", "db.json", "-o", "out.json"])?;
 
-    assert!(entries_of(&env, "kept.json")?[0].get("output").is_none());
-    assert_eq!(entries_of(&env, "hint.json")?[0]["output"], json!("a.o"));
+    let expected = json!({
+        "directory": directory(&env),
+        "file": "a.c",
+        "arguments": ["iccarm", "-c", "a.c", "-o", "a.o"],
+        "output": "a.o"
+    });
+    assert_eq!(entries_of(&env, "out.json")?, vec![expected]);
     Ok(())
 }
 
 // Requirements: input-compilation-database, output-tool-filter
 #[test]
-fn the_tool_exclude_list_drops_an_unrecognized_compiler() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_excluded")?;
+fn the_tool_exclude_list_drops_a_hinted_compiler() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_hinted_excluded")?;
     env.create_source_files(&[("a.c", "")])?;
-    let mut ccached = iccarm_entry(&env);
-    ccached["arguments"] = json!(["ccache", "iccarm", "a.c"]);
-    write_database(&env, "db.json", &[iccarm_entry(&env), ccached, compile(&env, "a.c")])?;
-    let config = env.create_config("schema: 5\nfilter:\n  tools:\n    exclude: [iccarm]\n")?;
+    let mut hinted = iccarm_entry(&env);
+    hinted["arguments"] = json!(["iccarm", "-c", "a.c"]);
+    write_database(&env, "db.json", &[hinted, compile(&env, "a.c")])?;
+    let config = env.create_config(
+        "schema: 5\nrecognize:\n  - match: iccarm\n    as: gcc\nfilter:\n  tools:\n    exclude: [iccarm]\n",
+    )?;
 
     env.run_bear_success(&["--config", config.to_str().unwrap(), VERB, "-i", "db.json", "-o", "out.json"])?;
 
@@ -414,41 +399,41 @@ fn the_tool_exclude_list_drops_an_unrecognized_compiler() -> Result<()> {
 
 // Requirements: input-compilation-database
 #[test]
-fn an_unrecognized_compiler_is_dropped_when_its_source_is_missing() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_missing_source")?;
-    write_database(&env, "db.json", &[iccarm_entry(&env)])?;
+fn dropped_unrecognized_entries_are_counted_in_one_warning() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_unrecognized_warning")?;
+    env.create_source_files(&[("a.c", "")])?;
+    let mut entries = iccarm_variants(&env);
+    entries.push(compile(&env, "a.c"));
+    write_database(&env, "db.json", &entries)?;
 
-    env.run_bear_success(&[VERB, "-i", "db.json", "-o", "out.json"])?;
+    let result = env.run_bear(&[VERB, "-i", "db.json", "-o", "out.json"])?;
 
-    assert!(entries_of(&env, "out.json")?.is_empty());
-    Ok(())
-}
-
-// Requirements: input-compilation-database, output-header-entries
-#[test]
-fn an_unrecognized_compiler_gives_no_arguments_to_a_header_entry() -> Result<()> {
-    let env = TestEnvironment::new("rewrite_kept_header_donor")?;
-    env.create_source_files(&[("a.c", ""), ("a.h", ""), ("lib/b.c", ""), ("lib/b.h", "")])?;
-    let kept = iccarm_entry(&env);
-    let recognized = json!({
-        "directory": directory(&env),
-        "file": "lib/b.c",
-        "arguments": ["gcc", "-c", "lib/b.c"]
-    });
-    write_database(&env, "db.json", &[kept, recognized])?;
-    let config = env.create_config("schema: 5\nheaders:\n  from: siblings\n")?;
-
-    env.run_bear_success(&["--config", config.to_str().unwrap(), VERB, "-i", "db.json", "-o", "out.json"])?;
-
-    let files: Vec<Value> = entries_of(&env, "out.json")?.iter().map(|entry| entry["file"].clone()).collect();
-    assert!(files.contains(&json!("lib/b.h")), "{files:?}");
-    assert!(!files.iter().any(|file| Path::new(file.as_str().unwrap()).ends_with("a.h")), "{files:?}");
+    result.assert_success()?;
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c")]);
+    let stderr = result.stderr();
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
+    assert!(stderr.contains("3 entries of unrecognized compilers"), "{stderr}");
+    assert!(stderr.contains("recognize"), "{stderr}");
     Ok(())
 }
 
 // Requirements: input-compilation-database
 #[test]
-fn an_unrecognized_compiler_in_an_events_file_gives_no_entry() -> Result<()> {
+fn no_warning_when_no_unrecognized_entry_was_dropped() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_no_unrecognized_warning")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    let result = env.run_bear(&[VERB, "-i", "db.json", "-o", "out.json"])?;
+
+    result.assert_success()?;
+    assert!(!result.stderr().contains(WARNING), "{}", result.stderr());
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn an_unrecognized_compiler_in_an_events_file_gives_no_entry_and_no_warning() -> Result<()> {
     let env = TestEnvironment::new("rewrite_events_unrecognized")?;
     let event = json!({
         "executable": "iccarm",
@@ -458,9 +443,22 @@ fn an_unrecognized_compiler_in_an_events_file_gives_no_entry() -> Result<()> {
     });
     env.create_source_files(&[("a.c", ""), ("events.json", &event.to_string())])?;
 
-    env.run_bear_success(&[VERB, "-i", "events.json", "-o", "out.json"])?;
+    let result = env.run_bear(&[VERB, "-i", "events.json", "-o", "out.json"])?;
 
+    result.assert_success()?;
     assert!(entries_of(&env, "out.json")?.is_empty());
+    assert!(!result.stderr().contains(WARNING), "{}", result.stderr());
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn a_capture_prints_no_warning_for_a_program_that_is_not_a_compiler() -> Result<()> {
+    let env = TestEnvironment::new("capture_no_unrecognized_warning")?;
+
+    let result = env.run_bear(&["--output", "out.json", "--", "true"])?;
+
+    assert!(!result.stderr().contains(WARNING), "{}", result.stderr());
     Ok(())
 }
 

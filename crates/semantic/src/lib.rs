@@ -66,7 +66,7 @@ pub use interpreters::compilers::compiler_recognition::{
     CompilerHints, CompilerRecognizer, HintError, ProgramMatcher,
 };
 pub use interpreters::compilers::identity::SpellingError;
-pub use interpreters::compilers::{is_launcher_name, launcher_prefix_len, print_compilers};
+pub use interpreters::compilers::{is_launcher_name, print_compilers};
 pub use interpreters::matchers::{is_c_family_source, is_header_file, looks_like_a_source_file};
 
 use intercept::Execution;

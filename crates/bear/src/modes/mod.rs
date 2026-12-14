@@ -637,18 +637,6 @@ mod impls {
         })
     }
 
-    /// The entry written for a database entry whose compiler is not
-    /// recognized: the call as written, without its launcher, in the
-    /// directory the call ran in.
-    pub(super) fn kept_entry(
-        execution: intercept::Execution,
-        entry: output::clang::Entry,
-    ) -> output::clang::Entry {
-        let launcher = semantic::launcher_prefix_len(&execution.arguments);
-        let arguments = execution.arguments[launcher..].to_vec();
-        output::clang::Entry::kept(entry.file, arguments, execution.working_dir, entry.output)
-    }
-
     /// Represents the input reader to be the source: an event file or a
     /// compilation database, told apart by content.
     ///
@@ -1056,8 +1044,8 @@ mod impls {
         /// Transform the candidates into what the output writes, and write it
         /// into the target file (with the right format).
         ///
-        /// An event that is not a compiler call gives nothing. A database entry
-        /// that is not one is kept as written.
+        /// A call or entry that is not a recognized compiler call gives nothing.
+        /// A dropped database entry is counted, for the warning at the end.
         fn write_all(self, candidates: impl Iterator<Item = Candidate>) -> Result<AtomicFile, DynError> {
             let stats = self.statistics();
 
@@ -1069,14 +1057,24 @@ mod impls {
                 match self.interpreter.recognize(execution) {
                     semantic::RecognizeResult::Recognized(recognized) => {
                         stats.semantic_commands_received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        Some(output::Product::Recognized(recognized))
+                        Some(recognized)
                     }
                     semantic::RecognizeResult::Ignored { .. } => {
                         stats.semantic_commands_received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         None
                     }
                     semantic::RecognizeResult::NotRecognized(execution) => {
-                        entry.map(|entry| output::Product::Kept(kept_entry(execution, entry)))
+                        if let Some(entry) = entry {
+                            log::info!(
+                                "Dropping entry for file {}: compiler {} is not recognized",
+                                entry.file.display(),
+                                execution.executable.display()
+                            );
+                            stats
+                                .entries_dropped_unrecognized
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        None
                     }
                 }
             });
@@ -1426,7 +1424,7 @@ mod tests {
         }
     }
 
-    mod kept {
+    mod unrecognized {
         use super::*;
 
         fn entry(file: &str, output: Option<&str>) -> crate::output::clang::Entry {
@@ -1439,28 +1437,7 @@ mod tests {
 
         // Requirements: input-compilation-database
         #[test]
-        fn a_kept_entry_has_no_launcher_and_takes_the_resolved_directory() {
-            let execution = intercept::Execution::from_strings(
-                "ccache",
-                vec!["ccache", "iccarm", "a.c", "-o", "a.o"],
-                "/resolved",
-                HashMap::new(),
-            );
-
-            let result = impls::kept_entry(execution, entry("a.c", Some("a.o")));
-
-            let expected = crate::output::clang::Entry::kept(
-                "a.c",
-                vec!["iccarm".into(), "a.c".into(), "-o".into(), "a.o".into()],
-                "/resolved",
-                Some("a.o".into()),
-            );
-            assert_eq!(result, expected);
-        }
-
-        // Requirements: input-compilation-database
-        #[test]
-        fn a_database_entry_of_an_unrecognized_compiler_is_kept_and_an_event_is_not() {
+        fn a_database_entry_of_an_unrecognized_compiler_is_dropped_and_counted_and_an_event_is_not() {
             let dir = tempfile::tempdir().unwrap();
             let output = dir.path().join("out.json");
             let config = config::Main {
@@ -1480,6 +1457,7 @@ mod tests {
                 true,
             )
             .unwrap();
+            let statistics = sut.statistics();
             let execution =
                 intercept::Execution::from_strings("iccarm", vec!["iccarm", "a.c"], "/p", HashMap::new());
             let (sender, receiver) = std::sync::mpsc::sync_channel(4);
@@ -1492,8 +1470,8 @@ mod tests {
             result.commit().unwrap();
             let text = std::fs::read_to_string(output).unwrap();
             let written: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
-            assert_eq!(written.len(), 1, "{text}");
-            assert_eq!(written[0]["arguments"], serde_json::json!(["iccarm", "a.c"]));
+            assert!(written.is_empty(), "{text}");
+            assert_eq!(statistics.entries_dropped_unrecognized.load(std::sync::atomic::Ordering::Relaxed), 1);
         }
     }
 

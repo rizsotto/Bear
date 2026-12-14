@@ -53,6 +53,9 @@ pub struct OutputStatistics {
     /// Number of duplicate entries detected and removed.
     pub duplicates_detected: AtomicUsize,
 
+    /// Number of database entries dropped because their compiler is not recognized.
+    pub entries_dropped_unrecognized: AtomicUsize,
+
     /// Number of entries dropped because their tool is excluded.
     pub entries_filtered_by_tool: AtomicUsize,
 

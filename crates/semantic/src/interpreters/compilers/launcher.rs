@@ -56,21 +56,6 @@ pub fn is_launcher_name(name: &str) -> bool {
     LAUNCHER_NAMES.contains(&stem)
 }
 
-/// How many leading argv tokens belong to a launcher: the launcher and its
-/// own options. Zero when the first token is not a launcher, or when no
-/// token follows the launcher.
-///
-/// Unlike [`unwrap`], it does not ask what the next token is, so a launcher
-/// in front of a compiler Bear does not recognize still has its prefix
-/// counted.
-pub fn launcher_prefix_len(arguments: &[String]) -> usize {
-    arguments
-        .first()
-        .and_then(|first| detect_launcher_name(Path::new(first)))
-        .and_then(|name| launcher_len(name, arguments))
-        .unwrap_or(0)
-}
-
 /// Identify the launcher by basename. Returns the static name string so
 /// callers can branch on it without allocating.
 fn detect_launcher_name(executable: &Path) -> Option<&'static str> {
@@ -246,27 +231,5 @@ mod tests {
 
         assert_eq!(len, 3);
         assert_eq!(exec.arguments[len..], ["gcc", "-c", "main.c", "-o", "main.o"]);
-    }
-
-    // Requirements: recognition-compiler-launchers
-    #[test]
-    fn test_launcher_prefix_len() {
-        let cases: Vec<(Vec<&str>, usize)> = vec![
-            (vec!["ccache", "gcc", "-c", "a.c"], 1),
-            (vec!["/usr/bin/ccache", "iccarm", "a.c"], 1),
-            (vec!["distcc", "-j", "4", "iccarm", "a.c"], 3),
-            (vec!["sccache", "cl.exe", "/c", "a.c"], 1),
-            (vec!["ccache", "ccache", "gcc"], 1),
-            (vec!["iccarm", "a.c"], 0),
-            (vec!["gcc", "-c", "a.c"], 0),
-            (vec!["ccache"], 0),
-            (vec!["distcc", "-j", "4"], 0),
-            (vec![], 0),
-        ];
-
-        for (args, expected) in cases {
-            let arguments: Vec<String> = args.iter().map(|word| word.to_string()).collect();
-            assert_eq!(launcher_prefix_len(&arguments), expected, "case: {args:?}");
-        }
     }
 }
