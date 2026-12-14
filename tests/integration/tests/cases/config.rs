@@ -88,7 +88,10 @@ fn tool_exclude_drops_the_excluded_compiler() -> Result<()> {
     let build_commands = format!("{} -c source.c\n{} -c source.cpp", COMPILER_C_PATH, COMPILER_CXX_PATH);
     let script_path = env.create_shell_script("build.sh", &build_commands)?;
 
-    // Create config that ignores the C++ compiler
+    // Exclude the C++ compiler by name: a path item matches only that path,
+    // and a compiler wrapper (as in a Nix sandbox) records the real
+    // compiler's path, not the wrapper's.
+    let cxx = std::path::Path::new(COMPILER_CXX_PATH).file_name().unwrap().to_str().unwrap();
     let config = format!(
         r#"
 schema: 5
@@ -100,8 +103,7 @@ filter:
   tools:
     exclude: ["{cxx}"]
   missing_sources: drop
-"#,
-        cxx = COMPILER_CXX_PATH
+"#
     );
 
     let config_path = env.test_dir().join("config.yaml");
