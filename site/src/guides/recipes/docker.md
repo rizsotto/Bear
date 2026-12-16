@@ -115,14 +115,61 @@ Three ways to deal with it, in order of how little they change:
 
   This needs no post-processing and is the simplest fix when the host
   and container can agree on a path.
-- **Rewrite the path prefix after copying the database out**, when the
-  layouts cannot match (a different OS, or a host path the container
-  cannot mount at the same location): substitute the container's mount
-  point for the host's project root in `directory` and `file` with
-  `sed` or `jq` before pointing clangd at the file.
+- **Remap the path prefix**, when the layouts cannot match (a different
+  OS, or a host path the container cannot mount at the same location).
+  See below.
 - **Run the editor and language server inside the container too** (a
   dev-container setup), so nothing outside the container ever reads the
   database, and the mismatch does not arise.
+
+## Remap the container path to the host path
+
+Tell Bear which prefix to replace with
+[`entry.paths.remap`](../../reference/configuration.md#entrypaths)
+maps a `from` prefix to a `to` prefix. The reference says which paths
+the rule changes and which it leaves alone, such as `-I`.
+
+### Capture in the container, rewrite on the host
+
+This is the recommended flow. The container records the database
+untouched, and the host maps the paths. Give the rule on the host step
+only, with `--set`, so a `bear.yml` that the container also reads does
+not remap there:
+
+```sh
+# in the container
+bear -o raw.json -- make
+```
+
+```sh
+# on the host, in the project directory
+bear --set 'entry.paths.remap=[{from: /src, to: .}]' rewrite --no-local-lookups -i raw.json
+```
+
+A relative `to` in `--set` starts from the directory Bear runs in, here
+the project directory. `--no-local-lookups` tells Bear the input comes
+from another machine, so it does not look up files or programs there
+that are not on the host. The result is `compile_commands.json` in the
+current directory. You can rewrite the same `raw.json` again with
+another configuration, without running the build again.
+
+### Remap in the container, in one step
+
+When there is no host-side step, give the rule to the run in the
+container (or keep it in a `bear.yml` the container reads). The `to` side is the host path, for example the path the
+project is mounted at on the host:
+
+```sh
+bear --overwrite --set 'entry.paths.remap=[{from: /src, to: /home/me/proj}]' -- make
+```
+
+Use `--overwrite` on every such run. Appending, which is the default,
+merges the new entries into the existing database, and the old entries
+carry host paths that the container does not have. Bear rejects remap
+with appending when the existing database is not empty and the run
+reads this machine's files, as it does in the container. A run with
+`--overwrite` replaces the file and reads nothing from it, so a rebuild
+is not merged with the earlier result.
 
 Related: [Bear on Linux, WSL2, and Docker](../../platforms/linux.md) for
 the platform-level notes, [Troubleshooting](../troubleshooting.md) for a
