@@ -46,7 +46,6 @@ pub(super) const ROOT: &[(&str, Node)] = &[
         Node::Section(&[
             ("mode", Node::Enum(&["preload", "wrapper"])),
             ("socket", Node::Section(&[("dir", Node::Text), ("access", Node::Enum(&["owner", "all"]))])),
-            ("wrap", Node::StringList),
         ]),
     ),
     ("recognize", Node::Items(&[("match", Node::Text), ("as", Node::Text)], &["match"])),

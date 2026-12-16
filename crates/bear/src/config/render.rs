@@ -42,7 +42,6 @@ schema: 5
 #   sources: {{include: [./src], exclude: [\"moc_*.cpp\", \"**/third_party\"]}}
 # intercept:
 #   socket: {{dir: /run/build, access: owner}}  # default: a private directory (see the man page)
-#   wrap: [arm-none-eabi-gcc]      # extend only: wrap these too
 # entry:
 #   fields:
 #     arguments: {{from_response_files: true}}  # unset: on, except for input from another machine
@@ -123,7 +122,7 @@ fn item(
 /// What the line of a key says when the key has no value.
 fn off_line(name: &str, path: &str, indent: &str, out: &mut Vec<String>) {
     match path {
-        "intercept.wrap" | "recognize" => out.push(format!("{indent}# {name}: none")),
+        "recognize" => out.push(format!("{indent}# {name}: none")),
         "entry.fields.arguments.from_response_files" => {
             out.push(format!("{indent}# {name}: default (on, except for input from another machine)"))
         }
@@ -344,7 +343,7 @@ mod tests {
     fn test_effective_marks_every_default_and_shows_the_off_lists() {
         let (main, origins, _dir) = load_with("schema: 5\n", &[]);
         let expected = format!(
-            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n  # wrap: none\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  paths:\n    directory: as-is               # default\n    file: as-is                    # default\n  fields:\n    arguments:\n      write_as: arguments          # default\n      # from_response_files: default (on, except for input from another machine)\n      from_environment: true       # default\n    output: true                   # default\n# headers: off",
+            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  paths:\n    directory: as-is               # default\n    file: as-is                    # default\n  fields:\n    arguments:\n      write_as: arguments          # default\n      # from_response_files: default (on, except for input from another machine)\n      from_environment: true       # default\n    output: true                   # default\n# headers: off",
             mode = mode_word()
         );
 
@@ -415,7 +414,7 @@ mod tests {
         let socket =
             if cfg!(windows) { String::new() } else { format!("  socket: {{dir: {base}, access: all}}\n") };
         let file = format!(
-            "schema: 5\nbase: {base}\nintercept:\n  mode: wrapper\n{socket}  wrap: [arm-none-eabi-gcc]\n\
+            "schema: 5\nbase: {base}\nintercept:\n  mode: wrapper\n{socket}\
              recognize:\n  - {{match: my-gcc.sh, as: gcc}}\n  - {{match: \"xtensa-*-elf-gcc\", as: gcc}}\n\
              filter:\n  tools: {{exclude: [nvcc]}}\n  sources:\n    include: [./src]\n    exclude: [\"moc_*.cpp\", third_party]\n\
              \x20 duplicates: [file, arguments]\n  missing_sources: keep\n\

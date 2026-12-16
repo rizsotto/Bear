@@ -578,7 +578,7 @@ mod test {
         let expected = Main {
             schema: 5,
             base: None,
-            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None, wrap: vec![] },
+            intercept: Intercept { mode: InterceptMode::Wrapper, socket: None },
             recognize: vec![
                 Hint { match_: String::from("/usr/local/bin/cc"), as_: Some(String::from("gcc")) },
                 Hint { match_: String::from("my-clang.sh"), as_: Some(String::from("clang")) },
@@ -615,7 +615,7 @@ mod test {
         let result = load(content);
 
         let expected = Main {
-            intercept: Intercept { mode: InterceptMode::Preload, socket: None, wrap: vec![] },
+            intercept: Intercept { mode: InterceptMode::Preload, socket: None },
             entry: Entry {
                 paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
                 fields: Fields::default(),

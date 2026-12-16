@@ -61,9 +61,6 @@ pub struct Intercept {
     pub mode: InterceptMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<Socket>,
-    /// Names or paths to wrap in addition to the derived set.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub wrap: Vec<String>,
 }
 
 impl Intercept {
@@ -403,7 +400,7 @@ mod tests {
         for (yaml, mode) in cases {
             let result = parse_intercept(yaml);
 
-            assert_eq!(result, Intercept { mode, socket: None, wrap: vec![] }, "case: {yaml}");
+            assert_eq!(result, Intercept { mode, socket: None }, "case: {yaml}");
         }
     }
 

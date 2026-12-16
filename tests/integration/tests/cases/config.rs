@@ -2347,24 +2347,6 @@ fn hint_listed_twice_is_rejected_with_no_local_lookups() -> Result<()> {
     Ok(())
 }
 
-// Requirements: cli-configuration-file
-#[test]
-fn a_relative_path_or_pattern_in_the_extra_wrap_list_is_rejected_and_named() -> Result<()> {
-    let env = TestEnvironment::new("config_wrap_relative")?;
-    env.create_source_files(&[("build.log", "gcc -c a.c\n")])?;
-
-    for item in ["tools/gcc", "arm-*-gcc"] {
-        let config = env.create_config(&format!("schema: 5\nintercept:\n  wrap: ['{item}']\n"))?;
-
-        let result = env.run_bear(&["--config", config.to_str().unwrap(), "parse-sh", "-i", "build.log"])?;
-
-        result.assert_failure()?;
-        let stderr = result.stderr();
-        assert!(stderr.contains("intercept.wrap") && stderr.contains("config.yml"), "{item}: {stderr}");
-    }
-    Ok(())
-}
-
 // Requirements: recognition-compiler-names
 //
 // A launcher is never a family. The entry fails before the build runs.

@@ -648,13 +648,13 @@ fn path_with_first(dir: &std::path::Path) -> String {
 
 /// `PATH` is `tools/` and the host's value, and the build runs `my-gcc.sh`
 /// by its bare name. Nothing recognizes that script by its name, so only a
-/// hint that matches its name can make an entry, and only the extra list
+/// hint that matches its name can make an entry, and only a name hint
 /// can make Bear wrap it (the pattern wraps nothing).
 // Requirements: interception-wrapper-mechanism
 #[test]
 #[cfg(target_family = "unix")]
 #[cfg(has_executable_shell)]
-fn wrapper_mode_extra_list_wraps_a_name_the_scan_misses() -> Result<()> {
+fn wrapper_mode_name_hint_wraps_a_name_the_scan_misses() -> Result<()> {
     let env = TestEnvironment::new("wrapper_extra_name")?;
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
     std::fs::create_dir(env.test_dir().join("tools"))?;
@@ -665,8 +665,8 @@ fn wrapper_mode_extra_list_wraps_a_name_the_scan_misses() -> Result<()> {
     let cases = [
         ("pattern hint only", format!("schema: 5\nintercept:\n  mode: wrapper\n{hint}"), 0),
         (
-            "name in the extra list",
-            format!("schema: 5\nintercept:\n  mode: wrapper\n  wrap: [my-gcc.sh]\n{hint}"),
+            "name hint too",
+            format!("schema: 5\nintercept:\n  mode: wrapper\n{hint}  - match: my-gcc.sh\n    as: gcc\n"),
             1,
         ),
     ];
@@ -681,12 +681,12 @@ fn wrapper_mode_extra_list_wraps_a_name_the_scan_misses() -> Result<()> {
 }
 
 /// The build puts `late/` on PATH itself, after Bear started, so only an
-/// absolute path in the extra list can wrap `late-cc`.
+/// absolute path hint can wrap `late-cc`.
 // Requirements: interception-wrapper-mechanism
 #[test]
 #[cfg(target_family = "unix")]
 #[cfg(has_executable_shell)]
-fn wrapper_mode_extra_list_wraps_a_program_the_build_adds_to_path() -> Result<()> {
+fn wrapper_mode_path_hint_wraps_a_program_the_build_adds_to_path() -> Result<()> {
     let env = TestEnvironment::new("wrapper_extra_absolute")?;
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
     std::fs::create_dir(env.test_dir().join("late"))?;
@@ -694,7 +694,7 @@ fn wrapper_mode_extra_list_wraps_a_program_the_build_adds_to_path() -> Result<()
     let build = format!("PATH=\"$PATH:{}\"\nlate-cc -c test.c\n", env.test_dir().join("late").display());
     let script = env.create_shell_script("build.sh", &build)?;
     let config = format!(
-        "schema: 5\nintercept:\n  mode: wrapper\n  wrap: ['{}']\nrecognize:\n  - match: late-cc\n    as: gcc\n",
+        "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: '{}'\n    as: gcc\n",
         late.display()
     );
 
@@ -776,7 +776,7 @@ fn wrapper_mode_name_item_satisfied_by_a_variable_is_silent() -> Result<()> {
     env.create_build_script("b/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
     let script = env.create_shell_script("build.sh", "exit 0\n")?;
     let path = path_with_first(&env.test_dir().join("b"));
-    let config = "schema: 5\nintercept:\n  mode: wrapper\n  wrap: [dup-cc]\nrecognize:\n  - match: dup-cc\n    as: gcc\n";
+    let config = "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: dup-cc\n    as: gcc\n";
 
     let run = run_wrapper_build(&env, config, &script, &[("CC", winner.to_str().unwrap()), ("PATH", &path)])?;
 
@@ -786,27 +786,8 @@ fn wrapper_mode_name_item_satisfied_by_a_variable_is_silent() -> Result<()> {
     Ok(())
 }
 
-/// An extra item that is not found is skipped, and a normal run says nothing.
-// Requirements: interception-wrapper-mechanism
-#[test]
-#[cfg(target_family = "unix")]
-#[cfg(has_executable_shell)]
-fn wrapper_mode_extra_item_that_is_not_found_is_skipped_quietly() -> Result<()> {
-    let env = TestEnvironment::new("wrapper_extra_missing")?;
-    let script = env.create_shell_script("build.sh", "exit 0\n")?;
-    let config =
-        "schema: 5\nintercept:\n  mode: wrapper\n  wrap: [/nonexistent/sdk/bin/cc, no-such-tool-xyz]\n";
-
-    let run = run_wrapper_build(&env, config, &script, &[("RUST_LOG", "warn")])?;
-
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let stderr = String::from_utf8_lossy(&run.stderr);
-    assert!(!stderr.contains("no-such-tool-xyz") && !stderr.contains("/nonexistent"), "{stderr}");
-    Ok(())
-}
-
-/// A compiler variable wins a clash on the file name with an extra item,
-/// and Bear says the item was not wrapped.
+/// A compiler variable wins a clash on the file name with a hint path,
+/// and Bear says the path was not wrapped.
 // Requirements: interception-wrapper-mechanism
 #[test]
 #[cfg(target_family = "unix")]
@@ -819,7 +800,10 @@ fn wrapper_mode_compiler_variable_wins_a_clash_and_the_loser_is_reported() -> Re
     let winner = env.create_build_script("a/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
     let loser = env.create_build_script("b/dup-cc", &format!("#!{SHELL_PATH}\nexit 0\n"))?;
     let script = env.create_shell_script("build.sh", "exit 0\n")?;
-    let config = format!("schema: 5\nintercept:\n  mode: wrapper\n  wrap: ['{}']\n", loser.display());
+    let config = format!(
+        "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: '{}'\n    as: gcc\n",
+        loser.display()
+    );
 
     let run = run_wrapper_build(&env, &config, &script, &[("CC", winner.to_str().unwrap())])?;
 
@@ -841,21 +825,13 @@ fn wrapper_mode_missing_hint_path_does_not_break_the_build() -> Result<()> {
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
     let build = format!("{} -c test.c -o test.o\n", filename_of(COMPILER_C_PATH));
     let script = env.create_shell_script("build.sh", &build)?;
-    let config = env.create_config(
-        "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: /nonexistent/sdk/bin/cc\n    as: gcc\n",
-    )?;
+    let config = "schema: 5\nintercept:\n  mode: wrapper\nrecognize:\n  - match: /nonexistent/sdk/bin/cc\n    as: gcc\n  - match: no-such-tool-xyz\n    as: gcc\n";
 
-    let result = env.run_bear(&[
-        "--config",
-        config.to_str().unwrap(),
-        "--output",
-        "db.json",
-        "--",
-        SHELL_PATH,
-        script.to_str().unwrap(),
-    ])?;
+    let run = run_wrapper_build(&env, config, &script, &[("RUST_LOG", "warn")])?;
 
-    result.assert_success()?;
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!stderr.contains("no-such-tool-xyz") && !stderr.contains("/nonexistent"), "{stderr}");
     env.load_compilation_database("db.json")?.assert_count(1)?;
     Ok(())
 }

@@ -51,7 +51,7 @@ impl BuildEnvironment {
     ) -> Result<Self, ConfigurationError> {
         let inner = match intercept.mode {
             config::InterceptMode::Wrapper => {
-                let requested = requested_programs(hints, &intercept.wrap);
+                let requested = requested_programs(hints);
                 runner::BuildEnvironment::create_as_wrapper(context, &requested, address, is_compiler)?
             }
             config::InterceptMode::Preload => runner::BuildEnvironment::create_as_preload(context, address)?,
@@ -74,15 +74,15 @@ impl BuildEnvironment {
 
 /// The programs to wrap in wrapper mode besides the PATH scan, in order of
 /// precedence: `recognize` items that are paths, then the ones that are
-/// names, then the `intercept.wrap` items.
+/// names.
 ///
 /// Items are passed as written. The supervisor finds them, and skips one it
 /// cannot find, since a hint need not exist on this machine. A name pattern
 /// has nothing to name a wrapper after, so it adds nothing here.
-fn requested_programs(hints: &[config::Hint], wrap: &[String]) -> Vec<String> {
+fn requested_programs(hints: &[config::Hint]) -> Vec<String> {
     let items = hints.iter().map(|hint| hint.match_.as_str()).filter(|item| !config::is_pattern(item));
     let (paths, names): (Vec<&str>, Vec<&str>) = items.partition(|item| config::is_path(item));
-    paths.into_iter().chain(names).map(str::to_string).chain(wrap.iter().cloned()).collect()
+    paths.into_iter().chain(names).map(str::to_string).collect()
 }
 
 /// Creates an [`intercept::Execution`] from a build command with automatic
@@ -125,37 +125,31 @@ mod tests {
     fn requested_programs_drop_patterns_and_keep_names_and_paths() {
         let path = std::env::temp_dir().join("mycc").display().to_string();
         let cases = [
-            ("nothing configured", vec![], vec![], vec![]),
-            ("one path", vec![hint(&path)], vec![], vec![path.clone()]),
-            ("a name", vec![hint("my-gcc.sh")], vec![], vec!["my-gcc.sh".to_string()]),
-            ("a pattern", vec![hint("arm-*-gcc")], vec![], vec![]),
-            ("match everything", vec![hint("*")], vec![], vec![]),
-            (
-                "a missing path is not checked here",
-                vec![hint("/gone/cc")],
-                vec![],
-                vec!["/gone/cc".to_string()],
-            ),
+            ("nothing configured", vec![], vec![]),
+            ("one path", vec![hint(&path)], vec![path.clone()]),
+            ("a name", vec![hint("my-gcc.sh")], vec!["my-gcc.sh".to_string()]),
+            ("a pattern", vec![hint("arm-*-gcc")], vec![]),
+            ("match everything", vec![hint("*")], vec![]),
+            ("a missing path is not checked here", vec![hint("/gone/cc")], vec!["/gone/cc".to_string()]),
         ];
 
-        for (case, hints, wrap, expected) in cases {
-            let result = requested_programs(&hints, &wrap);
+        for (case, hints, expected) in cases {
+            let result = requested_programs(&hints);
 
             assert_eq!(result, expected, "case: {case}");
         }
     }
 
-    /// Hint paths come first, then hint names, then the extra items, so a
+    /// Hint paths come first, then hint names, so a
     /// path wins a clash on the file name before a name does.
     // Requirements: interception-wrapper-mechanism
     #[test]
-    fn requested_programs_order_hint_paths_hint_names_then_wrap_items() {
+    fn requested_programs_order_hint_paths_then_hint_names() {
         let hints = vec![hint("my-gcc.sh"), hint("/opt/a/cc"), hint("arm-*-gcc"), hint("/opt/b/ld")];
-        let wrap = strings(&["late-cc", "/opt/c/late-ld"]);
 
-        let result = requested_programs(&hints, &wrap);
+        let result = requested_programs(&hints);
 
-        assert_eq!(result, strings(&["/opt/a/cc", "/opt/b/ld", "my-gcc.sh", "late-cc", "/opt/c/late-ld"]));
+        assert_eq!(result, strings(&["/opt/a/cc", "/opt/b/ld", "my-gcc.sh"]));
     }
 
     /// The wrap set comes from `recognize` alone: a tool that is also in the
@@ -173,7 +167,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = requested_programs(&config.recognize, &config.intercept.wrap);
+        let result = requested_programs(&config.recognize);
 
         assert_eq!(result, vec![tool]);
     }
