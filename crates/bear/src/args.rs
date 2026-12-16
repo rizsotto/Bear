@@ -429,8 +429,8 @@ fn parse_override(text: &str) -> Result<(String, String), String> {
 ///
 /// This describes how the user can interact with the application.
 /// The different modes of the application are represented as subcommands.
-/// The application can be run in intercept mode, semantic mode, parse-sh
-/// mode, or the default mode where both intercept and semantic are executed.
+/// The application can be run in intercept mode, rewrite mode, parse-sh
+/// mode, or the default mode where both intercept and rewrite are executed.
 pub fn cli() -> Command {
     // The binary is `bear-driver` but users invoke it as `bear` via the
     // installed entry script, so we hardcode the user-facing name instead of
@@ -476,7 +476,7 @@ pub fn cli() -> Command {
         )
         .subcommand(
             Command::new(MODE_SEMANTIC_SUBCOMMAND)
-                .about("detect semantics of command executions")
+                .about("older name of rewrite, kept as an alias")
                 .args(rewrite_args())
                 .arg(
                     arg!(--"print-compilers" "Print the compilers Bear recognizes and exit")
@@ -485,9 +485,9 @@ pub fn cli() -> Command {
                 )
                 .arg_required_else_help(false)
                 .after_help(
-                    "Reads the event stream that `bear intercept` (or a third-party \
-                     producer) writes, or a compilation database, and produces the \
-                     compilation database, e.g.:\n\n  \
+                    "The older name of `bear rewrite`, kept for a few releases. It takes \
+                     the same options and gives the same result. `--print-compilers` \
+                     does what `bear explain --compilers` does, e.g.:\n\n  \
                      bear semantic --input events.json",
                 ),
         )

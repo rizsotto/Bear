@@ -565,6 +565,74 @@ fn semantic_reads_a_database_too() -> Result<()> {
     Ok(())
 }
 
+// Requirements: cli-command-aliases
+#[test]
+fn semantic_gives_the_result_and_exit_code_of_rewrite_without_a_warning() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_semantic_same_result")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    let by_rewrite =
+        env.run_bear_with_stdin_default_log(&["rewrite", "-i", "db.json", "-o", "new.json"], b"")?;
+    let by_semantic =
+        env.run_bear_with_stdin_default_log(&["semantic", "-i", "db.json", "-o", "old.json"], b"")?;
+
+    assert_eq!(by_semantic.exit_code(), by_rewrite.exit_code());
+    assert_eq!(entries_of(&env, "old.json")?, entries_of(&env, "new.json")?);
+    assert_eq!(by_semantic.stderr(), by_rewrite.stderr());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases
+#[test]
+fn semantic_fails_as_rewrite_fails() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_semantic_same_failure")?;
+
+    let by_rewrite = env.run_bear(&["rewrite", "-i", "nothing.json", "-o", "out.json"])?;
+    let by_semantic = env.run_bear(&["semantic", "-i", "nothing.json", "-o", "out.json"])?;
+
+    assert_ne!(by_rewrite.exit_code(), Some(0));
+    assert_eq!(by_semantic.exit_code(), by_rewrite.exit_code());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases
+#[test]
+fn semantic_prints_the_compilers_as_explain_does() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_semantic_print_compilers")?;
+
+    let by_explain = env.run_bear(&["explain", "--compilers"])?;
+    let by_semantic = env.run_bear(&["semantic", "--print-compilers"])?;
+
+    by_explain.assert_success()?;
+    by_semantic.assert_success()?;
+    assert_eq!(by_semantic.stdout(), by_explain.stdout());
+    assert!(!by_semantic.stdout().is_empty());
+    assert!(!by_semantic.stderr().contains("WARN"), "{}", by_semantic.stderr());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases
+#[test]
+fn help_lists_semantic_as_the_older_name_of_rewrite() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_semantic_help")?;
+
+    let overview = env.run_bear(&["--help"])?;
+    let own = env.run_bear(&["semantic", "--help"])?;
+
+    overview.assert_success()?;
+    own.assert_success()?;
+    let line = overview
+        .stdout()
+        .lines()
+        .find(|line| line.trim_start().starts_with("semantic"))
+        .map(str::to_string)
+        .expect("the overview lists semantic");
+    assert!(line.contains("rewrite"), "{line}");
+    assert!(own.stdout().contains("rewrite"), "{}", own.stdout());
+    Ok(())
+}
+
 fn event_of(env: &TestEnvironment, file: &str) -> Value {
     json!({
         "executable": "gcc",
