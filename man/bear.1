@@ -13,6 +13,8 @@ bear \- generate a compilation database for Clang tooling
 .PP
 \f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
 .PP
+\f[B]bear parse sh\f[R] [\f[I]OPTIONS\f[R]]
+.PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
@@ -68,11 +70,15 @@ how Bear read it and what happened to it.
 Use it to find out why a file is missing from the database, or why an
 entry has the flags it has.
 .TP
-\f[B]Parse\-sh mode\f[R]
-\f[CR]bear parse\-sh\f[R] produces the compilation database from shell
-command text, without executing anything.
-Typical input is a build system\(cqs dry run (\f[CR]make \-n\f[R]) or a
-saved build log.
+\f[B]Parse mode\f[R]
+\f[CR]bear parse\f[R] produces the compilation database from a log of
+the commands a build ran, without executing anything.
+The log format is a required word after \f[CR]parse\f[R]; Bear never
+guesses it.
+The one format today is \f[CR]sh\f[R], shell command text.
+\f[CR]bear parse\-sh\f[R] is its older name and still works.
+Typical input for \f[CR]sh\f[R] is a build system\(cqs dry run
+(\f[CR]make \-n\f[R]) or a saved build log.
 It is a text parser and inherently lower fidelity than interception;
 reach for it when the build cannot be run, for example to recover a
 database from a CI log.
@@ -364,17 +370,33 @@ That option consults no configuration, so it is not accepted with
 \f[CR]\-\-no\-local\-lookups\f[R].
 .PP
 \f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
-.SS bear parse\-sh
-Produces the compilation database from shell command text, without
-running anything.
+.SS bear parse
+Produces the compilation database from a log of the commands a build ran
+or would run, without running anything.
+The format of the log is a required word, and the formats are:
+.TP
+\f[CR]sh\f[R]
+Shell command text, such as the output of \f[CR]make \-n\f[R].
+.PP
+A missing or unknown format is a usage error (exit status 2).
+The input is never sniffed: a log read under the wrong format gives skip
+warnings or an empty database.
+.PP
+\f[B]bear parse\f[R] \f[I]FORMAT\f[R] [\f[I]OPTIONS\f[R]]
+.SS bear parse sh
+Parses shell command text.
 Typical input is a build system\(cqs dry\-run output, such as
 \f[CR]make \-n\f[R], or a saved build log:
 .IP
 .EX
-make \-n | bear parse\-sh
+make \-n | bear parse sh
 .EE
 .PP
-\f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
+\f[B]bear parse sh\f[R] [\f[I]OPTIONS\f[R]]
+.PP
+\f[CR]bear parse\-sh\f[R] is the older name of \f[CR]bear parse sh\f[R],
+kept for a few releases.
+It takes the same options and gives the same result, with no warning.
 .TP
 \f[B]\-i, \-\-input\f[R] \f[I]FILE\f[R]
 Path of the shell text to parse (default: \f[CR]\-\f[R], standard
@@ -437,7 +459,7 @@ The run succeeds as long as at least one line parsed as a command.
 .PP
 Interception remains the higher\-fidelity default: it observes the
 \f[CR]exec()\f[R] calls a build really makes, while
-\f[CR]bear parse\-sh\f[R] reconstructs approximate events from text the
+\f[CR]bear parse sh\f[R] reconstructs approximate events from text the
 build system chose to print.
 A dry run can omit commands (recursive make does not always propagate
 \f[CR]\-n\f[R], and commands behind not\-yet\-generated sources never
@@ -843,11 +865,11 @@ A file that cannot be checked (for example, access to a parent directory
 is denied) counts as missing.
 The check runs when each entry is written, so in combined mode a file
 the build deletes after compiling it is usually kept, while in rewrite
-and parse\-sh mode it is dropped.
+and parse mode it is dropped.
 Entries read when appending are checked the same way, so
 \f[CR]bear \-\- true\f[R] trims entries for files that are gone.
 The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear rewrite\f[R]
-and \f[CR]bear parse\-sh\f[R] turns the check off, whatever this key
+and \f[CR]bear parse sh\f[R] turns the check off, whatever this key
 says.
 .SS entry
 The shape of each entry.
@@ -998,8 +1020,8 @@ warning.
 In explain mode, Bear exits 0 when it could read the input, whatever the
 outcome of each execution, and non\-zero when it cannot read it.
 .PP
-In parse\-sh mode, Bear exits 0 when the input could be parsed \- even
-when the database comes out empty because the text named no compiler
+In parse mode, Bear exits 0 when the input could be parsed \- even when
+the database comes out empty because the text named no compiler
 invocations \- and also on empty input (with a warning on standard
 error).
 It exits non\-zero when every non\-empty input line was skipped, so a
@@ -1030,8 +1052,8 @@ On Windows only Ctrl\-C and \f[CR]SIGTERM\f[R] are seen, and Bear waits
 for the build.
 .PP
 While no build runs, a signal aborts Bear.
-This covers rewrite mode, explain mode, parse\-sh mode, and the time
-Bear writes the output.
+This covers rewrite mode, explain mode, parse mode, and the time Bear
+writes the output.
 Bear removes its temporary files, leaves an output file as it was, and
 ends by the signal.
 Entries already written to standard output stay written.
@@ -1171,15 +1193,15 @@ bear config show > /dev/null
 Recover a database from a dry run, without building:
 .IP
 .EX
-make \-n | bear parse\-sh
+make \-n | bear parse sh
 .EE
 .PP
 For a recursive Make build, add \f[CR]\-w\f[R].
 The top\-level make then prints \f[CR]Entering directory\f[R] markers
-too, and parse\-sh resolves every command against the right directory:
+too, and parse sh resolves every command against the right directory:
 .IP
 .EX
-make \-nw | bear parse\-sh
+make \-nw | bear parse sh
 .EE
 .PP
 Update the database after rebuilding one part of the project:

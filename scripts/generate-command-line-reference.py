@@ -80,7 +80,7 @@ END_MARKER = "<!-- END GENERATED -->"
 DEFAULT_BINARY = Path("/tmp/bear-review/bin/bear")
 
 # (subcommand, invocation shown in headings and usage)
-SUBCOMMANDS = ["intercept", "rewrite", "semantic", "explain", "parse-sh", "config", "config init", "config show"]
+SUBCOMMANDS = ["intercept", "rewrite", "semantic", "explain", "parse", "parse sh", "parse-sh", "config", "config init", "config show"]
 
 DEFAULT_RE = re.compile(r"\s*\[default:\s*(.*?)\]\s*$")
 SECTION_HEADERS = {"Commands:", "Arguments:", "Options:"}

@@ -4,7 +4,7 @@
 
 `bear` runs in these modes, selected by the subcommand or its absence:
 combined (`bear`, no subcommand, the default), `bear intercept`, `bear
-rewrite`, `bear explain`, and `bear parse-sh`. Options given before `--`
+rewrite`, `bear explain`, and `bear parse`. Options given before `--`
 belong to Bear; everything after `--` is the build command, passed
 through untouched.
 
@@ -19,9 +19,12 @@ through untouched.
   same options, and prints no warning. `bear semantic --print-compilers`
   does what `bear explain --compilers` does.
 - **`bear explain`** shows how Bear reads each execution of an input.
-- **`bear parse-sh`** writes the compilation database from shell command
-  text, such as a build's dry-run output or a saved build log, without
-  running anything.
+- **`bear parse FORMAT`** writes the compilation database from a log of
+  the commands a build ran, without running anything. The format word is
+  required. `sh` reads shell command text, such as a build's dry-run
+  output or a saved build log. `bear parse-sh` is the older name of
+  `bear parse sh`. It is kept for a few releases, takes the same
+  options, and prints no warning.
 
 `bear config init` is not a run mode. It prints a starter `bear.yml` to
 standard output and does nothing else. Save it with `bear config init >
@@ -52,7 +55,8 @@ Bear is a tool that generates a compilation database for clang tooling.
 | `semantic` | older name of rewrite, kept as an alias |
 | `explain` | show how Bear reads each execution of an input, and what happens to it |
 | `config` | Print a starter bear.yml, or the effective configuration |
-| `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
+| `parse` | build a database from a log of the commands a build ran |
+| `parse-sh` | older name of parse sh, kept as an alias |
 | `help` | Print this message or the help of the given subcommand(s) |
 
 ### Arguments
@@ -184,9 +188,58 @@ bear explain -i events.json
 bear explain -- gcc -c a.c
 ```
 
+## bear parse
+
+build a database from a log of the commands a build ran
+
+```
+bear parse <FORMAT> [OPTIONS]
+```
+
+Formats:
+
+```sh
+sh    shell text: make -n, a build log
+help  Print this message or the help of the given subcommand(s)
+```
+
+Options:
+
+```sh
+-h, --help  Print help
+```
+
+## bear parse sh
+
+shell text: make -n, a build log
+
+```
+bear parse sh [OPTIONS]
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-i, --input <FILE>` | Path of the shell text to parse | `-` |
+| `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
+| `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
+| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
+| `-h, --help` | Print help | - |
+
+Parses the text a build system prints in dry-run mode and writes the compilation database, without running a build, e.g.:
+
+```sh
+make -n | bear parse sh
+```
+
 ## bear parse-sh
 
-produces the compilation database from build-system dry-run text (e.g. `make -n` output)
+older name of parse sh, kept as an alias
 
 ```
 bear parse-sh [OPTIONS]
@@ -206,7 +259,7 @@ bear parse-sh [OPTIONS]
 | `--set <KEY=VALUE>` | Override a configuration key | - |
 | `-h, --help` | Print help | - |
 
-Parses the text a build system prints in dry-run mode and writes the compilation database, without running a build, e.g.:
+The older name of `bear parse sh`, kept for a few releases. It takes the same options and gives the same result, e.g.:
 
 ```sh
 make -n | bear parse-sh

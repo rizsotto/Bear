@@ -17,6 +17,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear semantic** [*OPTIONS*]
 
+**bear parse sh** [*OPTIONS*]
+
 **bear parse-sh** [*OPTIONS*]
 
 **bear explain** [*OPTIONS*] [\-\- *COMMAND*...]
@@ -69,9 +71,12 @@ same input as rewrite mode and shows, for each execution, how Bear read
 it and what happened to it. Use it to find out why a file is missing
 from the database, or why an entry has the flags it has.
 
-**Parse-sh mode**
-: `bear parse-sh` produces the compilation database from shell command
-text, without executing anything. Typical input is a build system's dry
+**Parse mode**
+: `bear parse` produces the compilation database from a log of the
+commands a build ran, without executing anything. The log format is a
+required word after `parse`; Bear never guesses it. The one format today
+is `sh`, shell command text. `bear parse-sh` is its older name and still
+works. Typical input for `sh` is a build system's dry
 run (`make -n`) or a saved build log. It is a text parser and inherently
 lower fidelity than interception; reach for it when the build cannot be
 run, for example to recover a database from a CI log. See its
@@ -328,15 +333,33 @@ configuration, so it is not accepted with `--config`, `--set` or
 
 **bear semantic** [*OPTIONS*]
 
-## bear parse-sh
+## bear parse
 
-Produces the compilation database from shell command text, without
-running anything. Typical input is a build system's dry-run output, such
-as `make -n`, or a saved build log:
+Produces the compilation database from a log of the commands a build
+ran or would run, without running anything. The format of the log is a
+required word, and the formats are:
 
-    make -n | bear parse-sh
+`sh`
+: Shell command text, such as the output of `make -n`.
 
-**bear parse-sh** [*OPTIONS*]
+A missing or unknown format is a usage error (exit status 2). The input
+is never sniffed: a log read under the wrong format gives skip warnings
+or an empty database.
+
+**bear parse** *FORMAT* [*OPTIONS*]
+
+## bear parse sh
+
+Parses shell command text. Typical input is a build system's dry-run
+output, such as `make -n`, or a saved build log:
+
+    make -n | bear parse sh
+
+**bear parse sh** [*OPTIONS*]
+
+`bear parse-sh` is the older name of `bear parse sh`, kept for a few
+releases. It takes the same options and gives the same result, with no
+warning.
 
 **-i, \-\-input** *FILE*
 : Path of the shell text to parse (default: `-`, standard input).
@@ -388,7 +411,7 @@ unterminated quotes, and shell keywords such as `if` or `for`. The run
 succeeds as long as at least one line parsed as a command.
 
 Interception remains the higher-fidelity default: it observes the
-`exec()` calls a build really makes, while `bear parse-sh` reconstructs
+`exec()` calls a build really makes, while `bear parse sh` reconstructs
 approximate events from text the build system chose to print. A dry run
 can omit commands (recursive make does not always propagate `-n`, and
 commands behind not-yet-generated sources never print); the environment
@@ -722,10 +745,10 @@ relative `file` is checked against the entry's `directory`. A file that
 cannot be checked (for example, access to a parent directory is denied)
 counts as missing. The check runs when each entry is written, so in
 combined mode a file the build deletes after compiling it is usually
-kept, while in rewrite and parse-sh mode it is dropped. Entries read
+kept, while in rewrite and parse mode it is dropped. Entries read
 when appending are checked the same way, so `bear -- true`
 trims entries for files that are gone. The `--no-local-lookups` option
-of `bear rewrite` and `bear parse-sh` turns the check off, whatever
+of `bear rewrite` and `bear parse sh` turns the check off, whatever
 this key says.
 
 ## entry
@@ -844,7 +867,7 @@ database that is an empty JSON array, with a warning.
 In explain mode, Bear exits 0 when it could read the input, whatever
 the outcome of each execution, and non-zero when it cannot read it.
 
-In parse-sh mode, Bear exits 0 when the input could be parsed - even
+In parse mode, Bear exits 0 when the input could be parsed - even
 when the database comes out empty because the text named no compiler
 invocations - and also on empty input (with a warning on standard
 error). It exits non-zero when every non-empty input line was skipped,
@@ -872,7 +895,7 @@ force a build that ignores signals to stop. On Windows only Ctrl-C and
 `SIGTERM` are seen, and Bear waits for the build.
 
 While no build runs, a signal aborts Bear. This covers rewrite mode,
-explain mode, parse-sh mode, and the time Bear writes the output. Bear removes its
+explain mode, parse mode, and the time Bear writes the output. Bear removes its
 temporary files, leaves an output file as it was, and ends by the
 signal. Entries already written to standard output stay written.
 Before it ends, Bear prints one line on standard error: `bear: warning:
@@ -991,13 +1014,13 @@ See what a run would use, or check a file without a build:
 
 Recover a database from a dry run, without building:
 
-    make -n | bear parse-sh
+    make -n | bear parse sh
 
 For a recursive Make build, add `-w`. The top-level make then prints
-`Entering directory` markers too, and parse-sh resolves every command
+`Entering directory` markers too, and parse sh resolves every command
 against the right directory:
 
-    make -nw | bear parse-sh
+    make -nw | bear parse sh
 
 Update the database after rebuilding one part of the project:
 

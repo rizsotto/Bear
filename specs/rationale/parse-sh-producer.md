@@ -1,4 +1,4 @@
-# parse-sh: a quarantined, best-effort parser whose only product is the database
+# parse sh: a quarantined, best-effort parser whose only product is the database
 
 ## Context
 
@@ -36,19 +36,19 @@ Options considered:
   commands with no signal. A real lexer over an explicit subset can skip
   what it cannot parse, and say so.
 - A separate executable. Rejected: `intercept` and `rewrite` already
-  set the pattern of stages as subcommands. A new binary adds install,
+  set the pattern of stages as subcommands, and `parse` takes its formats the same way. A new binary adds install,
   man page and completions work for no gain.
 - The name `dryrun`. Rejected as dishonest: the build system dry-runs,
-  this tool only parses the text it printed. `parse-sh` names the verb
+  this tool only parses the text it printed. `parse sh` names the verb
   and the input.
 - Emit the execution-event stream and document a two-stage pipe,
-  `make -n | bear parse-sh | bear rewrite`. Rejected: it makes an
+  `make -n | bear parse sh | bear rewrite`. Rejected: it makes an
   implementer's seam the user interface. Bear's usual shape is one
   command in, database out (`bear -- make`).
 - A flag that selects events or database output. Rejected: it would flip
   both the meaning and the default of the output destination, and make
   config validity depend on another flag.
-- A sibling `parse-sh-events` subcommand, shown or hidden from help.
+- A sibling `parse sh-events` format, shown or hidden from help.
   Rejected: no user asked for the raw stream. A hidden one would also make
   help, man page and completions disagree.
 - Keep the stream for caching or debugging. Rejected: an intercepted
@@ -64,7 +64,7 @@ and removing it is a breaking change. So the smaller surface wins.
 
 ## Decision
 
-`parse-sh` is a `bear` subcommand. It lexes a small, explicit POSIX `sh`
+`parse sh` is the shell text format of the `parse` verb. It lexes a small, explicit POSIX `sh`
 subset from text (stdin by default) and writes `compile_commands.json`
 (the default destination). Config, append and stdout output work as in
 the other database modes. The reconstructed executions feed the
@@ -80,7 +80,7 @@ persists.
 
 ## Consequences
 
-- The headline usage is one stage: `make -n | bear parse-sh`.
+- The headline usage is one stage: `make -n | bear parse sh`.
 - The [#644](https://github.com/rizsotto/Bear/issues/644) rejection is
   narrowed, not reversed. The parser sits behind the execution seam.
   The core stays parser-agnostic and can take other producers
@@ -107,3 +107,6 @@ persists.
 - [compiledb](https://github.com/nickdiego/compiledb), the prior art
 - [cli-and-config-design](cli-and-config-design.md), the wider CLI and configuration rules
 - [log-parsers-instead-of-ptrace](log-parsers-instead-of-ptrace.md), why `parse` takes a format word and ptrace was dropped
+
+`parse-sh` is the older name of `parse sh`, kept as a documented alias
+([cli-command-aliases](../requirements/cli-command-aliases.md)).

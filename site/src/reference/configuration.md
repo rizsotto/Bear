@@ -191,7 +191,7 @@ missing and duplicate entries.
 - **`filter.missing_sources`**: `drop` or `keep`. With `drop`, an entry
   whose source file is missing is dropped. Entries read from the
   existing database when appending are checked too. The
-  `--no-local-lookups` option of `semantic` and `parse-sh` turns it off.
+  `--no-local-lookups` option of `semantic` and `parse sh` turns it off.
   The man page says when the check runs and which files count as
   missing. Default: `drop`.
 

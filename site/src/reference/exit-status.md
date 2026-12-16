@@ -11,7 +11,7 @@ transform data report whether Bear understood its input.
 | `bear intercept -- <build>` | Same as combined: the build's exit code. |
 | `bear rewrite` (and its older name `bear semantic`) | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. For a compilation database: `0` when at least one entry was valid, even if none is written, or when it is an empty array. Non-zero when it holds entries but no valid one, or breaks before its first entry. |
 | `bear explain` | `0` when the input could be read, whatever happened to each execution. Non-zero when it cannot be read. |
-| `bear parse-sh` | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
+| `bear parse sh` (and its older name `bear parse-sh`) | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
 | `bear explain --compilers` | Always `0`. |
 | `bear config init` | `0` once the starter file is printed. |
 | `bear config show` | `0` once the configuration is printed. Non-zero, with nothing on standard output, when the configuration cannot be used. |
@@ -47,10 +47,10 @@ Bear prints one warning on standard error that starts with
 `bear: warning: the build was interrupted;` and names the case. Run the
 build again to get a full database.
 
-**Empty input is not an error.** An empty `rewrite`, `semantic` or `parse-sh` run
+**Empty input is not an error.** An empty `rewrite`, `semantic` or `parse sh` run
 writes an empty database, exits `0`, and prints a notice on standard
 error so an accidentally empty pipeline does not pass unnoticed. The
-same holds for `parse-sh` input that parses cleanly but names no
+same holds for `parse sh` input that parses cleanly but names no
 compiler invocation, such as a lone `mv` command: no line is skipped, no
 diagnostic is printed, and the empty database is a success.
 

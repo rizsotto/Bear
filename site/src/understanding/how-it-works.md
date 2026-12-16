@@ -10,7 +10,7 @@ working directory, environment); a semantic analysis stage turns the
 events it recognizes as compiler invocations into compilation-database
 entries. Combined mode runs both in one process; `bear intercept` and
 `bear semantic` run them as two separate steps over a file in between,
-and `bear parse-sh` replaces capture entirely by reconstructing events
+and `bear parse sh` replaces capture entirely by reconstructing events
 from text instead of running anything. For the commands themselves see
 [Getting started with Bear](../tutorials/getting-started.md) and the
 [Recipes](../guides/recipes/index.md).
@@ -83,7 +83,7 @@ code is `bear-wrapper`.
 
 ## Reconstructing events without running anything
 
-`bear parse-sh` takes a third path that skips capture entirely: instead
+`bear parse sh` takes a third path that skips capture entirely: instead
 of observing real execution, it parses shell command text, typically a
 build system's dry-run output (`make -n`) or a saved build log, and
 reconstructs the executions that text describes. It understands a

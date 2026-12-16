@@ -217,6 +217,6 @@ dry-run text itself. The man page must state them too.
 
 ## Rationale
 
-- [parse-sh: a quarantined, best-effort parser whose only product is the database](../rationale/parse-sh-producer.md)
+- [parse sh: a quarantined, best-effort parser whose only product is the database](../rationale/parse-sh-producer.md)
 - [A single streaming tokenizer for parse-sh](../rationale/parse-sh-single-tokenizer.md)
 - [Read a tracer's log with `bear parse <FORMAT>` instead of adding ptrace](../rationale/log-parsers-instead-of-ptrace.md)

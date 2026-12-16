@@ -119,26 +119,26 @@ same command from the project root writes it at the root instead.
 ## A build you cannot re-run
 
 When you cannot run the build again, for example to recover a database
-from a CI log after the fact, feed a dry run into `bear parse-sh`
+from a CI log after the fact, feed a dry run into `bear parse sh`
 instead of running anything:
 
 ```sh
-make -n | bear parse-sh
+make -n | bear parse sh
 ```
 
 For a recursive build add `-w`, so the top-level `make` also prints the
 `Entering directory` markers that sub-makes already print by default;
-`parse-sh` uses them to resolve each command to the right directory:
+`parse sh` uses them to resolve each command to the right directory:
 
 ```sh
-make -nw | bear parse-sh
+make -nw | bear parse sh
 ```
 
 Parsing a plain `make -n` for a recursive project from a directory other
 than the build root puts the top-level source's `directory` at the
 parsing directory rather than the build root; `make -nw` from the same
 place resolves it correctly. Without `-w`, the
-top-level `make` prints no directory marker of its own, so `parse-sh`
+top-level `make` prints no directory marker of its own, so `parse sh`
 falls back to its own working directory (or `--directory`, if given) for
 commands issued before any marker appears.
 
@@ -151,10 +151,10 @@ the real build's, and only a documented subset of POSIX shell syntax is
 understood (subshells, command substitution, and here-documents are not,
 among others; an unparsed line is skipped and reported on standard error
 with its line number). Prefer `bear -- make` whenever you can actually
-run the build; reach for `parse-sh` only when you cannot. See `bear
-parse-sh` in the [`bear(1)` man page][manpage] for the full list of what
+run the build; reach for `parse sh` only when you cannot. See `bear
+parse sh` in the [`bear(1)` man page][manpage] for the full list of what
 it understands, and [Capture a complete dry run for `bear
-parse-sh`](dry-run-capture.md) for the rest of the capture flags and the
+parse sh`](dry-run-capture.md) for the rest of the capture flags and the
 cases where the dry run leaves commands out altogether.
 
 ## Where the output goes, and how to change it

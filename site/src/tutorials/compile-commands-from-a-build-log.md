@@ -4,7 +4,7 @@
 
 By the end of this page you will have turned a plain text build log,
 with no live build behind it, into a working `compile_commands.json`,
-using `bear parse-sh` instead of running anything.
+using `bear parse sh` instead of running anything.
 
 This is for the build you cannot run again: a CI job that already
 finished and left its log in an artifact, a machine you no longer have
@@ -44,16 +44,16 @@ would have announced anyway.
 ## Turn the log into a database
 
 ```shell
-$ bear parse-sh -i build.log
+$ bear parse sh -i build.log
 bear: warning: line 4: skipped (command substitution)
 bear: warning: line 5: skipped (command substitution)
-bear: warning: parse-sh: 40 command(s) parsed, 2 line(s) skipped
+bear: warning: parse sh: 40 command(s) parsed, 2 line(s) skipped
 ```
 
 Those two warnings point at Lua's own platform-detection recipe, which
 runs `` echo Guessing `uname` `` and `` make `uname` `` to pick a
 default target: the backticks are shell command substitution, outside
-the subset `parse-sh` understands, so it skips both lines and says why.
+the subset `parse sh` understands, so it skips both lines and says why.
 Neither line is a compiler invocation, so nothing is missing from the
 result; a skip only costs you an entry when the skipped line was one.
 The run still exits 0, because most of the log did parse.
@@ -89,7 +89,7 @@ and each entry looks like this:
 }
 ```
 
-`directory` is `src`, not the checkout root: `parse-sh` followed the
+`directory` is `src`, not the checkout root: `parse sh` followed the
 `cd src` in the top-level recipe and the `Entering directory` lines
 `-w` added, the same way it would for a real recursive build.
 
@@ -106,7 +106,7 @@ it from there:
 $ mkdir ~/handed-a-log
 $ cp lua-5.4.8/build.log ~/handed-a-log/
 $ cd ~/handed-a-log
-$ bear parse-sh --no-local-lookups -i build.log
+$ bear parse sh --no-local-lookups -i build.log
 $ grep -m1 '"directory"' compile_commands.json
     "directory": "/home/you/lua-5.4.8/src",
 ```
@@ -114,7 +114,7 @@ $ grep -m1 '"directory"' compile_commands.json
 Same 34 entries, same directory, even though `~/handed-a-log` has no
 `lua-5.4.8` anywhere near it. Without `--no-local-lookups`, Bear drops
 every entry whose source file it cannot find, and for a log from
-another machine that is all of them. `parse-sh` gets `directory` from the `cd`
+another machine that is all of them. `parse sh` gets `directory` from the `cd`
 and `Entering directory` text inside the log itself, never from where
 you happen to run it; that is what makes a saved log portable. Capture
 with `-nw` as a habit: it costs nothing and guarantees the log names
@@ -129,7 +129,7 @@ says what else `--no-local-lookups` changes.
 
 ## Limits of reconstructing from text
 
-`parse-sh` reconstructs commands from what a build system chose to
+`parse sh` reconstructs commands from what a build system chose to
 print; it never observes anything running. That makes it lower fidelity
 than intercepting a real build, in specific, permanent ways:
 
@@ -144,7 +144,7 @@ than intercepting a real build, in specific, permanent ways:
   it, so `$(shell ./tool)` has nothing to run and the compiles that
   depend on its output never reach the log at all. On a project shaped
   this way, `bear -- make` records every compile, the tool's own
-  included; `make -n` piped into `bear parse-sh` records only the
+  included; `make -n` piped into `bear parse sh` records only the
   tool's compile - silently, with no warning, and exit status 0. A
   generated makefile that is `include`d, by contrast, is not affected:
   GNU make remakes an included makefile for real even under `-n`, so a
@@ -155,7 +155,7 @@ than intercepting a real build, in specific, permanent ways:
   the actual build under Bear (`bear -- make`) if it can be run at all.
 
 - A bare executable name in the log, like `gcc` above, resolves against
-  the environment and `PATH` you run `parse-sh` in, not the original
+  the environment and `PATH` you run `parse sh` in, not the original
   build's. If the build used a different compiler on `PATH`, the
   database will point at yours instead.
 - Only a documented subset of POSIX shell is understood: word splitting
@@ -164,7 +164,7 @@ than intercepting a real build, in specific, permanent ways:
   Subshells, command substitution (what tripped the two lines above),
   parameter expansion, globs in the executable position, here-documents,
   and shell keywords such as `if` or `for` are all outside it and get
-  skipped, loudly, rather than guessed at. See `bear parse-sh` in the
+  skipped, loudly, rather than guessed at. See `bear parse sh` in the
   [`bear(1)` man page][manpage] for the exact list.
 
 Prefer `bear -- make` (see [Getting started with
@@ -172,7 +172,7 @@ Bear](getting-started.md) and the [Makefile
 recipe](../guides/recipes/compile-commands-for-makefile.md)) whenever you can
 actually run the build: it observes the real `exec()` calls, so it
 cannot miss a command or resolve a compiler name wrong. Reach for
-`parse-sh` only when running the build again is not an option.
+`parse sh` only when running the build again is not an option.
 
 ## Related pages
 
@@ -182,7 +182,7 @@ cannot miss a command or resolve a compiler name wrong. Reach for
   project](../guides/recipes/compile-commands-for-makefile.md) for recursive
   builds, incremental builds, and the rest of the Make-specific detail.
 - [Capture a complete dry run for `bear
-  parse-sh`](../guides/recipes/dry-run-capture.md) for the capture flags
+  parse sh`](../guides/recipes/dry-run-capture.md) for the capture flags
   that decide how much of the build reaches the log in the first place.
 - [Bear produces an empty compile_commands.json](../guides/recipes/empty-compilation-database.md)
   if a database, from either path, comes out shorter than expected.

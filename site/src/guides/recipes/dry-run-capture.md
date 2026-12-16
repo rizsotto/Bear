@@ -1,12 +1,12 @@
 <!-- Diataxis type: how-to -->
 
-# Capture a complete dry run for bear parse-sh
+# Capture a complete dry run for bear parse sh
 
 A dry run is only worth parsing if it prints every compiler command, so
 ask make for all of them at once:
 
 ```sh
-LC_ALL=C make -Bnwk | bear parse-sh
+LC_ALL=C make -Bnwk | bear parse sh
 ```
 
 Each flag closes off one way the text comes up short. `-n` prints
@@ -41,7 +41,7 @@ make -C sub
 make: Leaving directory '/home/you/project'
 ```
 
-`bear parse-sh` writes `[]` from that and has nothing to report:
+`bear parse sh` writes `[]` from that and has nothing to report:
 `make -C sub` is a valid command, it is just not a compiler. Writing the
 same rule as `$(MAKE) -C sub` makes the sub-make run under `-n` as well
 and print its own recipes, `Entering directory` markers included.
@@ -52,8 +52,8 @@ default (see [Command-line
 options](../../reference/command-line.md#bear-parse-sh)):
 
 ```sh
-make -nw | bear parse-sh
-make -nw -C sub | bear parse-sh
+make -nw | bear parse sh
+make -nw -C sub | bear parse sh
 ```
 
 `make -C` announces the directory it changed into, so the appended
@@ -75,7 +75,7 @@ lib.a : *.c
 ```shell
 $ make -Bnw
 cc -c -Wall *.c
-$ make -Bnw | bear parse-sh -o -
+$ make -Bnw | bear parse sh -o -
 [
   {
     "file": "*.c",
@@ -99,7 +99,7 @@ lib.a : $(SRCS)
 ```shell
 $ make -Bnw
 cc -c -Wall a.c b.c
-$ make -Bnw | bear parse-sh -o - | grep '"file"'
+$ make -Bnw | bear parse sh -o - | grep '"file"'
     "file": "a.c",
     "file": "b.c",
 ```
@@ -150,7 +150,7 @@ make: Leaving directory '/home/you/project'
 Sub-makes announce their directory on their own; the top-level make
 announces its own only under `-w`. Without it, every command printed
 before the first `Entering directory` line lands in whatever directory
-`parse-sh` itself was run in, which is the build root only by accident.
+`parse sh` itself was run in, which is the build root only by accident.
 
 The markers are matched in English. A make running under a translated
 locale announces its directories in words Bear does not match, so no
@@ -159,7 +159,7 @@ starting directory. `LC_ALL=C` on the capture is what keeps both of
 these right:
 
 ```sh
-LC_ALL=C make -nw | bear parse-sh
+LC_ALL=C make -nw | bear parse sh
 ```
 
 ## Ninja prints progress, not commands
@@ -182,7 +182,7 @@ exits non-zero:
 bear: warning: line 2: skipped (glob in executable)
 bear: warning: line 3: skipped (glob in executable)
 bear: warning: line 4: skipped (glob in executable)
-bear: warning: parse-sh: 0 command(s) parsed, 3 line(s) skipped
+bear: warning: parse sh: 0 command(s) parsed, 3 line(s) skipped
 bear: error: Event production failed: every non-empty line was skipped; no commands parsed (see warnings above)
 ```
 
@@ -191,7 +191,7 @@ directory markers with them, so name the build directory with
 `--directory`:
 
 ```sh
-ninja -C build -t commands | bear parse-sh -C "$PWD/build"
+ninja -C build -t commands | bear parse sh -C "$PWD/build"
 ```
 
 Make needs no equivalent: `-n` prints a recipe line even when a leading
@@ -208,7 +208,7 @@ parse starts in: `--directory` sets it, for a log that came from another
 machine or another checkout:
 
 ```sh
-bear parse-sh -i build.log -C /home/you/project
+bear parse sh -i build.log -C /home/you/project
 ```
 
 ## A log that came from another machine
@@ -220,7 +220,7 @@ identify `cc` or `c++`. Give `-C` the directory as it was on the other
 machine:
 
 ```sh
-bear parse-sh --no-local-lookups -i build.log -C /home/you/project
+bear parse sh --no-local-lookups -i build.log -C /home/you/project
 ```
 
 A few settings need this machine's files and are rejected with this
@@ -240,10 +240,10 @@ each skip is reported on standard error with its line number and reason,
 followed by a summary:
 
 ```shell
-$ make -nw | bear parse-sh
+$ make -nw | bear parse sh
 bear: warning: line 3: skipped (shell keyword)
 bear: warning: line 4: skipped (subshell)
-bear: warning: parse-sh: 1 command(s) parsed, 2 line(s) skipped
+bear: warning: parse sh: 1 command(s) parsed, 2 line(s) skipped
 ```
 
 Both lines there hid a compile: a `for` loop over sources, and a
@@ -255,10 +255,10 @@ up:
 
 ```sh
 make -nw > build.log
-bear parse-sh -i build.log
+bear parse sh -i build.log
 ```
 
-`bear parse-sh` in the [`bear(1)` man page][manpage] lists the shell
+`bear parse sh` in the [`bear(1)` man page][manpage] lists the shell
 constructs the subset covers.
 
 ## When the text cannot be made complete
@@ -272,7 +272,7 @@ mattering.
 bear -- make
 ```
 
-Keep `parse-sh` for the build that cannot be run again.
+Keep `parse sh` for the build that cannot be run again.
 
 ## Related pages
 
