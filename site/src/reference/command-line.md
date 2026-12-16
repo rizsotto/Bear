@@ -2,18 +2,23 @@
 
 # Command-line options
 
-`bear` runs in four modes, selected by the subcommand or its absence:
+`bear` runs in these modes, selected by the subcommand or its absence:
 combined (`bear`, no subcommand, the default), `bear intercept`, `bear
-semantic`, and `bear parse-sh`. Options given before `--` belong to Bear;
-everything after `--` is the build command, passed through untouched.
+rewrite`, `bear explain`, and `bear parse-sh`. Options given before `--`
+belong to Bear; everything after `--` is the build command, passed
+through untouched.
 
 - **Combined** runs the build, captures it, and writes the compilation
   database in one step. It is the default and the recommended way to run
   Bear.
 - **`bear intercept`** runs the build and only captures it, writing the
   raw event stream to a file for later analysis.
-- **`bear semantic`** reads an event stream and writes the compilation
-  database, without running a build.
+- **`bear rewrite`** reads an event stream or a compilation database and
+  writes the compilation database, without running a build. `bear
+  semantic` is its older name. It is kept for a few releases, takes the
+  same options, and prints no warning. `bear semantic --print-compilers`
+  does what `bear explain --compilers` does.
+- **`bear explain`** shows how Bear reads each execution of an input.
 - **`bear parse-sh`** writes the compilation database from shell command
   text, such as a build's dry-run output or a saved build log, without
   running anything.
@@ -44,7 +49,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 |---|---|
 | `intercept` | intercepts command execution |
 | `rewrite` | run Bear's pipeline on events or a compilation database |
-| `semantic` | detect semantics of command executions |
+| `semantic` | older name of rewrite, kept as an alias |
 | `explain` | show how Bear reads each execution of an input, and what happens to it |
 | `config` | Print a starter bear.yml, or the effective configuration |
 | `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
@@ -120,7 +125,7 @@ bear rewrite -i build/compile_commands.json
 
 ## bear semantic
 
-detect semantics of command executions
+older name of rewrite, kept as an alias
 
 ```
 bear semantic [OPTIONS]
@@ -140,7 +145,7 @@ bear semantic [OPTIONS]
 | `--print-compilers` | Print the compilers Bear recognizes and exit | - |
 | `-h, --help` | Print help | - |
 
-Reads the event stream that `bear intercept` (or a third-party producer) writes, or a compilation database, and produces the compilation database, e.g.:
+The older name of `bear rewrite`, kept for a few releases. It takes the same options and gives the same result. `--print-compilers` does what `bear explain --compilers` does, e.g.:
 
 ```sh
 bear semantic --input events.json

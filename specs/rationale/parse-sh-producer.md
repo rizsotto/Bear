@@ -35,14 +35,14 @@ Options considered:
   prefixes, redirections and separators. They produce plausible but wrong
   commands with no signal. A real lexer over an explicit subset can skip
   what it cannot parse, and say so.
-- A separate executable. Rejected: `intercept` and `semantic` already
+- A separate executable. Rejected: `intercept` and `rewrite` already
   set the pattern of stages as subcommands. A new binary adds install,
   man page and completions work for no gain.
 - The name `dryrun`. Rejected as dishonest: the build system dry-runs,
   this tool only parses the text it printed. `parse-sh` names the verb
   and the input.
 - Emit the execution-event stream and document a two-stage pipe,
-  `make -n | bear parse-sh | bear semantic`. Rejected: it makes an
+  `make -n | bear parse-sh | bear rewrite`. Rejected: it makes an
   implementer's seam the user interface. Bear's usual shape is one
   command in, database out (`bear -- make`).
 - A flag that selects events or database output. Rejected: it would flip
