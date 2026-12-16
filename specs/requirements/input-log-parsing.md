@@ -1,6 +1,6 @@
 ---
 title: Compilation database from a build log
-status: accepted
+status: implemented
 ---
 
 ## Intent

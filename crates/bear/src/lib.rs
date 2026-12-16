@@ -7,3 +7,4 @@ pub(crate) mod lexical;
 pub mod modes;
 pub(crate) mod output;
 pub(crate) mod parse_sh;
+pub(crate) mod parse_strace;

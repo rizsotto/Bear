@@ -211,6 +211,27 @@ impl Mode {
 
                 Ok(Self::Replay(replayer))
             }
+            args::Mode::ParseStrace { input, output } => {
+                log::debug!("Mode: parse strace log and semantic analysis");
+
+                let directory = input.directory.unwrap_or_else(|| context.current_directory.clone());
+                let producer = impls::StraceLogReader::create(&input.path, directory)?;
+                let suggest_no_local_lookups = true;
+                let consumer = impls::SemanticEventWriter::create(
+                    output,
+                    &config,
+                    hints,
+                    tools,
+                    suggest_no_local_lookups,
+                    "the input held no compiler call",
+                    inline_response_files,
+                )
+                .map_err(ConfigurationError::ConsumerCreation)?;
+
+                let replayer = execution::Replayer::new(Box::new(producer), Box::new(consumer));
+
+                Ok(Self::Replay(replayer))
+            }
             args::Mode::Combined { input, output } => {
                 log::debug!("Mode: intercept build and semantic analysis");
 
@@ -534,7 +555,7 @@ mod impls {
     use crate::output::{
         AtomicFile, ExecutionEventDatabase, SerializationFormat, WriterCreationError, WriterError,
     };
-    use crate::{args, config, output, parse_sh};
+    use crate::{args, config, output, parse_sh, parse_strace};
     use intercept_supervisor::Collector;
     use intercept_supervisor::{Outcome, SuperviseError};
     use semantic::{CompilerHints, ProgramMatcher};
@@ -985,6 +1006,118 @@ mod impls {
                     return Err(ShellScriptReadError::AllSkipped.into());
                 }
                 log::warn!("parse sh: no commands found in input");
+            }
+
+            Ok(())
+        }
+    }
+
+    /// How to record a build so that `bear parse strace` reads all of it.
+    const STRACE_RECIPE: &str = "strace -f -v -s 65535 -y -o build.log \
+         -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork COMMAND";
+
+    /// Errors raised while reading an strace log.
+    #[derive(Debug, Error)]
+    enum StraceLogReadError {
+        #[error("cannot read standard input: {0}")]
+        ReadStdin(io::Error),
+        #[error("cannot read {0}: {1}")]
+        ReadFile(std::path::PathBuf, io::Error),
+        #[error(
+            "no exec record was read: every one was skipped, or the input holds none (see warnings above)"
+        )]
+        NoExecRead,
+    }
+
+    /// Reads an `strace -f` log as an execution source.
+    pub(super) struct StraceLogReader {
+        path: std::path::PathBuf,
+        working_dir: std::path::PathBuf,
+    }
+
+    impl StraceLogReader {
+        pub(super) fn create(
+            path: &std::path::Path,
+            working_dir: std::path::PathBuf,
+        ) -> Result<Self, ConfigurationError> {
+            if !super::is_stdio(path) {
+                check_input_file(path)?;
+            }
+
+            Ok(Self { path: path.to_path_buf(), working_dir })
+        }
+    }
+
+    impl execution::Producer<Candidate> for StraceLogReader {
+        /// Streams the log through the parser. Bear's own environment is
+        /// never part of an entry: the log holds the environment of the build.
+        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+            let (input, name): (Box<dyn io::BufRead>, String) = if super::is_stdio(&self.path) {
+                (Box::new(io::stdin().lock()), "standard input".to_string())
+            } else {
+                let file = fs::File::open(&self.path)
+                    .map_err(|error| StraceLogReadError::ReadFile(self.path.clone(), error))?;
+                (Box::new(io::BufReader::new(file)), self.path.display().to_string())
+            };
+
+            let context = parse_strace::Context { working_dir: self.working_dir.clone() };
+
+            let mut read = 0usize;
+            let mut shortened = 0usize;
+            let mut without_environment = false;
+            let mut parser = parse_strace::parse(input, &context);
+            for event in parser.by_ref() {
+                match event {
+                    Err(error) => {
+                        return Err(if super::is_stdio(&self.path) {
+                            StraceLogReadError::ReadStdin(error).into()
+                        } else {
+                            StraceLogReadError::ReadFile(self.path.clone(), error).into()
+                        });
+                    }
+                    Ok(parse_strace::Event::Skipped(skipped)) => {
+                        log::warn!("{name}: line {}: skipped ({})", skipped.line, skipped.reason);
+                        if skipped.reason == parse_strace::SkipReason::Shortened {
+                            shortened += 1;
+                        }
+                    }
+                    Ok(parse_strace::Event::EnvironmentCut { line, name: variable }) => match variable {
+                        Some(variable) => log::warn!(
+                            "{name}: line {line}: environment variable {variable} was cut short by \
+                             strace and is not used"
+                        ),
+                        None => log::warn!(
+                            "{name}: line {line}: strace cut the environment short; some variables are not used"
+                        ),
+                    },
+                    Ok(parse_strace::Event::FailedExec) => read += 1,
+                    Ok(parse_strace::Event::NoEnvironment) => without_environment = true,
+                    Ok(parse_strace::Event::Execution(execution)) => {
+                        read += 1;
+                        if destination.send(Candidate::Event(execution.trim())).is_err() {
+                            log::debug!("Consumer channel closed; stopping execution forwarding");
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if shortened > 0 {
+                log::warn!(
+                    "{shortened} exec(s) skipped because strace shortened them; record the build with: {STRACE_RECIPE}"
+                );
+            }
+            if without_environment {
+                log::warn!(
+                    "the log holds no environment of the execs, so variables such as CPATH \
+                     are not seen; record the build with: {STRACE_RECIPE}"
+                );
+            }
+            if read == 0 && parser.has_content() {
+                return Err(StraceLogReadError::NoExecRead.into());
+            }
+            if !parser.has_content() {
+                log::warn!("{name}: no strace output found in input");
             }
 
             Ok(())

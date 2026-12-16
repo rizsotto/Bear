@@ -1,0 +1,22 @@
+1245322 execve("/usr/bin/make", ["make"], ["PATH=/usr/bin:/bin:/usr/sbin"]) = 0
+1245322 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7f4becd1f000, stack_size=0x9000}, 88 <unfinished ...>
+1245323 execve("/bin/sh", ["/bin/sh", "-c", "cd . && gcc -c a.c -o a.o"], ["MAKEFLAGS=", "MFLAGS=", "MAKELEVEL=1", "PATH=/usr/bin:/bin:/usr/sbin"] <unfinished ...>
+1245322 <... clone3 resumed>)           = 1245323
+1245323 <... execve resumed>)           = 0
+1245323 chdir("/tmp/st")                = 0
+1245323 execve("/usr/bin/gcc", ["gcc", "-c", "a.c", "-o", "a.o"], ["PWD=/tmp/st", "MFLAGS=", "MAKEFLAGS=", "SHLVL=0", "MAKELEVEL=1", "PATH=/usr/bin:/bin:/usr/sbin", "OLDPWD=/tmp/st", "_=/usr/bin/gcc"]) = 0
+1245323 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7ff756f4b000, stack_size=0x9000}, 88 <unfinished ...>
+1245324 execve("/usr/libexec/gcc/x86_64-redhat-linux/16/cc1", ["/usr/libexec/gcc/x86_64-redhat-linux/16/cc1", "-quiet", "a.c", "-quiet", "-dumpbase", "a.c", "-dumpbase-ext", ".c", "-mtune=generic", "-march=x86-64", "-mtls-dialect=gnu2", "-o", "/tmp/ccVVIL06.s"], ["PWD=/tmp/st", "MFLAGS=", "MAKEFLAGS=", "SHLVL=0", "MAKELEVEL=1", "PATH=/usr/bin:/bin:/usr/sbin", "OLDPWD=/tmp/st", "_=/usr/bin/gcc", "COLLECT_GCC=gcc", "OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa", "OFFLOAD_TARGET_DEFAULT=1", "COLLECT_GCC_OPTIONS='-c' '-o' 'a.o' '-mtune=generic' '-march=x86-64' '-mtls-dialect=gnu2'"] <unfinished ...>
+1245323 <... clone3 resumed>)           = 1245324
+1245324 <... execve resumed>)           = 0
+1245324 +++ exited with 0 +++
+1245323 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=1245324, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+1245323 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7ff756f4b000, stack_size=0x9000}, 88 <unfinished ...>
+1245325 execve("/usr/bin/as", ["as", "--64", "-o", "a.o", "/tmp/ccVVIL06.s"], ["PWD=/tmp/st", "MFLAGS=", "MAKEFLAGS=", "SHLVL=0", "MAKELEVEL=1", "PATH=/usr/bin:/bin:/usr/sbin", "OLDPWD=/tmp/st", "_=/usr/bin/gcc", "COLLECT_GCC=gcc", "OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa", "OFFLOAD_TARGET_DEFAULT=1", "COLLECT_GCC_OPTIONS='-c' '-o' 'a.o' '-mtune=generic' '-march=x86-64' '-mtls-dialect=gnu2'"] <unfinished ...>
+1245323 <... clone3 resumed>)           = 1245325
+1245325 <... execve resumed>)           = 0
+1245325 +++ exited with 0 +++
+1245323 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=1245325, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+1245323 +++ exited with 0 +++
+1245322 chdir("/tmp/st")                = 0
+1245322 +++ exited with 0 +++

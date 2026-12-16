@@ -317,6 +317,33 @@ impl TestEnvironment {
         Ok(bear_output)
     }
 
+    /// Run bear with the given arguments and standard input, with extra
+    /// variables in Bear's own environment.
+    pub fn run_bear_with_stdin_and_env(
+        &self,
+        args: &[&str],
+        stdin_bytes: &[u8],
+        variables: &[(&str, &str)],
+    ) -> Result<BearOutput> {
+        let mut cmd = self.assert_command();
+        cmd.current_dir(self.test_dir())
+            .env("RUST_BACKTRACE", "1")
+            .env("XDG_CONFIG_HOME", self.user_config_dir())
+            .envs(variables.iter().copied())
+            .args(args)
+            .write_stdin(stdin_bytes.to_vec());
+        if std::env::var_os("RUST_LOG").is_none() {
+            cmd.env("RUST_LOG", "info");
+        }
+
+        let output = cmd.output()?;
+
+        let bear_output = BearOutput { output, temp_dir: self.test_dir().to_path_buf() };
+        *self.last_bear_output.borrow_mut() = Some(bear_output.clone());
+
+        Ok(bear_output)
+    }
+
     /// Run bear and expect success
     pub fn run_bear_success(&self, args: &[&str]) -> Result<BearOutput> {
         let result = self.run_bear(args)?;

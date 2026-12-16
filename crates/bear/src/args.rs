@@ -17,6 +17,7 @@ const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SUBCOMMAND: &str = "parse";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
 const FORMAT_SH: &str = "sh";
+const FORMAT_STRACE: &str = "strace";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const CONFIG_SHOW_SUBCOMMAND: &str = "show";
@@ -75,6 +76,10 @@ pub enum Mode {
         input: ShScript,
         output: BuildSemantic,
     },
+    ParseStrace {
+        input: ShScript,
+        output: BuildSemantic,
+    },
     PrintCompilers,
     ConfigInit,
     ConfigShow,
@@ -112,7 +117,7 @@ pub struct BuildEvents {
     pub path: std::path::PathBuf,
 }
 
-/// Represents the shell text input for `parse sh` (and its older name `parse-sh`).
+/// Represents the log input for `parse sh` (and its older name `parse-sh`) and `parse strace`.
 #[derive(Debug, PartialEq)]
 pub struct ShScript {
     /// The path of the shell text to parse (`-` reads from standard input).
@@ -159,6 +164,11 @@ impl fmt::Display for Mode {
             }
             Mode::ParseSh { input, output } => {
                 writeln!(f, "Parse Shell Text")?;
+                writeln!(f, "  Input: {}", input)?;
+                write!(f, "  Output: {}", output)
+            }
+            Mode::ParseStrace { input, output } => {
+                writeln!(f, "Parse strace Log")?;
                 writeln!(f, "  Input: {}", input)?;
                 write!(f, "  Output: {}", output)
             }
@@ -318,6 +328,7 @@ impl TryFrom<ArgMatches> for Mode {
             }
             Some((MODE_PARSE_SUBCOMMAND, parse_matches)) => match parse_matches.subcommand() {
                 Some((FORMAT_SH, sh_matches)) => parse_sh_mode(sh_matches),
+                Some((FORMAT_STRACE, strace_matches)) => parse_strace_mode(strace_matches),
                 _ => Err(ParseError::UnrecognizedSubcommand),
             },
             Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => parse_sh_mode(parse_sh_matches),
@@ -343,6 +354,14 @@ fn parse_sh_mode(matches: &ArgMatches) -> Result<Mode, ParseError> {
     let output = BuildSemantic::try_from(matches)?;
 
     Ok(Mode::ParseSh { input: ShScript { path: input, directory }, output })
+}
+
+fn parse_strace_mode(matches: &ArgMatches) -> Result<Mode, ParseError> {
+    let input = matches.get_one::<String>("input").map(std::path::PathBuf::from).expect("input is defaulted");
+    let directory = matches.get_one::<String>("directory").map(std::path::PathBuf::from);
+    let output = BuildSemantic::try_from(matches)?;
+
+    Ok(Mode::ParseStrace { input: ShScript { path: input, directory }, output })
 }
 
 impl TryFrom<&ArgMatches> for BuildCommand {
@@ -420,9 +439,16 @@ const PARSE_SH_ALIAS_HELP: &str = "The older name of `bear parse sh`, kept for a
      the same options and gives the same result, e.g.:\n\n  \
      make -n | bear parse-sh";
 
-fn parse_sh_args() -> Vec<Arg> {
+const PARSE_STRACE_HELP: &str = "Reads the log of `strace -f` and writes the compilation database, \
+     without running a build. Record the build with:\n\n  \
+     strace -f -v -s 65535 -y -o build.log -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork \
+     COMMAND\n\n  \
+     bear parse strace -i build.log";
+
+fn parse_log_args(input_help: &'static str) -> Vec<Arg> {
     vec![
-        arg!(-i --input <FILE> "Path of the shell text to parse")
+        arg!(-i --input <FILE>)
+            .help(input_help)
             .default_value(DEFAULT_STDIO)
             .hide_default_value(false),
         arg!(-o --output <FILE> "Path of the result file")
@@ -578,15 +604,22 @@ pub fn cli() -> Command {
                 .subcommand(
                     Command::new(FORMAT_SH)
                         .about("shell text: make -n, a build log")
-                        .args(parse_sh_args())
+                        .args(parse_log_args("Path of the shell text to parse"))
                         .arg_required_else_help(false)
                         .after_help(PARSE_SH_HELP),
+                )
+                .subcommand(
+                    Command::new(FORMAT_STRACE)
+                        .about("strace -f output (Linux)")
+                        .args(parse_log_args("Path of the strace log to parse"))
+                        .arg_required_else_help(false)
+                        .after_help(PARSE_STRACE_HELP),
                 ),
         )
         .subcommand(
             Command::new(MODE_PARSE_SH_SUBCOMMAND)
                 .about("older name of parse sh, kept as an alias")
-                .args(parse_sh_args())
+                .args(parse_log_args("Path of the shell text to parse"))
                 .arg_required_else_help(false)
                 .after_help(PARSE_SH_ALIAS_HELP),
         )
@@ -794,6 +827,41 @@ mod test {
                 },
             }
         );
+    }
+
+    // Requirements: input-strace-log, input-log-parsing
+    #[test]
+    fn test_parse_strace_defaults_and_call() {
+        let cases = [
+            (
+                vec!["bear", "parse", "strace"],
+                ShScript { path: "-".into(), directory: None },
+                BuildSemantic { path: "compile_commands.json".into(), append: true },
+            ),
+            (
+                vec![
+                    "bear",
+                    "parse",
+                    "strace",
+                    "-i",
+                    "build.log",
+                    "-o",
+                    "db.json",
+                    "--overwrite",
+                    "-C",
+                    "/build",
+                ],
+                ShScript { path: "build.log".into(), directory: Some("/build".into()) },
+                BuildSemantic { path: "db.json".into(), append: false },
+            ),
+        ];
+
+        for (execution, input, output) in cases {
+            let matches = cli().get_matches_from(execution.clone());
+            let result = Arguments::try_from(matches).unwrap();
+
+            assert_eq!(result.mode, Mode::ParseStrace { input, output }, "line: {execution:?}");
+        }
     }
 
     // Requirements: input-log-parsing, cli-command-aliases

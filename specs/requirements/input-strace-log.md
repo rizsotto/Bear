@@ -1,6 +1,6 @@
 ---
 title: Compilation database from an strace log
-status: accepted
+status: implemented
 ---
 
 ## Intent
