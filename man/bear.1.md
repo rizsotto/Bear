@@ -19,6 +19,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear parse sh** [*OPTIONS*]
 
+**bear parse strace** [*OPTIONS*]
+
 **bear parse-sh** [*OPTIONS*]
 
 **bear explain** [*OPTIONS*] [\-\- *COMMAND*...]
@@ -74,9 +76,10 @@ from the database, or why an entry has the flags it has.
 **Parse mode**
 : `bear parse` produces the compilation database from a log of the
 commands a build ran, without executing anything. The log format is a
-required word after `parse`; Bear never guesses it. The one format today
-is `sh`, shell command text. `bear parse-sh` is its older name and still
-works. Typical input for `sh` is a build system's dry
+required word after `parse`; Bear never guesses it. The formats are
+`sh`, shell command text, and `strace`, the log of a traced build.
+`bear parse-sh` is the older name of `bear parse sh` and still works.
+Typical input for `sh` is a build system's dry
 run (`make -n`) or a saved build log. It is a text parser and inherently
 lower fidelity than interception; reach for it when the build cannot be
 run, for example to recover a database from a CI log. See its
@@ -342,6 +345,9 @@ required word, and the formats are:
 `sh`
 : Shell command text, such as the output of `make -n`.
 
+`strace`
+: The log of `strace -f`, recorded on Linux.
+
 A missing or unknown format is a usage error (exit status 2). The input
 is never sniffed: a log read under the wrong format gives skip warnings
 or an empty database.
@@ -431,6 +437,58 @@ initial working directory. Pass `-C` with the directory as it was on the
 other machine, or those entries carry the directory Bear runs in. `-C`
 is taken as written and is not checked. Write source filter rules and
 compiler paths in the configuration as the paths appear in the log.
+
+## bear parse strace
+
+Produces the compilation database from the log of `strace -f`, the way
+`bear parse sh` does from shell text. Use it for the builds that
+interception cannot see: statically linked tools, setuid programs, and
+builds that scrub the environment. The log is recorded on Linux, and
+Bear reads it on every host. Record the build like this:
+
+    strace -f -v -s 65535 -y -o build.log \
+      -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork \
+      make
+    bear parse strace -i build.log
+
+**bear parse strace** [*OPTIONS*]
+
+The options are those of `bear parse sh`: `-i`, `-o`, `-a`,
+`--overwrite`, `-C`, `--no-local-lookups`, `-c` and `--set`. `-C` is the
+directory of the first process of the log, which the log does not hold.
+
+Every `execve` and `execveat` call that succeeded is an execution, as
+strace printed it, with its escapes decoded. A call that failed (`make`
+searching `PATH`) is not a command that ran, and gives nothing. A call
+that strace split into an unfinished and a resumed line is joined. Lines
+of other system calls, signals and exits give nothing and no warning.
+
+Each process has a working directory. The first process starts in `-C`,
+or in the directory Bear runs in. A child starts in the directory of its
+parent at the fork, which Bear reads from the `clone`, `clone3`, `fork`
+and `vfork` lines. A `chdir` that succeeded moves the process, and so
+does a `fchdir`, when `-y` made strace print the path of the descriptor.
+Record with `-y`, or a `fchdir` leaves the directory unknown.
+
+The log holds the environment of each exec when it is recorded with
+`-v`, and then environment-derived flags such as `CPATH` work as in
+every mode. Without `-v` each exec has an empty environment, and Bear
+prints one warning. Bear's own environment is never used.
+
+strace shortens long strings and lists unless `-s` is large. An exec
+whose program path or arguments strace shortened (shown with `...`) is skipped with a warning that
+names the line, because an entry with a cut path would be wrong. After
+the warnings, Bear prints one warning that counts those execs and shows
+how to record the build in full. An environment variable that strace
+shortened is not used, but its exec stays. Bear warns about it when the
+variable matters to the build, such as `CPATH`. A line that is not strace output, an
+unfinished call that never resumed, and an exec in a process of unknown
+directory are skipped with a warning too. The run fails, as in `bear
+parse sh`, when the log is not empty and every exec record was skipped
+or none was present.
+
+Fidelity is bounded by what was recorded. An exec that strace did not
+follow, or a log cut short, gives no entry.
 
 ## bear config init
 

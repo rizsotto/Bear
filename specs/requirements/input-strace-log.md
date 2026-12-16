@@ -87,6 +87,15 @@ The mode shape and the best-effort rule are owned by
   prints one warning that counts those execs and shows how to record
   the build so strace does not shorten them. A log with no such skip
   prints no such warning.
+- **Given** an exec whose environment has an entry strace shortened,
+  **when** parse mode reads it, **then** the exec is kept, the shortened
+  variable is dropped, and every complete variable stays. The
+  environment holds only the variables that matter to the build, as for
+  intercepted executions.
+- **Given** a dropped variable that matters to the build, **when** parse
+  mode reads its exec, **then** it prints a warning that names the line
+  and the variable. A dropped variable that does not matter to the build
+  gives no warning.
 
 ## Non-functional constraints
 

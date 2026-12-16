@@ -19,6 +19,12 @@ A failed exec (`ENOENT` while `make` searches `PATH`) is not a command
 that ran, so it is dropped with no warning: warning about it would make
 every normal log noisy.
 
+An environment entry that strace shortened is treated differently from
+an argument. A cut value gives a wrong flag, so the variable is dropped.
+A missing variable is a smaller harm than a skipped exec, and Bear warns
+about it when the variable matters to the build. The exec stays, since
+its arguments are whole.
+
 ## Decision
 
 An exec that strace shortened gives no entry and a warning. One

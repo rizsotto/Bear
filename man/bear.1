@@ -15,6 +15,8 @@ bear \- generate a compilation database for Clang tooling
 .PP
 \f[B]bear parse sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
+\f[B]bear parse strace\f[R] [\f[I]OPTIONS\f[R]]
+.PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
@@ -75,8 +77,10 @@ entry has the flags it has.
 the commands a build ran, without executing anything.
 The log format is a required word after \f[CR]parse\f[R]; Bear never
 guesses it.
-The one format today is \f[CR]sh\f[R], shell command text.
-\f[CR]bear parse\-sh\f[R] is its older name and still works.
+The formats are \f[CR]sh\f[R], shell command text, and
+\f[CR]strace\f[R], the log of a traced build.
+\f[CR]bear parse\-sh\f[R] is the older name of \f[CR]bear parse sh\f[R]
+and still works.
 Typical input for \f[CR]sh\f[R] is a build system\(cqs dry run
 (\f[CR]make \-n\f[R]) or a saved build log.
 It is a text parser and inherently lower fidelity than interception;
@@ -377,6 +381,9 @@ The format of the log is a required word, and the formats are:
 .TP
 \f[CR]sh\f[R]
 Shell command text, such as the output of \f[CR]make \-n\f[R].
+.TP
+\f[CR]strace\f[R]
+The log of \f[CR]strace \-f\f[R], recorded on Linux.
 .PP
 A missing or unknown format is a usage error (exit status 2).
 The input is never sniffed: a log read under the wrong format gives skip
@@ -485,6 +492,76 @@ or those entries carry the directory Bear runs in.
 \f[CR]\-C\f[R] is taken as written and is not checked.
 Write source filter rules and compiler paths in the configuration as the
 paths appear in the log.
+.SS bear parse strace
+Produces the compilation database from the log of \f[CR]strace \-f\f[R],
+the way \f[CR]bear parse sh\f[R] does from shell text.
+Use it for the builds that interception cannot see: statically linked
+tools, setuid programs, and builds that scrub the environment.
+The log is recorded on Linux, and Bear reads it on every host.
+Record the build like this:
+.IP
+.EX
+strace \-f \-v \-s 65535 \-y \-o build.log \(rs
+  \-e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork \(rs
+  make
+bear parse strace \-i build.log
+.EE
+.PP
+\f[B]bear parse strace\f[R] [\f[I]OPTIONS\f[R]]
+.PP
+The options are those of \f[CR]bear parse sh\f[R]: \f[CR]\-i\f[R],
+\f[CR]\-o\f[R], \f[CR]\-a\f[R], \f[CR]\-\-overwrite\f[R],
+\f[CR]\-C\f[R], \f[CR]\-\-no\-local\-lookups\f[R], \f[CR]\-c\f[R] and
+\f[CR]\-\-set\f[R].
+\f[CR]\-C\f[R] is the directory of the first process of the log, which
+the log does not hold.
+.PP
+Every \f[CR]execve\f[R] and \f[CR]execveat\f[R] call that succeeded is
+an execution, as strace printed it, with its escapes decoded.
+A call that failed (\f[CR]make\f[R] searching \f[CR]PATH\f[R]) is not a
+command that ran, and gives nothing.
+A call that strace split into an unfinished and a resumed line is
+joined.
+Lines of other system calls, signals and exits give nothing and no
+warning.
+.PP
+Each process has a working directory.
+The first process starts in \f[CR]\-C\f[R], or in the directory Bear
+runs in.
+A child starts in the directory of its parent at the fork, which Bear
+reads from the \f[CR]clone\f[R], \f[CR]clone3\f[R], \f[CR]fork\f[R] and
+\f[CR]vfork\f[R] lines.
+A \f[CR]chdir\f[R] that succeeded moves the process, and so does a
+\f[CR]fchdir\f[R], when \f[CR]\-y\f[R] made strace print the path of the
+descriptor.
+Record with \f[CR]\-y\f[R], or a \f[CR]fchdir\f[R] leaves the directory
+unknown.
+.PP
+The log holds the environment of each exec when it is recorded with
+\f[CR]\-v\f[R], and then environment\-derived flags such as
+\f[CR]CPATH\f[R] work as in every mode.
+Without \f[CR]\-v\f[R] each exec has an empty environment, and Bear
+prints one warning.
+Bear\(cqs own environment is never used.
+.PP
+strace shortens long strings and lists unless \f[CR]\-s\f[R] is large.
+An exec whose program path or arguments strace shortened (shown with
+\f[CR]...\f[R]) is skipped with a warning that names the line, because
+an entry with a cut path would be wrong.
+After the warnings, Bear prints one warning that counts those execs and
+shows how to record the build in full.
+An environment variable that strace shortened is not used, but its exec
+stays.
+Bear warns about it when the variable matters to the build, such as
+\f[CR]CPATH\f[R].
+A line that is not strace output, an unfinished call that never resumed,
+and an exec in a process of unknown directory are skipped with a warning
+too.
+The run fails, as in \f[CR]bear parse sh\f[R], when the log is not empty
+and every exec record was skipped or none was present.
+.PP
+Fidelity is bounded by what was recorded.
+An exec that strace did not follow, or a log cut short, gives no entry.
 .SS bear config init
 Prints a starter configuration file on standard output and exits.
 Save it with a redirect:

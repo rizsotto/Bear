@@ -22,7 +22,8 @@ through untouched.
 - **`bear parse FORMAT`** writes the compilation database from a log of
   the commands a build ran, without running anything. The format word is
   required. `sh` reads shell command text, such as a build's dry-run
-  output or a saved build log. `bear parse-sh` is the older name of
+  output or a saved build log. `strace` reads the log of `strace -f`.
+  `bear parse-sh` is the older name of
   `bear parse sh`. It is kept for a few releases, takes the same
   options, and prints no warning.
 
@@ -199,8 +200,9 @@ bear parse <FORMAT> [OPTIONS]
 Formats:
 
 ```sh
-sh    shell text: make -n, a build log
-help  Print this message or the help of the given subcommand(s)
+sh      shell text: make -n, a build log
+strace  strace -f output (Linux)
+help    Print this message or the help of the given subcommand(s)
 ```
 
 Options:
@@ -235,6 +237,38 @@ Parses the text a build system prints in dry-run mode and writes the compilation
 
 ```sh
 make -n | bear parse sh
+```
+
+## bear parse strace
+
+strace -f output (Linux)
+
+```
+bear parse strace [OPTIONS]
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-i, --input <FILE>` | Path of the strace log to parse | `-` |
+| `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
+| `-a, --append` | Merge into the existing output file (the default) | - |
+| `--overwrite` | Replace the existing output file instead of merging into it | - |
+| `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
+| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
+| `-h, --help` | Print help | - |
+
+Reads the log of `strace -f` and writes the compilation database, without running a build. Record the build with:
+
+```sh
+strace -f -v -s 65535 -y -o build.log -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork COMMAND
+```
+
+```sh
+bear parse strace -i build.log
 ```
 
 ## bear parse-sh
