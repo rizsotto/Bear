@@ -208,7 +208,7 @@ impl TryFrom<ArgMatches> for Arguments {
         if config.is_some() || !overrides.is_empty() {
             match mode {
                 Mode::PrintCompilers => {
-                    return Err(ParseError::ConfigNotApplicable { mode: "semantic --print-compilers" });
+                    return Err(ParseError::ConfigNotApplicable { mode: "the compiler list" });
                 }
                 Mode::ConfigInit => return Err(ParseError::ConfigNotApplicable { mode: "config init" }),
                 _ => {}
@@ -297,6 +297,9 @@ impl TryFrom<ArgMatches> for Mode {
                 Ok(Mode::Rewrite { inputs, output })
             }
             Some((MODE_EXPLAIN_SUBCOMMAND, explain_matches)) => {
+                if explain_matches.get_flag("compilers") {
+                    return Ok(Mode::PrintCompilers);
+                }
                 let json = explain_matches.get_flag("json");
                 let input = match explain_matches.get_many::<String>("BUILD_COMMAND") {
                     Some(words) => {
@@ -492,6 +495,9 @@ pub fn cli() -> Command {
             Command::new(MODE_EXPLAIN_SUBCOMMAND)
                 .about("show how Bear reads each execution of an input, and what happens to it")
                 .args(&[
+                    arg!(--compilers "Print the compilers Bear recognizes and exit")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["input", "json", "no-local-lookups", "BUILD_COMMAND"]),
                     arg!(-i --input <FILE> "Path of an event file or compilation database to read")
                         .default_value(DEFAULT_STDIO)
                         .hide_default_value(false)
@@ -932,6 +938,45 @@ mod test {
             arguments,
             Arguments { config: None, local_lookups: true, overrides: vec![], mode: Mode::PrintCompilers }
         );
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_explain_compilers_lists_the_compilers() {
+        let matches = cli().get_matches_from(["bear", "explain", "--compilers"]);
+        let result = Arguments::try_from(matches).unwrap();
+
+        assert_eq!(result.mode, Mode::PrintCompilers);
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_explain_compilers_conflicts_with_the_input_options() {
+        for line in [
+            vec!["bear", "explain", "--compilers", "-i", "e.json"],
+            vec!["bear", "explain", "--compilers", "--json"],
+            vec!["bear", "explain", "--compilers", "--no-local-lookups"],
+            vec!["bear", "explain", "--compilers", "--", "gcc", "-c", "a.c"],
+        ] {
+            let result = cli().try_get_matches_from(line.clone());
+
+            let error = result.expect_err("the options must conflict");
+            assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict, "line: {line:?}");
+        }
+    }
+
+    // Requirements: cli-explain-executions, cli-configuration-file
+    #[test]
+    fn test_explain_compilers_rejects_config_and_override() {
+        for line in [
+            vec!["bear", "-c", "b.yaml", "explain", "--compilers"],
+            vec!["bear", "explain", "--compilers", "--set", "a=1"],
+        ] {
+            let matches = cli().get_matches_from(line.clone());
+            let result = Arguments::try_from(matches);
+
+            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "line: {line:?}");
+        }
     }
 
     // Requirements: recognition-compiler-names, cli-configuration-file

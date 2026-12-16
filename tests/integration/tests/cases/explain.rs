@@ -368,3 +368,49 @@ fn a_command_keeps_bears_environment_with_no_local_lookups() -> Result<()> {
     assert!(out.contains("from environment variable CPATH"), "{out}");
     Ok(())
 }
+
+// Requirements: cli-explain-executions
+#[test]
+fn the_compiler_list_names_each_family() -> Result<()> {
+    let env = TestEnvironment::new("explain_compilers")?;
+
+    let result = env.run_bear(&[VERB, "--compilers"])?;
+
+    result.assert_success()?;
+    let out = result.stdout();
+    assert!(out.contains("recognizes the following compilers"), "{out}");
+    assert!(out.contains("GCC"), "{out}");
+    assert!(out.contains("as gcc"), "{out}");
+    Ok(())
+}
+
+// Requirements: cli-explain-executions
+#[test]
+fn the_compiler_list_reads_no_configuration_file() -> Result<()> {
+    let env = TestEnvironment::new("explain_compilers_no_config")?;
+    env.create_source_files(&[("bear.yml", "format:\n  paths: [unclosed\n")])?;
+
+    let result = env.run_bear(&[VERB, "--compilers"])?;
+
+    result.assert_success()?;
+    Ok(())
+}
+
+// Requirements: cli-explain-executions, cli-configuration-file, cli-exit-codes
+#[test]
+fn the_compiler_list_rejects_a_named_file_and_an_override() -> Result<()> {
+    let env = TestEnvironment::new("explain_compilers_rejects_config")?;
+    env.create_source_files(&[("bear.yml", "schema: 5\n")])?;
+
+    for arguments in [
+        vec!["--config", "bear.yml", VERB, "--compilers"],
+        vec![VERB, "--compilers", "--config", "bear.yml"],
+        vec!["--set", "filter.missing_sources=keep", VERB, "--compilers"],
+        vec![VERB, "--compilers", "--set", "filter.missing_sources=keep"],
+    ] {
+        let result = env.run_bear(&arguments)?;
+
+        assert_eq!(result.exit_code(), Some(2), "case {arguments:?}: {}", result.stderr());
+    }
+    Ok(())
+}
