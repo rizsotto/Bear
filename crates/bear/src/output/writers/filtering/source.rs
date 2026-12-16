@@ -20,6 +20,7 @@
 //! and bare names in the exclude list then drop a kept file. Paths are folded
 //! lexically; nothing touches the file system, and matching is case-sensitive.
 
+use super::Dropped;
 use crate::config::{MissingSources, SourceFilter, SourceRule};
 use crate::lexical::lexical_normalize;
 use crate::output::clang::Entry;
@@ -51,13 +52,14 @@ impl From<MissingSources> for SourceEntryFilter {
     }
 }
 
-/// The parsed include and exclude lists.
+/// The parsed include and exclude lists. Each path rule keeps the item as
+/// written, to name it when it drops a file.
 #[derive(Debug, Default)]
 struct Rules {
-    include: Vec<PathBuf>,
-    exclude: Vec<PathBuf>,
+    include: Vec<(PathBuf, String)>,
+    exclude: Vec<(PathBuf, String)>,
     names: Vec<String>,
-    patterns: Vec<(glob::Pattern, bool)>,
+    patterns: Vec<(glob::Pattern, bool, String)>,
 }
 
 impl Rules {
@@ -65,17 +67,17 @@ impl Rules {
         let mut rules = Rules::default();
         for item in &sources.include {
             match SourceRule::parse(item) {
-                Ok(SourceRule::Path(path)) => rules.include.push(path),
+                Ok(SourceRule::Path(path)) => rules.include.push((path, item.clone())),
                 Ok(_) => return Err(format!("filter.sources.include: '{item}' is not a path")),
                 Err(error) => return Err(format!("filter.sources.include: '{item}': {error}")),
             }
         }
         for item in &sources.exclude {
             match SourceRule::parse(item) {
-                Ok(SourceRule::Path(path)) => rules.exclude.push(path),
+                Ok(SourceRule::Path(path)) => rules.exclude.push((path, item.clone())),
                 Ok(SourceRule::Name(name)) => rules.names.push(name),
                 Ok(SourceRule::Pattern { glob, with_separator }) => {
-                    rules.patterns.push((glob, with_separator))
+                    rules.patterns.push((glob, with_separator, item.clone()))
                 }
                 Err(error) => return Err(format!("filter.sources.exclude: '{item}': {error}")),
             }
@@ -84,25 +86,32 @@ impl Rules {
     }
 
     /// Paths decide first, the deepest rule that contains the file wins.
-    /// Names and patterns then drop a file the paths kept.
-    fn accepts(&self, path: &Path) -> bool {
-        let deepest = |rules: &[PathBuf]| {
-            rules.iter().filter(|rule| path.starts_with(rule)).map(|rule| rule.components().count()).max()
-        };
-        let kept = match (deepest(&self.include), deepest(&self.exclude)) {
-            (None, None) => self.include.is_empty(),
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (Some(included), Some(excluded)) => included > excluded,
-        };
-        kept && !self.dropped_by_name_or_pattern(path)
+    /// Names and patterns then drop a file the paths kept. `None` keeps the
+    /// file; otherwise the answer says what dropped it.
+    fn verdict(&self, path: &Path) -> Option<Dropped> {
+        let excluded_by = |(_, text): (usize, &String)| Dropped::by_rule(EXCLUDE_KEY, text);
+        match (deepest(path, &self.include), deepest(path, &self.exclude)) {
+            (None, None) if !self.include.is_empty() => {
+                return Some(Dropped::by_setting(INCLUDE_KEY, "no include rule contains the file"));
+            }
+            (None, Some(excluded)) => return Some(excluded_by(excluded)),
+            (Some(included), Some(excluded)) if included.0 <= excluded.0 => {
+                return Some(excluded_by(excluded));
+            }
+            _ => {}
+        }
+        self.dropped_by_name_or_pattern(path)
     }
 
-    fn dropped_by_name_or_pattern(&self, path: &Path) -> bool {
+    fn dropped_by_name_or_pattern(&self, path: &Path) -> Option<Dropped> {
         let named =
-            path.components().any(|part| self.names.iter().any(|name| part.as_os_str() == name.as_str()));
-        named
-            || self.patterns.iter().any(|(glob, with_separator)| {
+            self.names.iter().find(|name| path.components().any(|part| part.as_os_str() == name.as_str()));
+        if let Some(name) = named {
+            return Some(Dropped::by_rule(EXCLUDE_KEY, name));
+        }
+        self.patterns
+            .iter()
+            .find(|(glob, with_separator, _)| {
                 if *with_separator {
                     path.ancestors().any(|ancestor| glob.matches_path_with(ancestor, MATCH_OPTIONS))
                 } else {
@@ -110,8 +119,21 @@ impl Rules {
                         .is_some_and(|base| glob.matches_path_with(Path::new(base), MATCH_OPTIONS))
                 }
             })
+            .map(|(_, _, text)| Dropped::by_rule(EXCLUDE_KEY, text))
     }
 }
+
+/// The deepest rule that contains `path`: its depth and its text.
+fn deepest<'a>(path: &Path, rules: &'a [(PathBuf, String)]) -> Option<(usize, &'a String)> {
+    rules
+        .iter()
+        .filter(|(rule, _)| path.starts_with(rule))
+        .map(|(rule, text)| (rule.components().count(), text))
+        .max_by_key(|(depth, _)| *depth)
+}
+
+const INCLUDE_KEY: &str = "filter.sources.include";
+const EXCLUDE_KEY: &str = "filter.sources.exclude";
 
 impl SourceEntryFilter {
     /// Reads the include and exclude lists. The configuration loader has
@@ -119,6 +141,12 @@ impl SourceEntryFilter {
     pub(crate) fn with_rules(mut self, sources: &SourceFilter) -> Result<Self, String> {
         self.rules = Rules::parse(sources)?;
         Ok(self)
+    }
+
+    /// What the source rules say about the entry's file: `None` keeps it.
+    /// The missing-source check is not part of the answer.
+    pub(crate) fn dropped_by_rules(&self, entry: &Entry) -> Option<Dropped> {
+        self.rules.verdict(&lexical_normalize(&entry.directory.join(&entry.file)))
     }
 
     /// Counts the entries dropped by the missing-source check in `stats`.
@@ -150,7 +178,7 @@ impl SourceEntryFilter {
 impl super::EntryFilter for SourceEntryFilter {
     fn accept(&mut self, entry: &Entry) -> bool {
         let path = lexical_normalize(&entry.directory.join(&entry.file));
-        self.rules.accepts(&path) && self.source_not_missing(entry)
+        self.rules.verdict(&path).is_none() && self.source_not_missing(entry)
     }
 }
 
@@ -270,6 +298,60 @@ mod tests {
 
     fn kept(sut: &mut SourceEntryFilter, directory: &str, file: &str) -> bool {
         sut.accept(&entry(&abs(file), Path::new(&abs(directory))))
+    }
+
+    // Requirements: cli-explain-executions, output-source-filter
+    #[test]
+    fn test_dropped_by_rules_names_the_deciding_rule() {
+        let cases = [
+            (
+                "exclude path",
+                vec![],
+                vec!["/work/vendor"],
+                "/work/vendor/v.c",
+                Some(Dropped::by_rule("filter.sources.exclude", "/work/vendor")),
+            ),
+            (
+                "exclude name",
+                vec![],
+                vec!["gen"],
+                "/work/gen/g.c",
+                Some(Dropped::by_rule("filter.sources.exclude", "gen")),
+            ),
+            (
+                "exclude pattern",
+                vec![],
+                vec!["*.gen.c"],
+                "/work/a.gen.c",
+                Some(Dropped::by_rule("filter.sources.exclude", "*.gen.c")),
+            ),
+            (
+                "deeper exclude wins",
+                vec!["/work"],
+                vec!["/work/vendor"],
+                "/work/vendor/v.c",
+                Some(Dropped::by_rule("filter.sources.exclude", "/work/vendor")),
+            ),
+            (
+                "outside the includes",
+                vec!["/work/src"],
+                vec![],
+                "/work/other/o.c",
+                Some(Dropped::by_setting("filter.sources.include", "no include rule contains the file")),
+            ),
+            ("kept", vec!["/work"], vec!["/work/vendor"], "/work/src/a.c", None),
+        ];
+
+        for (name, include, exclude, file, expected) in cases {
+            let sut = rules_filter(&include, &exclude);
+
+            let expected =
+                expected.map(|dropped| Dropped { rule: dropped.rule.map(|rule| abs_rule(&rule)), ..dropped });
+
+            let result = sut.dropped_by_rules(&entry(&abs(file), Path::new(&abs("/work"))));
+
+            assert_eq!(result, expected, "case: {name}");
+        }
     }
 
     // Requirements: output-source-filter

@@ -36,6 +36,15 @@ fn tool_of(entry: &Entry) -> Option<String> {
     if semantic::is_launcher_name(name) { words.next() } else { Some(first) }
 }
 
+impl ToolEntryFilter {
+    /// The listed item that drops the entry, or `None` to keep it.
+    pub(crate) fn dropped_by(&self, entry: &Entry) -> Option<super::Dropped> {
+        let tool = tool_of(entry)?;
+        let item = self.matcher.matching(Path::new(&tool), &entry.directory)?;
+        Some(super::Dropped::by_rule("filter.tools.exclude", item))
+    }
+}
+
 impl super::EntryFilter for ToolEntryFilter {
     fn accept(&mut self, entry: &Entry) -> bool {
         let Some(tool) = tool_of(entry) else {

@@ -90,12 +90,12 @@ impl Interpreter for CompilerInterpreter {
         // compiler; it carries one in argv. launcher::unwrap says how many
         // argv tokens belong to it and what the inner compiler is, so we
         // don't have to re-run the recognizer.
-        let (launcher_len, compiler_type) = match self.recognizer.recognize(&execution.executable) {
-            Some(CompilerType::Launcher) => match launcher::unwrap(&execution, &self.recognizer) {
+        let (launcher_len, compiler_type, basis) = match self.recognizer.classify(&execution.executable) {
+            Some((CompilerType::Launcher, _)) => match launcher::unwrap(&execution, &self.recognizer) {
                 Some(found) => found,
                 None => return RecognizeResult::NotRecognized(execution),
             },
-            Some(ty) => (0, ty),
+            Some((ty, basis)) => (0, ty, basis),
             None => return RecognizeResult::NotRecognized(execution),
         };
         let Some(interpreter) = self.interpreters.get(&compiler_type) else {
@@ -106,6 +106,7 @@ impl Interpreter for CompilerInterpreter {
             execution,
             launcher_len,
             inline_response_files: self.inline_response_files,
+            basis,
         });
         log_result(&compiler_type.to_string(), &result);
         result

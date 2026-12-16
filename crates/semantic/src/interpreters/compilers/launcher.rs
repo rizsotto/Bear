@@ -18,7 +18,7 @@
 //! `crates/semantic/compilers/*.yaml` (the `type: launcher` files) -- see
 //! `build-support/compilers-codegen`.
 
-use super::compiler_recognition::CompilerRecognizer;
+use super::compiler_recognition::{Basis, CompilerRecognizer};
 use super::identity::CompilerType;
 use intercept::Execution;
 
@@ -36,15 +36,15 @@ include!(concat!(env!("OUT_DIR"), "/launchers.rs"));
 pub(super) fn unwrap(
     execution: &Execution,
     recognizer: &CompilerRecognizer,
-) -> Option<(usize, CompilerType)> {
+) -> Option<(usize, CompilerType, Basis)> {
     let launcher_name = detect_launcher_name(&execution.executable)?;
     let launcher_len = launcher_len(launcher_name, &execution.arguments)?;
 
     // The inner argv must name a real compiler; reject launcher-of-launcher
     // (which would otherwise loop) and unknown executables.
-    match recognizer.recognize(Path::new(&execution.arguments[launcher_len])) {
-        Some(CompilerType::Launcher) | None => None,
-        Some(inner_type) => Some((launcher_len, inner_type)),
+    match recognizer.classify(Path::new(&execution.arguments[launcher_len])) {
+        Some((CompilerType::Launcher, _)) | None => None,
+        Some((inner_type, basis)) => Some((launcher_len, inner_type, basis)),
     }
 }
 
@@ -172,7 +172,7 @@ mod tests {
 
         for (args, expected_inner) in cases {
             let exec = create_execution(args.clone());
-            let (len, _ty) =
+            let (len, _ty, _) =
                 unwrap(&exec, &recognizer).unwrap_or_else(|| panic!("unwrap should succeed for {:?}", args));
             assert_eq!(exec.arguments[len], expected_inner, "case {args:?}");
         }
@@ -210,7 +210,7 @@ mod tests {
             HashMap::new(),
         );
 
-        let (len, ty) = unwrap(&exec, &recognizer).expect("unwrap should succeed");
+        let (len, ty, _) = unwrap(&exec, &recognizer).expect("unwrap should succeed");
 
         assert_eq!(len, 1);
         assert_eq!(ty, CompilerType::compiler("gcc"));
@@ -227,7 +227,7 @@ mod tests {
             HashMap::new(),
         );
 
-        let (len, _ty) = unwrap(&exec, &recognizer).expect("unwrap should succeed");
+        let (len, _ty, _) = unwrap(&exec, &recognizer).expect("unwrap should succeed");
 
         assert_eq!(len, 3);
         assert_eq!(exec.arguments[len..], ["gcc", "-c", "main.c", "-o", "main.o"]);

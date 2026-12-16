@@ -84,10 +84,15 @@ impl CompilerRecognizer {
     /// Order: configured hints, then `--version` probe (only for the
     /// ambiguous basename set), then regex.
     pub fn recognize(&self, executable_path: &Path) -> Option<CompilerType> {
+        self.classify(executable_path).map(|(compiler_type, _)| compiler_type)
+    }
+
+    /// Like [`recognize`](Self::recognize), and says what the answer rests on.
+    pub(crate) fn classify(&self, executable_path: &Path) -> Option<(CompilerType, Basis)> {
         // 1. Check configured hints first (by canonical path matching).
         //    The user override always wins; it also short-circuits the probe.
-        if let Some(hint_type) = self.lookup_hint(executable_path) {
-            return Some(hint_type);
+        if let Some(hinted) = self.lookup_hint(executable_path) {
+            return Some((hinted.compiler_type, Basis::Hint(self.hints.rules[hinted.rule].clone())));
         }
 
         // 2. For known-ambiguous basenames, run the --version probe. The
@@ -100,20 +105,20 @@ impl CompilerRecognizer {
         let filename = executable_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if AMBIGUOUS_NAMES.contains(&filename) {
             if !self.local_lookups {
-                return Some(CompilerType::compiler("clang"));
+                return Some((CompilerType::compiler("clang"), Basis::Assumed));
             }
             if let Some(t) = self.probe_canonical(executable_path) {
-                return Some(t);
+                return Some((t, Basis::Probe));
             }
         }
 
         // 3. Fall back to regex-based recognition.
-        self.recognize_by_regex(executable_path)
+        self.recognize_by_regex(executable_path).map(|compiler_type| (compiler_type, Basis::Name))
     }
 
     /// Looks up a hint for the given executable path. The ranks are in
     /// [`CompilerHints`].
-    fn lookup_hint(&self, executable_path: &Path) -> Option<CompilerType> {
+    fn lookup_hint(&self, executable_path: &Path) -> Option<Hinted> {
         self.hints.table.lookup(executable_path)
     }
 
@@ -169,6 +174,34 @@ pub enum HintError {
     Pattern(#[from] glob::PatternError),
 }
 
+/// What a recognized compiler family rests on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Basis {
+    /// A configured hint matched. Holds its match item as configured.
+    Hint(String),
+    /// The `--version` probe identified the program.
+    Probe,
+    /// The program name alone told the family.
+    Name,
+    /// An ambiguous name, and no local lookups: the Clang family is assumed.
+    Assumed,
+}
+
+/// A hint lookup result: the family, and which rule gave it.
+#[derive(Clone, Copy, Debug)]
+struct Hinted {
+    compiler_type: CompilerType,
+    /// Index into `CompilerHints::rules`.
+    rule: usize,
+}
+
+impl PartialEq for Hinted {
+    /// Two hints agree when they name the same family, whatever their rule.
+    fn eq(&self, other: &Self) -> bool {
+        self.compiler_type == other.compiler_type
+    }
+}
+
 /// Builds the hint lookup tables a [`CompilerRecognizer`] consults first.
 ///
 /// The driver adds one configured hint at a time, as a path, a name or a
@@ -184,7 +217,9 @@ pub enum HintError {
 /// Within one rank the first hint added wins, which is the configuration order.
 #[derive(Clone, Debug)]
 pub struct CompilerHints {
-    table: ProgramTable<CompilerType>,
+    table: ProgramTable<Hinted>,
+    /// The match item of each hint as configured, in the order added.
+    rules: Vec<String>,
 }
 
 impl Default for CompilerHints {
@@ -196,7 +231,7 @@ impl Default for CompilerHints {
 impl CompilerHints {
     /// An empty hint table: recognition falls back to probe and regex only.
     pub fn new() -> Self {
-        Self { table: ProgramTable::new(true, true) }
+        Self { table: ProgramTable::new(true, true), rules: Vec::new() }
     }
 
     /// An empty hint table for input from another machine. Nothing is
@@ -204,7 +239,7 @@ impl CompilerHints {
     /// `--version` probe runs, and a `cc`, `c++` or `CC` without a hint is
     /// recognized as the Clang family.
     pub fn without_local_lookups() -> Self {
-        Self { table: ProgramTable::new(false, true) }
+        Self { table: ProgramTable::new(false, true), rules: Vec::new() }
     }
 
     /// Adds a hint for one program, by path.
@@ -216,23 +251,32 @@ impl CompilerHints {
     /// but disagree on the family, the first classifies bare invocations
     /// and a warning is logged.
     pub fn add_path(&mut self, path: &Path, spelling: &str) -> Result<(), HintError> {
-        let compiler_type = spelling.parse::<CompilerType>()?;
-        self.table.add_path(path, compiler_type);
+        let hinted = self.hint(&path.to_string_lossy(), spelling)?;
+        self.table.add_path(path, hinted);
         Ok(())
     }
 
     /// Adds a hint for every program with this file name, in any directory.
     pub fn add_name(&mut self, name: &str, spelling: &str) -> Result<(), HintError> {
-        self.table.add_name(name, spelling.parse()?);
+        let hinted = self.hint(name, spelling)?;
+        self.table.add_name(name, hinted);
         Ok(())
     }
 
     /// Adds a hint for every program whose file name matches the glob
     /// `pattern`, in any directory.
     pub fn add_name_pattern(&mut self, pattern: &str, spelling: &str) -> Result<(), HintError> {
-        let compiler_type = spelling.parse::<CompilerType>()?;
-        self.table.add_name_pattern(pattern, compiler_type)?;
+        let hinted = self.hint(pattern, spelling)?;
+        self.table.add_name_pattern(pattern, hinted)?;
         Ok(())
+    }
+
+    /// Records a rule and resolves its spelling. A rule whose table insert
+    /// then fails stays listed, unused.
+    fn hint(&mut self, item: &str, spelling: &str) -> Result<Hinted, HintError> {
+        let compiler_type = spelling.parse::<CompilerType>()?;
+        self.rules.push(item.to_string());
+        Ok(Hinted { compiler_type, rule: self.rules.len() - 1 })
     }
 }
 
@@ -247,7 +291,9 @@ impl CompilerHints {
 /// excluding `/usr/lib/ccache/gcc` would also match `/usr/lib/ccache/g++`.
 #[derive(Clone, Debug)]
 pub struct ProgramMatcher {
-    table: ProgramTable<()>,
+    table: ProgramTable<usize>,
+    /// The items as listed, in the order added.
+    items: Vec<String>,
 }
 
 impl Default for ProgramMatcher {
@@ -259,29 +305,32 @@ impl Default for ProgramMatcher {
 impl ProgramMatcher {
     /// An empty matcher: nothing matches.
     pub fn new() -> Self {
-        Self { table: ProgramTable::new(true, false) }
+        Self { table: ProgramTable::new(true, false), items: Vec::new() }
     }
 
     /// An empty matcher for input from another machine: paths are matched
     /// as written, nothing is resolved on this machine.
     pub fn without_local_lookups() -> Self {
-        Self { table: ProgramTable::new(false, false) }
+        Self { table: ProgramTable::new(false, false), items: Vec::new() }
     }
 
     /// Matches one program, by path. It need not exist.
     pub fn add_path(&mut self, path: &Path) {
-        self.table.add_path(path, ());
+        self.table.add_path(path, self.items.len());
+        self.items.push(path.to_string_lossy().into_owned());
     }
 
     /// Matches every program with this file name, in any directory.
     pub fn add_name(&mut self, name: &str) {
-        self.table.add_name(name, ());
+        self.table.add_name(name, self.items.len());
+        self.items.push(name.to_string());
     }
 
     /// Matches every program whose file name matches the glob `pattern`,
     /// in any directory.
     pub fn add_name_pattern(&mut self, pattern: &str) -> Result<(), HintError> {
-        self.table.add_name_pattern(pattern, ())?;
+        self.table.add_name_pattern(pattern, self.items.len())?;
+        self.items.push(pattern.to_string());
         Ok(())
     }
 
@@ -290,14 +339,21 @@ impl ProgramMatcher {
     /// then resolved against `directory`, the working directory of the
     /// call, never against Bear's own.
     pub fn matches(&self, program: &Path, directory: &Path) -> bool {
+        self.matching(program, directory).is_some()
+    }
+
+    /// The listed item that matches `program`, as it was added, or `None`.
+    /// The rules are those of [`matches`](Self::matches).
+    pub fn matching(&self, program: &Path, directory: &Path) -> Option<&str> {
         let has_directory_part = program.parent().is_some_and(|parent| !parent.as_os_str().is_empty());
-        if !has_directory_part {
-            self.table.lookup_name(program).is_some()
+        let found = if !has_directory_part {
+            self.table.lookup_name(program)
         } else if program.is_relative() {
-            self.table.exact.contains_key(program) || self.table.lookup(&directory.join(program)).is_some()
+            self.table.exact.get(program).copied().or_else(|| self.table.lookup(&directory.join(program)))
         } else {
-            self.table.lookup(program).is_some()
-        }
+            self.table.lookup(program)
+        };
+        found.map(|index| self.items[index].as_str())
     }
 }
 
@@ -1003,6 +1059,45 @@ mod tests {
         assert_eq!(sut.recognize(path("cc")), Some(CompilerType::compiler("clang")));
         assert_eq!(sut.recognize(path("/opt/a/cc")), Some(CompilerType::compiler("clang")));
         assert_eq!(sut.recognize(path("/opt/b/cc")), Some(CompilerType::compiler("gcc")));
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_classify_says_what_the_answer_rests_on() {
+        let hints = hints_for(&[("my-gcc.sh", "gcc"), ("/opt/x/clang-wrap", "clang")]);
+        let sut = CompilerRecognizer::with_probe(hints, Box::new(NoProbe));
+        let offline =
+            CompilerRecognizer::with_probe(CompilerHints::without_local_lookups(), Box::new(NoProbe));
+        let cases = [
+            (&sut, "my-gcc.sh", Basis::Hint("my-gcc.sh".to_string())),
+            (&sut, "/opt/x/clang-wrap", Basis::Hint("/opt/x/clang-wrap".to_string())),
+            (&sut, "gcc", Basis::Name),
+            (&offline, "cc", Basis::Assumed),
+        ];
+
+        for (recognizer, program, expected) in cases {
+            let result = recognizer.classify(path(program));
+
+            assert_eq!(result.map(|(_, basis)| basis), Some(expected), "program: {program}");
+        }
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_program_matcher_names_the_item_that_matches() {
+        let sut = matcher(&["nvcc", "*-icc", "/opt/x/gcc"]);
+        let cases = [
+            ("/usr/bin/nvcc", Some("nvcc")),
+            ("arm-icc", Some("*-icc")),
+            ("/opt/x/gcc", Some("/opt/x/gcc")),
+            ("gcc", None),
+        ];
+
+        for (program, expected) in cases {
+            let result = sut.matching(path(program), path("/work"));
+
+            assert_eq!(result, expected, "program: {program}");
+        }
     }
 
     #[test]

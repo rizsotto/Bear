@@ -12,6 +12,7 @@ use std::fmt;
 /// Common constants used in the module.
 const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
 const MODE_REWRITE_SUBCOMMAND: &str = "rewrite";
+const MODE_EXPLAIN_SUBCOMMAND: &str = "explain";
 const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
@@ -59,6 +60,11 @@ pub enum Mode {
         inputs: Vec<std::path::PathBuf>,
         output: BuildSemantic,
     },
+    /// `explain`: how Bear reads each execution of the input.
+    Explain {
+        input: ExplainInput,
+        json: bool,
+    },
     Combined {
         input: BuildCommand,
         output: BuildSemantic,
@@ -70,6 +76,15 @@ pub enum Mode {
     PrintCompilers,
     ConfigInit,
     ConfigShow,
+}
+
+/// What `explain` reads.
+#[derive(Debug, PartialEq)]
+pub enum ExplainInput {
+    /// An events file or a compilation database (`-` reads standard input).
+    File(std::path::PathBuf),
+    /// One command, run in Bear's own directory and environment.
+    Command(BuildCommand),
 }
 
 /// Represents the execution of a command.
@@ -131,6 +146,10 @@ impl fmt::Display for Mode {
                 }
                 write!(f, "  Output: {}", output)
             }
+            Mode::Explain { input, json } => match input {
+                ExplainInput::File(path) => write!(f, "Explain {} (json: {})", path.display(), json),
+                ExplainInput::Command(command) => write!(f, "Explain {} (json: {})", command, json),
+            },
             Mode::Combined { input, output } => {
                 writeln!(f, "Combined (Intercept + Semantic Analysis)")?;
                 writeln!(f, "  Input: {}", input)?;
@@ -237,7 +256,7 @@ fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The flag exists on the `rewrite`, `semantic` and `parse-sh` subcommands only.
+/// The flag exists on the `rewrite`, `semantic`, `explain` and `parse-sh` subcommands only.
 fn local_lookups_enabled(matches: &ArgMatches) -> bool {
     matches
         .subcommand()
@@ -276,6 +295,21 @@ impl TryFrom<ArgMatches> for Mode {
 
                 let output = BuildSemantic::try_from(rewrite_matches)?;
                 Ok(Mode::Rewrite { inputs, output })
+            }
+            Some((MODE_EXPLAIN_SUBCOMMAND, explain_matches)) => {
+                let json = explain_matches.get_flag("json");
+                let input = match explain_matches.get_many::<String>("BUILD_COMMAND") {
+                    Some(words) => {
+                        ExplainInput::Command(BuildCommand { arguments: words.cloned().collect() })
+                    }
+                    None => ExplainInput::File(
+                        explain_matches
+                            .get_one::<String>("input")
+                            .map(std::path::PathBuf::from)
+                            .expect("input is defaulted"),
+                    ),
+                };
+                Ok(Mode::Explain { input, json })
             }
             Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => {
                 let input = parse_sh_matches
@@ -452,6 +486,34 @@ pub fn cli() -> Command {
                      producer) writes, or a compilation database, and produces the \
                      compilation database, e.g.:\n\n  \
                      bear semantic --input events.json",
+                ),
+        )
+        .subcommand(
+            Command::new(MODE_EXPLAIN_SUBCOMMAND)
+                .about("show how Bear reads each execution of an input, and what happens to it")
+                .args(&[
+                    arg!(-i --input <FILE> "Path of an event file or compilation database to read")
+                        .default_value(DEFAULT_STDIO)
+                        .hide_default_value(false)
+                        .conflicts_with("BUILD_COMMAND"),
+                    arg!(--json "Print JSON (the shape is not stable yet)").action(ArgAction::SetTrue),
+                    arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
+                        .action(ArgAction::SetTrue),
+                    arg!([BUILD_COMMAND] "Command to explain, run in the current directory and environment")
+                        .action(ArgAction::Append)
+                        .value_terminator("--")
+                        .num_args(1..)
+                        .last(true),
+                    config_arg(),
+                    override_arg(),
+                ])
+                .arg_required_else_help(false)
+                .after_help(
+                    "Reads the event stream that `bear intercept` writes, or a compilation \
+                     database, and explains each execution: the compiler, its arguments, \
+                     and the entries it gives or the rule that drops them, e.g.:\n\n  \
+                     bear explain -i events.json\n  \
+                     bear explain -- gcc -c a.c",
                 ),
         )
         .subcommand(
@@ -722,6 +784,38 @@ mod test {
                 },
             }
         );
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_explain_reads_standard_input_or_a_command() {
+        let cases = [
+            (vec!["bear", "explain"], ExplainInput::File("-".into()), false),
+            (vec!["bear", "explain", "-i", "e.json", "--json"], ExplainInput::File("e.json".into()), true),
+            (
+                vec!["bear", "explain", "--", "gcc", "-c", "a.c"],
+                ExplainInput::Command(BuildCommand {
+                    arguments: vec!["gcc".into(), "-c".into(), "a.c".into()],
+                }),
+                false,
+            ),
+        ];
+
+        for (line, input, json) in cases {
+            let matches = cli().get_matches_from(line.clone());
+
+            let result = Arguments::try_from(matches).unwrap();
+
+            assert_eq!(result.mode, Mode::Explain { input, json }, "line: {line:?}");
+        }
+    }
+
+    // Requirements: cli-explain-executions
+    #[test]
+    fn test_explain_input_and_command_conflict() {
+        let result = cli().try_get_matches_from(["bear", "explain", "-i", "e.json", "--", "gcc"]);
+
+        assert!(result.is_err());
     }
 
     // Requirements: input-compilation-database

@@ -61,7 +61,8 @@ mod interpretation;
 pub mod testing;
 
 pub(crate) use interpretation::Interpretation;
-pub use interpretation::{Argument, CompilerPass, FileType, PassEffect, Role, SourceMode, Step};
+pub use interpretation::{Argument, CompilerPass, FileType, PassEffect, Provenance, Role, SourceMode, Step};
+pub use interpreters::compilers::compiler_recognition::Basis;
 pub use interpreters::compilers::compiler_recognition::{
     CompilerHints, CompilerRecognizer, HintError, ProgramMatcher,
 };
@@ -112,10 +113,11 @@ pub struct Recognized {
 #[derive(Debug)]
 pub(crate) struct Tool {
     /// The id of the compiler family that read the flags.
-    #[allow(dead_code, reason = "kept for planned use; read by tests and the debug log today")]
     pub id: &'static str,
     pub kind: ToolKind,
     pub source_mode: SourceMode,
+    /// What the family choice rests on.
+    pub basis: Basis,
 }
 
 /// What kind of program a family describes. It sets the last pass the
@@ -127,6 +129,33 @@ pub(crate) enum ToolKind {
 }
 
 impl Recognized {
+    /// The id of the compiler family that read the call.
+    pub fn family(&self) -> &'static str {
+        self.tool.id
+    }
+
+    /// What the family choice rests on.
+    pub fn basis(&self) -> &Basis {
+        &self.tool.basis
+    }
+
+    /// Every item of the call in output order, each with its role and where
+    /// it came from.
+    pub fn arguments(&self) -> impl Iterator<Item = &Argument> {
+        self.interpretation.arguments()
+    }
+
+    /// The last pass the call runs, or `None` when it runs nothing
+    /// (information only).
+    pub fn last_pass(&self) -> Option<CompilerPass> {
+        self.interpretation.last_pass(self.tool.kind)
+    }
+
+    /// The passes an input goes through. `None` when it goes through none.
+    pub fn passes_of(&self, file_type: FileType) -> Option<std::ops::RangeInclusive<CompilerPass>> {
+        self.interpretation.passes_of(file_type, self.tool.kind)
+    }
+
     /// The steps the call performs, per the tool's source mode. See
     /// [`Step`].
     pub fn steps(&self) -> Vec<Step<'_>> {

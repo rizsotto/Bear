@@ -67,7 +67,7 @@ pub enum Role {
 /// (a flag at the end of a response file, its value on the command line),
 /// it is where the first token came from.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Provenance {
+pub enum Provenance {
     CommandLine,
     /// A response file, as written after the `@`. The innermost one when
     /// files nest.
@@ -174,6 +174,11 @@ impl PassEffect {
 }
 
 impl Argument {
+    /// Where the item came from.
+    pub fn provenance(&self) -> &Provenance {
+        &self.provenance
+    }
+
     /// An output argument. `path` must appear in `tokens` as written, so it can
     /// be swapped when the tokens are written back.
     pub(crate) fn output(
@@ -243,7 +248,7 @@ impl Interpretation {
     /// The last pass that runs: the earliest `StopsAt`, else linking (assembling
     /// for an assembler). `None` when a flag asks for information only, so
     /// nothing runs.
-    fn last_pass(&self, kind: ToolKind) -> Option<CompilerPass> {
+    pub(crate) fn last_pass(&self, kind: ToolKind) -> Option<CompilerPass> {
         let mut last = match kind {
             ToolKind::Compiler => CompilerPass::Linking,
             ToolKind::Assembler => CompilerPass::Assembling,
@@ -267,6 +272,15 @@ impl Interpretation {
             Role::Input { path, file_type } if path == input => Some(*file_type),
             _ => None,
         })?;
+        self.passes_from(file_type.first_pass(), kind)
+    }
+
+    /// The passes a file of this type goes through in this call.
+    pub(crate) fn passes_of(
+        &self,
+        file_type: FileType,
+        kind: ToolKind,
+    ) -> Option<RangeInclusive<CompilerPass>> {
         self.passes_from(file_type.first_pass(), kind)
     }
 

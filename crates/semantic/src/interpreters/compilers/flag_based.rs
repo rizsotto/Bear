@@ -9,6 +9,7 @@ use super::super::matchers::source::{file_type_of, file_type_of_language};
 use super::super::matchers::{
     EnvMapping, EnvPosition, EnvRule, EnvSeparator, FlagAnalyzer, FlagPattern, FlagRule, RuleKind,
 };
+use super::compiler_recognition::Basis;
 use super::response_file::{Syntax, read, tokenize};
 use crate::interpretation::Provenance;
 use crate::{
@@ -77,6 +78,8 @@ pub(super) struct Call {
     pub launcher_len: usize,
     /// Whether `@file` response files are read and inlined.
     pub inline_response_files: bool,
+    /// What the family choice rests on.
+    pub basis: Basis,
 }
 
 impl FlagBasedInterpreter {
@@ -120,7 +123,7 @@ impl FlagBasedInterpreter {
 
     /// Reads the call as an [`Interpretation`].
     pub(super) fn recognize(&self, call: Call) -> RecognizeResult {
-        let Call { execution, launcher_len, inline_response_files } = call;
+        let Call { execution, launcher_len, inline_response_files, basis } = call;
         let argv = execution.arguments.get(launcher_len..).unwrap_or_default();
 
         // The compiler token, then everything after it. Under a launcher the
@@ -154,7 +157,7 @@ impl FlagBasedInterpreter {
         }
 
         let interpretation = self.interpretation(&execution, launcher_len, &executable, compiler, items);
-        let tool = Tool { id: self.id, kind: self.kind, source_mode: self.source_mode };
+        let tool = Tool { id: self.id, kind: self.kind, source_mode: self.source_mode, basis };
         RecognizeResult::Recognized(Recognized { execution, interpretation, tool })
     }
 
@@ -1010,7 +1013,7 @@ mod environment_mapping_tests {
         for (interpreter, execution, expected) in cases {
             let input = execution.to_string();
 
-            let call = Call { execution, launcher_len: 0, inline_response_files: false };
+            let call = Call { execution, launcher_len: 0, inline_response_files: false, basis: Basis::Name };
             let result: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
                     interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
@@ -1059,7 +1062,7 @@ mod environment_mapping_tests {
         for (interpreter, execution, expected) in cases {
             let input = execution.to_string();
 
-            let call = Call { execution, launcher_len: 0, inline_response_files: false };
+            let call = Call { execution, launcher_len: 0, inline_response_files: false, basis: Basis::Name };
             let result: Vec<String> = match interpreter.recognize(call) {
                 RecognizeResult::Recognized(Recognized { interpretation, .. }) => {
                     interpretation.arguments().flat_map(|item| item.tokens.clone()).collect()
@@ -1168,7 +1171,7 @@ mod language_flag_tests {
     ) -> Vec<Input> {
         let environment: HashMap<&str, &str> = environment.iter().copied().collect();
         let execution = Execution::from_strings(argv[0], argv.to_vec(), working_dir, environment);
-        let call = Call { execution, launcher_len: 0, inline_response_files };
+        let call = Call { execution, launcher_len: 0, inline_response_files, basis: Basis::Name };
         match interpreter(id).recognize(call) {
             RecognizeResult::Recognized(Recognized { interpretation, .. }) => interpretation
                 .arguments()

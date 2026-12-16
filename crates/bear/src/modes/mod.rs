@@ -7,6 +7,7 @@
 //! used throughout the application.
 
 mod execution;
+mod explain;
 
 use crate::args::is_stdio;
 use crate::environment;
@@ -156,6 +157,29 @@ impl Mode {
                 let replayer = execution::Replayer::new(Box::new(source), Box::new(consumer));
 
                 Ok(Self::Replay(replayer))
+            }
+            args::Mode::Explain { input, json } => {
+                log::debug!("Mode: explain executions");
+
+                let producer: Box<dyn execution::Producer<Candidate>> = match input {
+                    args::ExplainInput::File(path) => {
+                        Box::new(impls::InputReader::create(&path, &context.current_directory)?)
+                    }
+                    args::ExplainInput::Command(command) => {
+                        let execution = environment::execution_from_build_command(&command);
+                        Box::new(explain::CommandProducer::new(execution))
+                    }
+                };
+                let interpreter = semantic::interpreters::create(
+                    hints,
+                    inline_response_files,
+                    config.entry.fields.arguments.from_environment,
+                );
+                let judge =
+                    output::EntryJudge::new(&config, tools).map_err(ConfigurationError::ConsumerCreation)?;
+                let explainer = explain::Explainer::new(Box::new(interpreter), judge, json);
+
+                Ok(Self::Replay(execution::Replayer::new(producer, Box::new(explainer))))
             }
             args::Mode::ParseSh { input, output } => {
                 log::debug!("Mode: parse shell text and semantic analysis");

@@ -13,6 +13,7 @@ mod atomic;
 pub mod clang;
 mod formats;
 mod intercept;
+mod judge;
 mod statistics;
 mod writers;
 
@@ -25,6 +26,7 @@ use thiserror::Error;
 pub use atomic::AtomicFile;
 pub use formats::{SerializationError, SerializationFormat};
 pub use intercept::ExecutionEventDatabase;
+pub use judge::{EntryJudge, Fate, Judgement};
 pub use statistics::OutputStatistics;
 
 /// Represents the output writer for JSON compilation databases.

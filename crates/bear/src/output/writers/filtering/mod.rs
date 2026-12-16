@@ -21,6 +21,37 @@ pub(crate) use source::SourceEntryFilter;
 pub(crate) use tools::ToolEntryFilter;
 pub(crate) use unique::DuplicateEntryFilter;
 
+/// What dropped an entry: a configuration key, and the rule value that
+/// matched or the reason for a setting that decided.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Dropped {
+    pub(crate) key: &'static str,
+    pub(crate) rule: Option<String>,
+    pub(crate) reason: Option<&'static str>,
+}
+
+impl Dropped {
+    pub(crate) fn by_rule(key: &'static str, rule: &str) -> Self {
+        Self { key, rule: Some(rule.to_string()), reason: None }
+    }
+
+    pub(crate) fn by_setting(key: &'static str, reason: &'static str) -> Self {
+        Self { key, rule: None, reason: Some(reason) }
+    }
+}
+
+impl std::fmt::Display for Dropped {
+    /// `dropped by <key> "<value>"`, or `dropped by <key> (<reason>)`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "dropped by {}", self.key)?;
+        match (&self.rule, self.reason) {
+            (Some(rule), _) => write!(f, " \"{rule}\""),
+            (None, Some(reason)) => write!(f, " ({reason})"),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
 /// A trait for filtering compilation database entries.
 ///
 /// Implementations decide whether an entry should be kept or removed from the
