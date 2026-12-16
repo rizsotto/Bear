@@ -37,8 +37,9 @@ rewrite command that fixes them.
   the check until it is rewritten.
 - Every new rewrite stage is a new finding kind for free, and must
   report what it drops and why.
-- How entries of unrecognized compilers are reported is open
-  (the rewrite drops them since bear-cnf.10).
+- Entries of unrecognized compilers are counted on one line and are no
+  finding, though the rewrite drops them: a database from a toolchain Bear
+  does not know would otherwise fail every check.
 
 ## References
 

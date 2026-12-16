@@ -23,6 +23,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear parse-sh** [*OPTIONS*]
 
+**bear check** [*OPTIONS*]
+
 **bear explain** [*OPTIONS*] [\-\- *COMMAND*...]
 
 **bear config init**
@@ -66,6 +68,12 @@ format), or a compilation database (from CMake, Ninja, Meson, or Bear
 itself), and writes the compilation database. Combine it with intercept
 mode to re-generate the database without rebuilding. `bear semantic` is
 its older name and still works.
+
+**Check mode**
+: `bear check` runs no build and writes nothing. It asks one question of
+one or several compilation databases: would `bear rewrite` change them?
+It exits 0 when a rewrite would leave them alone and 3 when it would
+not, so it works as a gate in CI.
 
 **Explain mode**
 : `bear explain` runs no build and writes no database. It reads the
@@ -249,6 +257,48 @@ true`. Leaving `entry.fields.arguments.from_response_files` unset is fine: it
 runs with inlining off under this option. A configuration file found
 automatically applies as usual, so if it has one of these settings, pass
 `--config` with another file.
+
+## bear check
+
+Reports what `bear rewrite` would change in compilation databases,
+under the same configuration, and writes nothing.
+
+**bear check** [*OPTIONS*]
+
+**-i**, **\-\-input** *FILE*
+: A compilation database to check. Repeat it to check several. The
+default is `compile_commands.json` in the current directory. An events
+file is a malformed command line, from a file or from standard input.
+
+**\-\-no-local-lookups**
+: The input comes from another machine, as in rewrite mode. The checks
+that need this machine's files give no findings.
+
+**-c**, **\-\-config** *FILE*, **\-\-set** *KEY=VALUE*
+: The configuration, as in rewrite mode.
+
+A finding is an entry that a rewrite would drop, change, or add. Each is
+one warning line on standard error, and standard output stays empty:
+
+    bear: warning: src/old.c: dropped by filter.missing_sources (source gone)
+    bear: warning: src/a.c: dropped by filter.duplicates (same directory, file)
+    bear: warning: src/b.c: launcher 'ccache' would be dropped
+    bear: warning: src/c.c: dropped by filter.sources.exclude "/p/src/vendor"
+    bear: warning: src/d.c: file would be written as /p/src/d.c
+    bear: warning: src/e.h: header entry would be added
+    bear: warning: src/f.c: dropped (the call compiles nothing)
+    bear: 7 problems in 1288 entries; fix with: bear rewrite -i compile_commands.json
+
+The last line is a plain summary with the command that fixes them. For
+one database it rewrites that database in place. For several databases
+it reads the same ones. It carries the options that change the result
+(**-c**, **\-\-set**, **\-\-no-local-lookups**).
+
+A change of shape only is not a finding: a `command` that would be
+written as `arguments`, an `output` field that would be added, or flags
+that would come from response files. Entries of a compiler Bear does not
+recognize are not findings either: one warning counts them, and the exit
+status does not change.
 
 ## bear explain
 
@@ -921,6 +971,11 @@ rejected, and when a compilation database holds entries but no valid
 one, or breaks before its first entry. A database with at least one
 valid entry gives 0, even when no entry is written, and so does a
 database that is an empty JSON array, with a warning.
+
+In check mode, Bear exits 0 when a rewrite would leave the inputs alone
+and 3 when it would change at least one entry. An error of Bear's own
+exits 1 and a malformed command line exits 2, so a caller tells a stale
+database from a failed run.
 
 In explain mode, Bear exits 0 when it could read the input, whatever
 the outcome of each execution, and non-zero when it cannot read it.

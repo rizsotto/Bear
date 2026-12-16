@@ -1,6 +1,6 @@
 ---
 title: Diagnostic message format
-status: accepted
+status: implemented
 ---
 
 ## Intent

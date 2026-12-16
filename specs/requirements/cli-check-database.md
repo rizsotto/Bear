@@ -1,6 +1,6 @@
 ---
 title: Check whether a rewrite would change a database
-status: accepted
+status: implemented
 ---
 
 ## Intent
@@ -48,8 +48,9 @@ key, with the rule value for a list rule or the reason for a setting.
 | drops an entry a tool rule excludes | [`output-tool-filter`](output-tool-filter.md) |
 | drops a duplicate entry | [`output-duplicate-detection`](output-duplicate-detection.md) |
 | drops an entry that misses a required field | [`input-compilation-database`](input-compilation-database.md) |
+| drops an entry whose call compiles nothing, or is not a compiler call | [`input-compilation-database`](input-compilation-database.md) |
 | drops a launcher from an entry's arguments | [`recognition-compiler-launchers`](recognition-compiler-launchers.md) |
-| writes a path in another format, or remapped | [`output-path-format`](output-path-format.md) |
+| writes a path, in the entry's fields or in its arguments, in another format, or remapped | [`output-path-format`](output-path-format.md) |
 | adds header entries, with header entries on | [`output-header-entries`](output-header-entries.md) |
 
 A finding is a change to which entries exist, or to the compiler call
@@ -78,6 +79,12 @@ Criteria:
 - **Given** a database with an entry whose arguments start with
   `ccache gcc`, **when** check mode runs, **then** it reports that entry
   and names `ccache` as the launcher the rewrite would drop.
+- **Given** a database with an entry whose arguments are `cc -E a.c`,
+  which compiles nothing, **when** check mode runs, **then** it reports
+  that entry as dropped, with the reason.
+- **Given** a database with an entry whose arguments are `gcc -c a.c`
+  and a configuration that writes `file` as absolute, **when** check mode
+  runs, **then** it reports that the path would be written another way.
 - **Given** a database that Bear wrote with the current configuration,
   with every source present, **when** check mode runs, **then** it
   reports nothing and prints nothing.
@@ -96,8 +103,9 @@ Criteria:
   command line, **then** it is a rewrite of that database in place.
 - **Given** several database inputs, **when** check mode prints the fix
   command line, **then** it is a rewrite that reads the same inputs.
-- **Given** an events file as an input, **when** check mode starts,
-  **then** it is a malformed command line.
+- **Given** an events file as an input, from a file or from standard
+  input, **when** check mode reads it, **then** it is a malformed command
+  line.
 
 ### Exit code
 

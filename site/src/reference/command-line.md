@@ -54,6 +54,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 | `intercept` | intercepts command execution |
 | `rewrite` | run Bear's pipeline on events or a compilation database |
 | `semantic` | older name of rewrite, kept as an alias |
+| `check` | report what a rewrite would change in a compilation database |
 | `explain` | show how Bear reads each execution of an input, and what happens to it |
 | `config` | Print a starter bear.yml, or the effective configuration |
 | `parse` | build a database from a log of the commands a build ran |
@@ -154,6 +155,30 @@ The older name of `bear rewrite`, kept for a few releases. It takes the same opt
 
 ```sh
 bear semantic --input events.json
+```
+
+## bear check
+
+report what a rewrite would change in a compilation database
+
+```
+bear check [OPTIONS]
+```
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-i, --input <FILE>` | Path of a compilation database to check; repeat to check several | `compile_commands.json` |
+| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
+| `-h, --help` | Print help | - |
+
+Writes nothing. Prints a warning for each entry that `bear rewrite` would drop or change, then the command that fixes them, and exits 3 when there is any, e.g.:
+
+```sh
+bear check -i compile_commands.json
 ```
 
 ## bear explain

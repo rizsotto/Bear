@@ -19,6 +19,8 @@ bear \- generate a compilation database for Clang tooling
 .PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
+\f[B]bear check\f[R] [\f[I]OPTIONS\f[R]]
+.PP
 \f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
 .PP
 \f[B]bear config init\f[R]
@@ -64,6 +66,13 @@ Meson, or Bear itself), and writes the compilation database.
 Combine it with intercept mode to re\-generate the database without
 rebuilding.
 \f[CR]bear semantic\f[R] is its older name and still works.
+.TP
+\f[B]Check mode\f[R]
+\f[CR]bear check\f[R] runs no build and writes nothing.
+It asks one question of one or several compilation databases: would
+\f[CR]bear rewrite\f[R] change them?
+It exits 0 when a rewrite would leave them alone and 3 when it would
+not, so it works as a gate in CI.
 .TP
 \f[B]Explain mode\f[R]
 \f[CR]bear explain\f[R] runs no build and writes no database.
@@ -270,6 +279,53 @@ Leaving \f[CR]entry.fields.arguments.from_response_files\f[R] unset is
 fine: it runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
+.SS bear check
+Reports what \f[CR]bear rewrite\f[R] would change in compilation
+databases, under the same configuration, and writes nothing.
+.PP
+\f[B]bear check\f[R] [\f[I]OPTIONS\f[R]]
+.TP
+\f[B]\-i\f[R], \f[B]\-\-input\f[R] \f[I]FILE\f[R]
+A compilation database to check.
+Repeat it to check several.
+The default is \f[CR]compile_commands.json\f[R] in the current
+directory.
+An events file is a malformed command line, from a file or from standard
+input.
+.TP
+\f[B]\-\-no\-local\-lookups\f[R]
+The input comes from another machine, as in rewrite mode.
+The checks that need this machine\(cqs files give no findings.
+.TP
+\f[B]\-c\f[R], \f[B]\-\-config\f[R] \f[I]FILE\f[R], \f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]
+The configuration, as in rewrite mode.
+.PP
+A finding is an entry that a rewrite would drop, change, or add.
+Each is one warning line on standard error, and standard output stays
+empty:
+.IP
+.EX
+bear: warning: src/old.c: dropped by filter.missing_sources (source gone)
+bear: warning: src/a.c: dropped by filter.duplicates (same directory, file)
+bear: warning: src/b.c: launcher \(aqccache\(aq would be dropped
+bear: warning: src/c.c: dropped by filter.sources.exclude \(dq/p/src/vendor\(dq
+bear: warning: src/d.c: file would be written as /p/src/d.c
+bear: warning: src/e.h: header entry would be added
+bear: warning: src/f.c: dropped (the call compiles nothing)
+bear: 7 problems in 1288 entries; fix with: bear rewrite \-i compile_commands.json
+.EE
+.PP
+The last line is a plain summary with the command that fixes them.
+For one database it rewrites that database in place.
+For several databases it reads the same ones.
+It carries the options that change the result (\f[B]\-c\f[R],
+\f[B]\-\-set\f[R], \f[B]\-\-no\-local\-lookups\f[R]).
+.PP
+A change of shape only is not a finding: a \f[CR]command\f[R] that would
+be written as \f[CR]arguments\f[R], an \f[CR]output\f[R] field that
+would be added, or flags that would come from response files.
+Entries of a compiler Bear does not recognize are not findings either:
+one warning counts them, and the exit status does not change.
 .SS bear explain
 Shows how Bear reads each execution of its input, and what the output
 stage does with it.
@@ -1093,6 +1149,11 @@ one, or breaks before its first entry.
 A database with at least one valid entry gives 0, even when no entry is
 written, and so does a database that is an empty JSON array, with a
 warning.
+.PP
+In check mode, Bear exits 0 when a rewrite would leave the inputs alone
+and 3 when it would change at least one entry.
+An error of Bear\(cqs own exits 1 and a malformed command line exits 2,
+so a caller tells a stale database from a failed run.
 .PP
 In explain mode, Bear exits 0 when it could read the input, whatever the
 outcome of each execution, and non\-zero when it cannot read it.
