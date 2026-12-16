@@ -106,6 +106,108 @@ fn an_empty_array_writes_an_empty_database_and_warns() -> Result<()> {
     Ok(())
 }
 
+fn fragments(entries: &[Value]) -> String {
+    entries.iter().map(|entry| format!("{entry},\n")).collect()
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn fragments_on_standard_input_are_read_and_the_trailing_comma_is_fine() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_fragments_stdin")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let input = fragments(&[compile(&env, "a.c"), compile(&env, "b.c")]);
+
+    env.run_bear_with_stdin(&[VERB, "-o", "out.json"], input.as_bytes())?.assert_success()?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn fragments_in_a_file_are_read_by_content() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_fragments_file")?;
+    // The layout clang -MJ writes: one line, a space after the brace, a comma at the end.
+    let fragment = format!(
+        "{{ \"directory\": {}, \"file\": \"a.c\", \"output\": \"a.o\", \"arguments\": [\"gcc\", \"-c\", \"a.c\"]}},\n",
+        Value::String(directory(&env).to_string())
+    );
+    env.create_source_files(&[("a.c", ""), ("frags.txt", &fragment)])?;
+
+    env.run_bear_success(&[VERB, "-i", "frags.txt", "-o", "out.json"])?;
+
+    let db = env.load_compilation_database("out.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("a.c").directory(directory(&env)))?;
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn an_empty_fragment_file_among_the_fragments_adds_nothing() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_fragments_empty_one")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let input = format!("{}{}{}", fragments(&[compile(&env, "a.c")]), "", fragments(&[compile(&env, "b.c")]));
+
+    env.run_bear_with_stdin(&[VERB, "-o", "out.json"], input.as_bytes())?.assert_success()?;
+
+    assert_eq!(entries_of(&env, "out.json")?, vec![compile(&env, "a.c"), compile(&env, "b.c")]);
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn a_fragment_is_an_entry_with_a_relative_directory_and_all() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_fragments_entry_rules")?;
+    env.create_source_files(&[("build/a.c", "")])?;
+    let relative = json!({ "directory": "build", "file": "a.c", "arguments": ["gcc", "-c", "a.c"] });
+    let invalid = json!({ "file": "b.c", "arguments": ["gcc", "-c", "b.c"] });
+    let input = fragments(&[invalid, relative]);
+
+    let result = env.run_bear_with_stdin(&[VERB, "-o", "out.json"], input.as_bytes())?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("out.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(
+        &CompilationEntryMatcher::new().file("a.c").directory(joined(&env, &["build"])).arguments(vec![
+            "gcc".to_string(),
+            "-c".to_string(),
+            "a.c".to_string(),
+        ]),
+    )?;
+    Ok(())
+}
+
+// Requirements: input-compilation-database
+#[test]
+fn fragments_with_a_flaw_are_an_input_error_and_write_nothing() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_fragments_flaw")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let first = compile(&env, "a.c");
+    let second = compile(&env, "b.c");
+    let event = json!({
+        "executable": "gcc",
+        "arguments": ["gcc", "-c", "b.c"],
+        "working_dir": directory(&env),
+        "environment": {}
+    });
+    // (case, input)
+    let cases = [
+        ("no comma after the first", format!("{first}\n{second},\n")),
+        ("event line before a fragment", format!("{event}\n{second},\n")),
+        ("event line after a fragment", format!("{first},\n{event}\n")),
+    ];
+
+    for (case, input) in cases {
+        let result = env.run_bear_with_stdin(&[VERB, "-o", "out.json"], input.as_bytes())?;
+
+        assert_eq!(result.exit_code(), Some(1), "case: {case}: {}", result.stderr());
+        assert!(!env.test_dir().join("out.json").exists(), "case: {case}");
+    }
+    Ok(())
+}
+
 // Requirements: input-compilation-database
 #[test]
 fn a_relative_directory_is_taken_against_the_folder_of_the_file() -> Result<()> {

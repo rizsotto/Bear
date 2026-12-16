@@ -482,8 +482,9 @@ fn excluded_tools(
 /// Whether a file holds events: it is not empty and not a database.
 fn holds_events(path: &Path) -> std::io::Result<bool> {
     let mut reader = std::io::BufReader::new(std::fs::File::open(path)?);
-    let kind = impls::sniff(&mut reader)?;
-    Ok(kind == impls::Kind::Events && !std::io::BufRead::fill_buf(&mut reader)?.is_empty())
+    let (kind, head) = impls::sniff(&mut reader)?;
+    Ok(kind == impls::Kind::Events
+        && (!head.is_empty() || !std::io::BufRead::fill_buf(&mut reader)?.is_empty()))
 }
 
 /// Opens the collector, then builds the environment the build runs in.
@@ -673,9 +674,11 @@ mod impls {
     use intercept_supervisor::Collector;
     use intercept_supervisor::{Outcome, SuperviseError};
     use semantic::{CompilerHints, ProgramMatcher};
-    use std::collections::HashMap;
+    use std::cell::{Cell, RefCell};
+    use std::collections::{HashMap, VecDeque};
     use std::io::IsTerminal;
     use std::path::Path;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::mpsc::{Receiver, SyncSender};
     use std::{fs, io};
@@ -752,33 +755,253 @@ mod impls {
         AllInvalid(usize),
         #[error("the compilation database breaks before its first entry; no entries to analyze")]
         Broken,
+        #[error("the fragments in {0} are malformed: {1}")]
+        Fragments(String, String),
+        #[error("{0} mixes event lines with fragments; a line ending in a comma is a fragment")]
+        MixedFragments(String),
     }
 
     /// What an input holds.
     #[derive(Debug, PartialEq)]
     pub(super) enum Kind {
         Database,
+        /// Concatenated `-MJ` fragments: JSON objects, each followed by a comma.
+        Fragments,
         Events,
     }
 
-    /// Tells a compilation database from an events file by its content: a
-    /// database is a JSON array, so its first non-blank character is `[`.
+    /// Tells a compilation database, a run of fragments and an events file
+    /// apart by content. A database is a JSON array, so its first non-blank
+    /// character is `[`. Fragments and events both start with `{`, and
+    /// an events file has one object per line, so the first non-blank line
+    /// tells: a comma at its end makes it a fragment.
     ///
-    /// Nothing is consumed unless the buffer is all blanks, so the event
-    /// line numbers in messages stay physical.
-    pub(super) fn sniff(reader: &mut impl io::BufRead) -> io::Result<Kind> {
+    /// Only when the first non-blank character is `{` is anything consumed:
+    /// the bytes up to the end of that line, which come back as the second
+    /// value to be read again first. Otherwise nothing is consumed unless the
+    /// buffer is all blanks, so the event line numbers in messages stay
+    /// physical.
+    pub(super) fn sniff(reader: &mut impl io::BufRead) -> io::Result<(Kind, Vec<u8>)> {
         loop {
             let buffer = reader.fill_buf()?;
             if buffer.is_empty() {
-                return Ok(Kind::Events);
+                return Ok((Kind::Events, Vec::new()));
             }
             match buffer.iter().position(|byte| !byte.is_ascii_whitespace()) {
-                Some(at) => return Ok(if buffer[at] == b'[' { Kind::Database } else { Kind::Events }),
+                Some(at) if buffer[at] == b'[' => return Ok((Kind::Database, Vec::new())),
+                Some(at) if buffer[at] == b'{' => {
+                    let mut head = Vec::new();
+                    let mut line_start = 0;
+                    while reader.read_until(b'\n', &mut head)? > 0 {
+                        if head[line_start..].iter().any(|byte| !byte.is_ascii_whitespace()) {
+                            break;
+                        }
+                        line_start = head.len();
+                    }
+                    let first = head[line_start..].trim_ascii_end();
+                    let kind = if first.ends_with(b",") { Kind::Fragments } else { Kind::Events };
+                    return Ok((kind, head));
+                }
+                Some(_) => return Ok((Kind::Events, Vec::new())),
                 None => {
                     let blanks = buffer.len();
                     reader.consume(blanks);
                 }
             }
+        }
+    }
+
+    /// Reads concatenated `-MJ` fragments as the JSON array of their objects:
+    /// it adds the brackets and drops the commas after the objects.
+    ///
+    /// A flaw (an object with no comma after it, a cut object, anything that
+    /// is not an object) ends the array where it is, and `failure` tells
+    /// what it was, so the caller fails the run once the array is read.
+    pub(super) struct FragmentsAsArray<R> {
+        inner: R,
+        failure: Rc<RefCell<Option<Flaw>>>,
+        opened: bool,
+        finished: bool,
+        after: After,
+        depth: usize,
+        in_string: bool,
+        escaped: bool,
+        objects: usize,
+        last: Vec<u8>,
+        out: VecDeque<u8>,
+    }
+
+    /// Passes the bytes of an events file through and notes whether a line
+    /// ends in a comma: no event line does, so it is a fragment among them.
+    struct CommaLines<R> {
+        inner: R,
+        last: u8,
+        found: Rc<Cell<bool>>,
+    }
+
+    impl<R: io::Read> CommaLines<R> {
+        fn new(inner: R) -> (Self, Rc<Cell<bool>>) {
+            let found = Rc::new(Cell::new(false));
+            (Self { inner, last: b' ', found: Rc::clone(&found) }, found)
+        }
+    }
+
+    impl<R: io::Read> io::Read for CommaLines<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.inner.read(buffer)?;
+            for &byte in &buffer[..count] {
+                if byte == b'\n' {
+                    if self.last == b',' {
+                        self.found.set(true);
+                    }
+                    self.last = b' ';
+                } else if !byte.is_ascii_whitespace() {
+                    self.last = byte;
+                }
+            }
+            if count == 0 && self.last == b',' {
+                self.found.set(true);
+            }
+            Ok(count)
+        }
+    }
+
+    /// What is wrong with a run of fragments.
+    pub(super) enum Flaw {
+        Malformed(String),
+        Mixed,
+    }
+
+    /// What the last thing outside an object was.
+    #[derive(Clone, Copy, PartialEq)]
+    enum After {
+        Nothing,
+        Object,
+        Comma,
+    }
+
+    impl<R: io::Read> FragmentsAsArray<R> {
+        pub(super) fn new(inner: R) -> (Self, Rc<RefCell<Option<Flaw>>>) {
+            let failure = Rc::new(RefCell::new(None));
+            let reader = Self {
+                inner,
+                failure: Rc::clone(&failure),
+                opened: false,
+                finished: false,
+                after: After::Nothing,
+                depth: 0,
+                in_string: false,
+                escaped: false,
+                objects: 0,
+                last: Vec::new(),
+                out: VecDeque::new(),
+            };
+            (reader, failure)
+        }
+
+        fn fail(&mut self, reason: String) {
+            *self.failure.borrow_mut() = Some(Flaw::Malformed(reason));
+            self.finish();
+        }
+
+        /// Whether the last object has the shape of an entry, and not of an event.
+        fn last_is_entry(&self) -> bool {
+            serde_json::from_slice::<serde_json::Value>(&self.last)
+                .is_ok_and(|value| value.get("directory").is_some() || value.get("file").is_some())
+        }
+
+        fn finish(&mut self) {
+            self.out.push_back(b']');
+            self.finished = true;
+        }
+
+        fn feed(&mut self, byte: u8) {
+            if self.depth > 0 {
+                self.out.push_back(byte);
+                self.last.push(byte);
+                if self.in_string {
+                    if self.escaped {
+                        self.escaped = false;
+                    } else if byte == b'\\' {
+                        self.escaped = true;
+                    } else if byte == b'"' {
+                        self.in_string = false;
+                    }
+                } else {
+                    match byte {
+                        b'"' => self.in_string = true,
+                        b'{' | b'[' => self.depth += 1,
+                        b'}' | b']' => {
+                            self.depth -= 1;
+                            if self.depth == 0 {
+                                self.after = After::Object;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                return;
+            }
+            match byte {
+                _ if byte.is_ascii_whitespace() => self.out.push_back(byte),
+                b'{' => {
+                    if self.after == After::Object {
+                        self.fail(format!("object {} has no comma after it", self.objects));
+                        return;
+                    }
+                    if self.after == After::Comma {
+                        self.out.push_back(b',');
+                    }
+                    self.objects += 1;
+                    self.depth = 1;
+                    self.out.push_back(byte);
+                    self.last.clear();
+                    self.last.push(byte);
+                }
+                b',' if self.after == After::Object => self.after = After::Comma,
+                _ => self.fail(format!(
+                    "unexpected {:?} after object {}; only objects, each followed by a comma, are fragments",
+                    char::from(byte),
+                    self.objects
+                )),
+            }
+        }
+    }
+
+    impl<R: io::Read> io::Read for FragmentsAsArray<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if !self.opened {
+                self.opened = true;
+                self.out.push_back(b'[');
+            }
+            while self.out.is_empty() && !self.finished {
+                let mut chunk = [0u8; 8192];
+                let count = self.inner.read(&mut chunk)?;
+                if count == 0 {
+                    if self.depth > 0 {
+                        self.fail(format!("object {} is cut short", self.objects));
+                        self.out.clear();
+                        self.finished = true;
+                    } else if self.after == After::Object && !self.last_is_entry() {
+                        *self.failure.borrow_mut() = Some(Flaw::Mixed);
+                        self.finish();
+                    } else {
+                        self.finish();
+                    }
+                    break;
+                }
+                for &byte in &chunk[..count] {
+                    if self.finished {
+                        break;
+                    }
+                    self.feed(byte);
+                }
+            }
+            let count = buffer.len().min(self.out.len());
+            for (slot, byte) in buffer.iter_mut().zip(self.out.drain(..count)) {
+                *slot = byte;
+            }
+            Ok(count)
         }
     }
 
@@ -1013,9 +1236,33 @@ mod impls {
             };
             let mut source = io::BufReader::new(source);
 
-            match sniff(&mut source).map_err(|err| ReplayReadError::Open(self.path.clone(), err))? {
+            let (kind, head) =
+                sniff(&mut source).map_err(|err| ReplayReadError::Open(self.path.clone(), err))?;
+            let source = io::Read::chain(io::Cursor::new(head), source);
+            match kind {
                 Kind::Database => self.produce_entries(source, &destination),
-                Kind::Events => self.produce_events(source, &destination),
+                Kind::Fragments => {
+                    let (array, failure) = FragmentsAsArray::new(source);
+                    let result = self.produce_entries(array, &destination);
+                    match failure.take() {
+                        Some(Flaw::Malformed(reason)) => {
+                            return Err(ReplayReadError::Fragments(self.label(), reason).into());
+                        }
+                        Some(Flaw::Mixed) => {
+                            return Err(ReplayReadError::MixedFragments(self.label()).into());
+                        }
+                        None => {}
+                    }
+                    result
+                }
+                Kind::Events => {
+                    let (lines, comma_line) = CommaLines::new(source);
+                    let result = self.produce_events(lines, &destination);
+                    if comma_line.get() {
+                        return Err(ReplayReadError::MixedFragments(self.label()).into());
+                    }
+                    result
+                }
             }
         }
     }
@@ -1647,9 +1894,34 @@ mod tests {
             for (case, text, expected) in cases {
                 let mut reader = io::BufReader::new(text.as_bytes());
 
-                let result = impls::sniff(&mut reader).unwrap();
+                let (result, _) = impls::sniff(&mut reader).unwrap();
 
                 assert_eq!(result == impls::Kind::Database, expected, "case: {case}");
+            }
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_comma_at_the_end_of_the_first_line_tells_fragments_from_events() {
+            // (case, text, is fragments)
+            let cases = [
+                ("fragment", "{\"a\": 1},\n", true),
+                ("fragment without newline", "{\"a\": 1},", true),
+                ("fragment after blank lines", "\n \n{\"a\": 1},\r\n", true),
+                ("fragment with a comma in a string", "{\"a\": \"x,\"},\n", true),
+                ("event", "{\"a\": 1}\n", false),
+                ("event with a comma inside", "{\"a\": [1, 2]}\n{\"b\": 1},\n", false),
+            ];
+
+            for (case, text, expected) in cases {
+                let mut reader = io::BufReader::new(text.as_bytes());
+
+                let (kind, head) = impls::sniff(&mut reader).unwrap();
+
+                assert_eq!(kind == impls::Kind::Fragments, expected, "case: {case}");
+                let mut rest = Vec::new();
+                io::Read::read_to_end(&mut reader, &mut rest).unwrap();
+                assert_eq!([head, rest].concat(), text.as_bytes(), "case: {case}");
             }
         }
 
@@ -1658,9 +1930,12 @@ mod tests {
         fn sniffing_leaves_leading_blank_lines_so_event_line_numbers_hold() {
             let mut reader = io::BufReader::new("\n\n{\"executable\"".as_bytes());
 
-            impls::sniff(&mut reader).unwrap();
+            let (_, head) = impls::sniff(&mut reader).unwrap();
 
-            assert_eq!(reader.fill_buf().unwrap(), "\n\n{\"executable\"".as_bytes());
+            assert_eq!(
+                [head.as_slice(), reader.fill_buf().unwrap()].concat(),
+                "\n\n{\"executable\"".as_bytes()
+            );
         }
 
         // Requirements: input-compilation-database
@@ -1785,6 +2060,94 @@ mod tests {
 
                 assert!(result.is_err(), "case: {case}");
                 assert!(candidates.is_empty(), "case: {case}");
+            }
+        }
+
+        fn fragments(entries: &[serde_json::Value]) -> String {
+            entries.iter().map(|entry| format!("{entry},\n")).collect()
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn fragments_give_their_objects_as_database_candidates() {
+            let stats = OutputStatistics::new();
+            // (case, text, expected entries)
+            let cases = [
+                ("two fragments", fragments(&[gcc_entry("/p", "a.c"), gcc_entry("/p", "b.c")]), 2),
+                (
+                    "blanks before and between",
+                    format!(
+                        "\n{}\n\n{}",
+                        fragments(&[gcc_entry("/p", "a.c")]),
+                        fragments(&[gcc_entry("/p", "b.c")])
+                    ),
+                    2,
+                ),
+                ("one fragment, no newline", format!("{},", gcc_entry("/p", "a.c")), 1),
+                (
+                    "no comma after the last",
+                    format!("{}{}\n", fragments(&[gcc_entry("/p", "a.c")]), gcc_entry("/p", "b.c")),
+                    2,
+                ),
+            ];
+
+            for (case, text, expected) in cases {
+                let (result, candidates) = produced_from(&text, &stats);
+
+                result.unwrap_or_else(|error| panic!("case: {case}: {error}"));
+                assert_eq!(candidates.len(), expected, "case: {case}");
+                assert!(
+                    candidates.iter().all(|candidate| matches!(candidate, Candidate::DbEntry { .. })),
+                    "case: {case}"
+                );
+            }
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_long_first_fragment_is_still_told_from_events() {
+            let stats = OutputStatistics::new();
+            let long = "x".repeat(100_000);
+            let entry = serde_json::json!({ "directory": "/p", "file": "a.c", "arguments": ["gcc", "-DX", long, "-c", "a.c"] });
+
+            let (result, candidates) = produced_from(&fragments(&[entry]), &stats);
+
+            result.unwrap();
+            assert!(matches!(candidates.as_slice(), [Candidate::DbEntry { .. }]));
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn an_invalid_fragment_is_dropped_and_counted_like_an_invalid_entry() {
+            let stats = OutputStatistics::new();
+            let invalid = serde_json::json!({ "file": "a.c", "arguments": ["gcc"] });
+
+            let (result, candidates) = produced_from(&fragments(&[invalid, gcc_entry("/p", "b.c")]), &stats);
+
+            result.unwrap();
+            assert_eq!(candidates.len(), 1);
+            assert_eq!(stats.entries_dropped_invalid_existing.load(std::sync::atomic::Ordering::Relaxed), 1);
+        }
+
+        // Requirements: input-compilation-database
+        #[test]
+        fn a_run_of_fragments_with_a_flaw_is_an_input_error() {
+            let stats = OutputStatistics::new();
+            let first = gcc_entry("/p", "a.c");
+            let second = gcc_entry("/p", "b.c");
+            // (case, text)
+            let cases = [
+                ("no comma after the first", format!("{first}\n{second},\n")),
+                ("an event line before a fragment", format!("{}\n{first},\n", event_line("/p"))),
+                ("an event line after a fragment", format!("{first},\n{}\n", event_line("/p"))),
+                ("a cut object", format!("{first},\n{{\"directory\": \"/p\", \"fi")),
+                ("a stray comma", format!("{first},\n,\n{second},\n")),
+            ];
+
+            for (case, text) in cases {
+                let (result, _) = produced_from(&text, &stats);
+
+                assert!(result.is_err(), "case: {case}");
             }
         }
 

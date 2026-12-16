@@ -67,6 +67,36 @@ fn a_database_that_a_rewrite_would_leave_alone_prints_nothing() -> Result<()> {
     Ok(())
 }
 
+// Requirements: input-compilation-database, cli-check-database
+#[test]
+fn fragments_are_checked_like_a_database() -> Result<()> {
+    let env = TestEnvironment::new("check_fragments")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let text: String =
+        [compile(&env, "a.c"), compile(&env, "b.c")].iter().map(|e| format!("{e},\n")).collect();
+    env.create_source_files(&[("frags.txt", &text)])?;
+
+    let result = check(&env, &["-i", "frags.txt"])?;
+
+    assert_eq!(result.exit_code(), Some(0), "{}", result.stderr());
+    assert_eq!(result.stderr(), "");
+    Ok(())
+}
+
+// Requirements: input-compilation-database, cli-check-database
+#[test]
+fn fragments_with_a_flaw_are_an_input_error_in_check() -> Result<()> {
+    let env = TestEnvironment::new("check_fragments_flaw")?;
+    env.create_source_files(&[("a.c", "")])?;
+    let text = format!("{0},\n{0}\n{0},\n", compile(&env, "a.c"));
+    env.create_source_files(&[("frags.txt", &text)])?;
+
+    let result = check(&env, &["-i", "frags.txt"])?;
+
+    assert_eq!(result.exit_code(), Some(1), "{}", result.stderr());
+    Ok(())
+}
+
 // Requirements: cli-check-database, cli-exit-codes
 #[test]
 fn a_cmake_style_database_with_command_strings_is_clean() -> Result<()> {
