@@ -30,10 +30,10 @@ use semantic::ProgramMatcher;
 use append::AppendClangOutputWriter;
 use converter::ConverterClangOutputWriter;
 use file::ClangOutputWriter;
-pub(crate) use filtering::{Dropped, SourceEntryFilter, ToolEntryFilter};
-use filtering::{DuplicateEntryFilter, FilteredOutputWriter};
+use filtering::FilteredOutputWriter;
+pub(crate) use filtering::{Dropped, DuplicateEntryFilter, SourceEntryFilter, ToolEntryFilter};
 use stdout::ClangStdoutOutputWriter;
-use synthesis::HeaderEntrySynthesizer;
+pub(crate) use synthesis::HeaderEntrySynthesizer;
 use validating::ValidatingOutputWriter;
 
 /// A trait representing a writer for iterator type `T`.

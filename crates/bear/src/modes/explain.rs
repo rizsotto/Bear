@@ -57,6 +57,7 @@ impl Explainer {
         let (origin, execution) = match candidate {
             Candidate::Event(execution) => (Origin::Event, execution),
             Candidate::DbEntry { execution, .. } => (Origin::DatabaseEntry, execution),
+            Candidate::Invalid { .. } => unreachable!("explain does not ask the reader for invalid entries"),
         };
         // The interpreter takes the execution; the explanation keeps a copy.
         let shown = execution.clone();

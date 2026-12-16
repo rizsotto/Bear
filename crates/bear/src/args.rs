@@ -13,6 +13,7 @@ use std::fmt;
 const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
 const MODE_REWRITE_SUBCOMMAND: &str = "rewrite";
 const MODE_EXPLAIN_SUBCOMMAND: &str = "explain";
+const MODE_CHECK_SUBCOMMAND: &str = "check";
 const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SUBCOMMAND: &str = "parse";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
@@ -21,7 +22,7 @@ const FORMAT_STRACE: &str = "strace";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const CONFIG_SHOW_SUBCOMMAND: &str = "show";
-const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
+pub(crate) const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
 /// Default for `parse sh`'s, `rewrite`'s and `semantic`'s `--input`: the `-`
 /// sentinel, meaning standard input, so these non-executing modes read a pipe with no
 /// flags. Their output defaults to the compilation database name instead
@@ -62,6 +63,10 @@ pub enum Mode {
     Rewrite {
         inputs: Vec<std::path::PathBuf>,
         output: BuildSemantic,
+    },
+    /// `check`: would a rewrite change these databases?
+    Check {
+        inputs: Vec<std::path::PathBuf>,
     },
     /// `explain`: how Bear reads each execution of the input.
     Explain {
@@ -152,6 +157,13 @@ impl fmt::Display for Mode {
                     writeln!(f, "  Input: {}", input.display())?;
                 }
                 write!(f, "  Output: {}", output)
+            }
+            Mode::Check { inputs } => {
+                writeln!(f, "Check")?;
+                for input in inputs {
+                    writeln!(f, "  input: {}", input.display())?;
+                }
+                Ok(())
             }
             Mode::Explain { input, json } => match input {
                 ExplainInput::File(path) => write!(f, "Explain {} (json: {})", path.display(), json),
@@ -268,7 +280,7 @@ fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The flag exists on the `rewrite`, `semantic`, `explain`, `parse sh` and `parse-sh` subcommands only.
+/// The flag exists on the `rewrite`, `semantic`, `check`, `explain`, `parse sh` and `parse-sh` subcommands only.
 fn local_lookups_enabled(matches: &ArgMatches) -> bool {
     levels(matches)
         .last()
@@ -307,6 +319,14 @@ impl TryFrom<ArgMatches> for Mode {
 
                 let output = BuildSemantic::try_from(rewrite_matches)?;
                 Ok(Mode::Rewrite { inputs, output })
+            }
+            Some((MODE_CHECK_SUBCOMMAND, check_matches)) => {
+                let inputs = check_matches
+                    .get_many::<String>("input")
+                    .expect("input is defaulted")
+                    .map(std::path::PathBuf::from)
+                    .collect();
+                Ok(Mode::Check { inputs })
             }
             Some((MODE_EXPLAIN_SUBCOMMAND, explain_matches)) => {
                 if explain_matches.get_flag("compilers") {
@@ -400,6 +420,8 @@ pub enum ParseError {
     ConfigNotApplicable { mode: &'static str },
     #[error("The --config option is given both before and after the run mode: name the file once")]
     ConfigGivenTwice,
+    #[error("{0} holds events: check reads compilation databases")]
+    EventsToCheck(String),
     #[error("Standard input (-) is named as an input twice: it can be read once")]
     StdinGivenTwice,
 }
@@ -548,6 +570,27 @@ pub fn cli() -> Command {
                      the same options and gives the same result. `--print-compilers` \
                      does what `bear explain --compilers` does, e.g.:\n\n  \
                      bear semantic --input events.json",
+                ),
+        )
+        .subcommand(
+            Command::new(MODE_CHECK_SUBCOMMAND)
+                .about("report what a rewrite would change in a compilation database")
+                .args(&[
+                    arg!(-i --input <FILE> "Path of a compilation database to check; repeat to check several")
+                        .action(ArgAction::Append)
+                        .default_value(DEFAULT_OUTPUT_FILE)
+                        .hide_default_value(false),
+                    arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
+                        .action(ArgAction::SetTrue),
+                    config_arg(),
+                    override_arg(),
+                ])
+                .arg_required_else_help(false)
+                .after_help(
+                    "Writes nothing. Prints a warning for each entry that `bear rewrite` would \
+                     drop or change, then the command that fixes them, and exits 3 when there \
+                     is any, e.g.:\n\n  \
+                     bear check -i compile_commands.json",
                 ),
         )
         .subcommand(

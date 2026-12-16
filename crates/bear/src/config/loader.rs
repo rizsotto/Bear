@@ -410,7 +410,10 @@ fn anchor_source_rules(sources: &mut SourceFilter, starts: Starts) {
     for (items, start) in [(&mut sources.include, starts.include), (&mut sources.exclude, starts.exclude)] {
         if let Some(start) = start {
             for item in items.iter_mut() {
-                *item = anchor(item, start);
+                let anchored = anchor(item, start);
+                if anchored != *item {
+                    sources.as_written.insert(anchored.clone(), std::mem::replace(item, anchored));
+                }
             }
         }
     }
@@ -1634,6 +1637,11 @@ mod override_tests {
         let (main, _) = result.unwrap();
         assert_eq!(main.filter.sources.include, vec![project.join("src").to_string_lossy().into_owned()]);
         assert_eq!(main.filter.sources.exclude, vec![cwd.join("gen").to_string_lossy().into_owned()]);
+        let written = |anchored: std::path::PathBuf| {
+            main.filter.sources.as_written.get(anchored.to_str().unwrap()).map(String::as_str)
+        };
+        assert_eq!(written(project.join("src")), Some("./src"));
+        assert_eq!(written(cwd.join("gen")), Some("./gen"));
     }
 
     // Requirements: cli-configuration-file, output-source-filter

@@ -6,6 +6,7 @@
 //! It defines traits and implementations for the producer-consumer pattern
 //! used throughout the application.
 
+mod check;
 mod execution;
 mod explain;
 
@@ -26,6 +27,8 @@ pub enum Candidate {
     /// An entry of a compilation database, read as the call it records. One whose compiler
     /// is not recognized is kept as written.
     DbEntry { execution: intercept::Execution, entry: output::clang::Entry },
+    /// An entry of a database that cannot be used. Only a reader asked to report them sends it.
+    Invalid { input: String, position: usize, reason: String },
 }
 
 /// Represents the application execution modes.
@@ -48,6 +51,8 @@ pub enum Mode {
     Intercept(execution::Interceptor, args::BuildCommand),
     /// Process an existing input, with no build.
     Replay(execution::Replayer<Candidate>),
+    /// Check databases, with no build. The count of findings is set when the run ends.
+    Check(execution::Replayer<Candidate>, Arc<std::sync::atomic::AtomicUsize>),
     /// Print the compilers Bear recognizes, then exit. Consults no config
     /// and reads no input, so it is handled like parse-sh, before config load.
     PrintCompilers,
@@ -157,6 +162,43 @@ impl Mode {
                 let replayer = execution::Replayer::new(Box::new(source), Box::new(consumer));
 
                 Ok(Self::Replay(replayer))
+            }
+            args::Mode::Check { inputs } => {
+                log::debug!("Mode: check databases");
+
+                for input in inputs.iter().filter(|input| !is_stdio(input)) {
+                    if holds_events(&context.current_directory.join(input)).unwrap_or(false) {
+                        return Err(ConfigurationError::Usage(args::ParseError::EventsToCheck(
+                            input.display().to_string(),
+                        )));
+                    }
+                }
+                let readers = inputs
+                    .iter()
+                    .map(|input| {
+                        impls::InputReader::create(input, &context.current_directory)
+                            .map(impls::InputReader::reporting_invalid)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let interpreter = semantic::interpreters::create(
+                    hints,
+                    inline_response_files,
+                    config.entry.fields.arguments.from_environment,
+                );
+                let check = output::DatabaseCheck::new(&config, tools)
+                    .map_err(ConfigurationError::ConsumerCreation)?;
+                let fix = check::fix_command(
+                    &inputs,
+                    config_path.as_deref(),
+                    &overrides,
+                    local_lookups,
+                    args::DEFAULT_OUTPUT_FILE,
+                );
+                let findings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                let checker = check::Checker::new(Box::new(interpreter), check, fix, Arc::clone(&findings));
+                let source = impls::InputReaders::new(readers);
+
+                Ok(Self::Check(execution::Replayer::new(Box::new(source), Box::new(checker)), findings))
             }
             args::Mode::Explain { input, json } => {
                 log::debug!("Mode: explain executions");
@@ -294,6 +336,18 @@ impl Mode {
                 abort_on_termination(signals);
                 replayer.run().map(Exit::Own)
             }
+            Self::Check(replayer, findings) => {
+                abort_on_termination(signals);
+                match replayer.run() {
+                    Err(execution::RuntimeError::Consumer(error)) if error.is::<check::NotADatabase>() => {
+                        args::usage_error(&args::ParseError::EventsToCheck("standard input".to_string()))
+                    }
+                    other => other.map(|code| {
+                        let found = findings.load(std::sync::atomic::Ordering::Relaxed) > 0;
+                        Exit::Own(if found { ExitCode::from(CHECK_FINDINGS_EXIT) } else { code })
+                    }),
+                }
+            }
             Self::PrintCompilers => {
                 abort_on_termination(signals);
                 print!(
@@ -319,6 +373,9 @@ impl Mode {
     }
 }
 
+/// The exit code of `check` when it found something a rewrite would change.
+const CHECK_FINDINGS_EXIT: u8 = 3;
+
 /// How the process ends.
 #[derive(Debug)]
 pub enum Exit {
@@ -341,6 +398,9 @@ pub enum ConfigurationError {
     InputAccess(std::path::PathBuf, std::io::Error),
     #[error("{0}")]
     InvalidConfiguration(String),
+    /// The command line is malformed in a way only the input shows.
+    #[error(transparent)]
+    Usage(args::ParseError),
     #[error(transparent)]
     ConfigLoad(Box<config::ConfigError>),
     /// Names the file and the offending item, because the schema layer does
@@ -413,6 +473,13 @@ fn excluded_tools(
         }
     }
     Ok(matcher)
+}
+
+/// Whether a file holds events: it is not empty and not a database.
+fn holds_events(path: &Path) -> std::io::Result<bool> {
+    let mut reader = std::io::BufReader::new(std::fs::File::open(path)?);
+    let kind = impls::sniff(&mut reader)?;
+    Ok(kind == impls::Kind::Events && !std::io::BufRead::fill_buf(&mut reader)?.is_empty())
 }
 
 /// Opens the collector, then builds the environment the build runs in.
@@ -711,6 +778,7 @@ mod impls {
         path: std::path::PathBuf,
         base: std::path::PathBuf,
         stats: Arc<output::OutputStatistics>,
+        report_invalid: bool,
     }
 
     impl InputReader {
@@ -739,6 +807,7 @@ mod impls {
                 path: path.to_path_buf(),
                 base: base_directory(path, current_directory),
                 stats: output::OutputStatistics::new(),
+                report_invalid: false,
             })
         }
 
@@ -746,6 +815,12 @@ mod impls {
         /// at the end of the run.
         pub(super) fn counting_in(mut self, stats: Arc<output::OutputStatistics>) -> Self {
             self.stats = stats;
+            self
+        }
+
+        /// Sends the invalid entries of a database down the channel too.
+        pub(super) fn reporting_invalid(mut self) -> Self {
+            self.report_invalid = true;
             self
         }
 
@@ -775,7 +850,17 @@ mod impls {
             let mut usable = 0usize;
             let mut unusable = 0usize;
 
-            for entry in entries.by_ref() {
+            loop {
+                let next = entries.next();
+                if self.report_invalid {
+                    for (position, reason) in entries.take_rejected() {
+                        let invalid = Candidate::Invalid { input: self.label(), position, reason };
+                        if destination.send(invalid).is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+                let Some(entry) = next else { break };
                 let Some(execution) = execution_of(&entry, &self.base) else {
                     log::info!(
                         "Dropping invalid entry from {}: no command to run for {}",
@@ -786,6 +871,14 @@ mod impls {
                         .entries_dropped_invalid_existing
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     unusable += 1;
+                    if self.report_invalid {
+                        let reason = "no command to run".to_string();
+                        let position = entries.position();
+                        let invalid = Candidate::Invalid { input: self.label(), position, reason };
+                        if destination.send(invalid).is_err() {
+                            return Ok(());
+                        }
+                    }
                     continue;
                 };
                 usable += 1;
@@ -1231,6 +1324,7 @@ mod impls {
                 let (execution, entry) = match candidate {
                     Candidate::Event(execution) => (execution, None),
                     Candidate::DbEntry { execution, entry } => (execution, Some(entry)),
+                    Candidate::Invalid { .. } => return None,
                 };
                 match self.interpreter.recognize(execution) {
                     semantic::RecognizeResult::Recognized(recognized) => {

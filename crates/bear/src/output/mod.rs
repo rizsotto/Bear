@@ -10,6 +10,7 @@
 //! The input to the `OutputWriter` is a stream of `semantic::Recognized` instances.
 
 mod atomic;
+mod check;
 pub mod clang;
 mod formats;
 mod intercept;
@@ -24,6 +25,7 @@ use thiserror::Error;
 
 // Re-export types for convenience.
 pub use atomic::AtomicFile;
+pub use check::{DatabaseCheck, finding};
 pub use formats::{SerializationError, SerializationFormat};
 pub use intercept::ExecutionEventDatabase;
 pub use judge::{EntryJudge, Fate, Judgement};

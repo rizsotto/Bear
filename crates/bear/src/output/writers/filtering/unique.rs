@@ -54,6 +54,28 @@ impl DuplicateEntryFilter {
     }
 }
 
+impl DuplicateEntryFilter {
+    /// What duplicate detection says about the entry: `None` keeps it.
+    /// A kept entry is remembered, so a later one that matches it is dropped.
+    pub(crate) fn dropped_if_duplicate(&mut self, entry: &Entry) -> Option<super::Dropped> {
+        if self.unique(entry) {
+            return None;
+        }
+        let names: Vec<&str> = self
+            .fields
+            .iter()
+            .map(|field| match field {
+                config::OutputFields::Directory => "directory",
+                config::OutputFields::File => "file",
+                config::OutputFields::Arguments => "arguments",
+                config::OutputFields::Command => "command",
+                config::OutputFields::Output => "output",
+            })
+            .collect();
+        Some(super::Dropped::by_setting("filter.duplicates", format!("same {}", names.join(", "))))
+    }
+}
+
 impl super::EntryFilter for DuplicateEntryFilter {
     fn accept(&mut self, entry: &Entry) -> bool {
         self.unique(entry)

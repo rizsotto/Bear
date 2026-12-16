@@ -505,6 +505,7 @@ mod tests {
             SourceFilter {
                 include: include.iter().map(|item| item.to_string()).collect(),
                 exclude: exclude.iter().map(|item| item.to_string()).collect(),
+                ..Default::default()
             }
         }
 
@@ -565,6 +566,7 @@ mod tests {
             SourceFilter {
                 include: include.iter().map(|item| item.to_string()).collect(),
                 exclude: exclude.iter().map(|item| item.to_string()).collect(),
+                ..Default::default()
             }
         }
 
@@ -594,8 +596,11 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn test_check_source_rules_with_glob_characters_in_the_start() {
-        let filter =
-            SourceFilter { include: vec!["./src".to_string()], exclude: vec!["./src/test".to_string()] };
+        let filter = SourceFilter {
+            include: vec!["./src".to_string()],
+            exclude: vec!["./src/test".to_string()],
+            ..Default::default()
+        };
 
         let result = check_source_rules(&filter, starts_at(Path::new("/tmp/p[1]")));
 
@@ -718,7 +723,11 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn test_check_source_rules_starts_each_list_on_its_own() {
-        let filter = SourceFilter { include: vec!["./src".to_string()], exclude: vec!["./src".to_string()] };
+        let filter = SourceFilter {
+            include: vec!["./src".to_string()],
+            exclude: vec!["./src".to_string()],
+            ..Default::default()
+        };
         let apart = Starts { include: Some(Path::new("/a")), exclude: Some(Path::new("/b")) };
         let together = starts_at(Path::new("/a"));
 

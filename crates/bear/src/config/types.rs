@@ -188,13 +188,24 @@ pub struct ToolFilter {
 
 /// Keeps or drops entries by their source path. The include list holds paths;
 /// the exclude list holds paths, patterns and bare names (`SourceRule`).
-#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceFilter {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub include: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
+    /// For a relative rule that the loader anchored: the text as the user wrote it,
+    /// by the anchored text. Used to name the rule in messages, never to match.
+    #[serde(skip)]
+    pub as_written: std::collections::HashMap<String, String>,
+}
+
+/// The wording of a rule is not part of the configuration's meaning.
+impl PartialEq for SourceFilter {
+    fn eq(&self, other: &Self) -> bool {
+        self.include == other.include && self.exclude == other.exclude
+    }
 }
 
 /// What to do with an entry whose source file is known to be missing.

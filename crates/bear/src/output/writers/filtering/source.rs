@@ -65,19 +65,20 @@ struct Rules {
 impl Rules {
     fn parse(sources: &SourceFilter) -> Result<Self, String> {
         let mut rules = Rules::default();
+        let written = |item: &String| sources.as_written.get(item).unwrap_or(item).clone();
         for item in &sources.include {
             match SourceRule::parse(item) {
-                Ok(SourceRule::Path(path)) => rules.include.push((path, item.clone())),
+                Ok(SourceRule::Path(path)) => rules.include.push((path, written(item))),
                 Ok(_) => return Err(format!("filter.sources.include: '{item}' is not a path")),
                 Err(error) => return Err(format!("filter.sources.include: '{item}': {error}")),
             }
         }
         for item in &sources.exclude {
             match SourceRule::parse(item) {
-                Ok(SourceRule::Path(path)) => rules.exclude.push((path, item.clone())),
+                Ok(SourceRule::Path(path)) => rules.exclude.push((path, written(item))),
                 Ok(SourceRule::Name(name)) => rules.names.push(name),
                 Ok(SourceRule::Pattern { glob, with_separator }) => {
-                    rules.patterns.push((glob, with_separator, item.clone()))
+                    rules.patterns.push((glob, with_separator, written(item)))
                 }
                 Err(error) => return Err(format!("filter.sources.exclude: '{item}': {error}")),
             }
@@ -147,6 +148,16 @@ impl SourceEntryFilter {
     /// The missing-source check is not part of the answer.
     pub(crate) fn dropped_by_rules(&self, entry: &Entry) -> Option<Dropped> {
         self.rules.verdict(&lexical_normalize(&entry.directory.join(&entry.file)))
+    }
+
+    /// What the missing-source check says about the entry: `None` keeps it.
+    /// Nothing is counted or logged.
+    pub(crate) fn dropped_if_missing(&self, entry: &Entry) -> Option<Dropped> {
+        if self.missing_sources == MissingSources::Keep {
+            return None;
+        }
+        let present = entry.directory.join(&entry.file).try_exists().unwrap_or(false);
+        (!present).then(|| Dropped::by_setting("filter.missing_sources", "source gone"))
     }
 
     /// Counts the entries dropped by the missing-source check in `stats`.
@@ -284,6 +295,7 @@ mod tests {
         SourceFilter {
             include: include.iter().map(|item| abs_rule(item)).collect(),
             exclude: exclude.iter().map(|item| abs_rule(item)).collect(),
+            ..Default::default()
         }
     }
 
@@ -556,7 +568,11 @@ mod tests {
         let dir = project();
         let stats = OutputStatistics::new();
         let excluded = dir.path().join("src");
-        let rules = SourceFilter { include: vec![], exclude: vec![excluded.to_str().unwrap().to_string()] };
+        let rules = SourceFilter {
+            include: vec![],
+            exclude: vec![excluded.to_str().unwrap().to_string()],
+            ..Default::default()
+        };
         let mut sut =
             filter_with(MissingSources::Drop).with_statistics(Arc::clone(&stats)).with_rules(&rules).unwrap();
 

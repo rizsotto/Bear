@@ -27,6 +27,7 @@
 //! Tests use conditional compilation attributes (`#[cfg(target_os = "...")]`) to ensure
 //! they only run on platforms where the required interception mechanism is available.
 
+pub mod check;
 pub mod compilation_output;
 pub mod config;
 pub mod config_verbs;

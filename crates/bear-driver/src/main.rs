@@ -64,7 +64,10 @@ fn run() -> anyhow::Result<modes::Exit> {
 
     // Run the application. Configuration is loaded per mode inside `configure`
     // (parse-sh consults none, so it loads none).
-    let application = modes::Mode::configure(context, arguments)?;
+    let application = modes::Mode::configure(context, arguments).map_err(|error| match error {
+        modes::ConfigurationError::Usage(error) => args::usage_error(&error),
+        other => other,
+    })?;
     log::debug!("Configuration complete, running the build now...");
     let result = application.run(signals);
     log::debug!("Exit code: {result:?}");

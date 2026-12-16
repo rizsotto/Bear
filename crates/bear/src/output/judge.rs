@@ -74,8 +74,9 @@ impl EntryJudge {
         }
     }
 
-    fn judge_entry(&self, entry: &Entry) -> Judgement {
-        let fate = if let Some(dropped) = self.tools.dropped_by(entry) {
+    /// What the entry-by-entry stages say about the entry.
+    pub fn fate(&self, entry: &Entry) -> Fate {
+        if let Some(dropped) = self.tools.dropped_by(entry) {
             Fate::Filtered(dropped)
         } else if let Some(dropped) = self.sources.dropped_by_rules(entry) {
             Fate::Filtered(dropped)
@@ -83,7 +84,11 @@ impl EntryJudge {
             Fate::Invalid(error.to_string())
         } else {
             Fate::Kept
-        };
+        }
+    }
+
+    fn judge_entry(&self, entry: &Entry) -> Judgement {
+        let fate = self.fate(entry);
         Judgement {
             file: entry.file.clone(),
             directory: entry.directory.clone(),

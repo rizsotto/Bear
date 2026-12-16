@@ -27,7 +27,7 @@ pub(crate) use unique::DuplicateEntryFilter;
 pub(crate) struct Dropped {
     pub(crate) key: &'static str,
     pub(crate) rule: Option<String>,
-    pub(crate) reason: Option<&'static str>,
+    pub(crate) reason: Option<String>,
 }
 
 impl Dropped {
@@ -35,8 +35,8 @@ impl Dropped {
         Self { key, rule: Some(rule.to_string()), reason: None }
     }
 
-    pub(crate) fn by_setting(key: &'static str, reason: &'static str) -> Self {
-        Self { key, rule: None, reason: Some(reason) }
+    pub(crate) fn by_setting(key: &'static str, reason: impl Into<String>) -> Self {
+        Self { key, rule: None, reason: Some(reason.into()) }
     }
 }
 
@@ -44,7 +44,7 @@ impl std::fmt::Display for Dropped {
     /// `dropped by <key> "<value>"`, or `dropped by <key> (<reason>)`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "dropped by {}", self.key)?;
-        match (&self.rule, self.reason) {
+        match (&self.rule, &self.reason) {
             (Some(rule), _) => write!(f, " \"{rule}\""),
             (None, Some(reason)) => write!(f, " ({reason})"),
             (None, None) => Ok(()),

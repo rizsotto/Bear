@@ -67,6 +67,7 @@ pub(crate) struct EntryReader<I> {
     read: usize,
     invalid: usize,
     broke_before_first: bool,
+    rejected: Vec<(usize, String)>,
 }
 
 /// Reads the entries of the database in `reader`. `label` names it in the
@@ -88,6 +89,7 @@ pub(crate) fn read_entries(
         read: 0,
         invalid: 0,
         broke_before_first: false,
+        rejected: Vec::new(),
     }
 }
 
@@ -95,6 +97,17 @@ impl<I> EntryReader<I> {
     /// The number of invalid entries skipped.
     pub(crate) fn invalid(&self) -> usize {
         self.invalid
+    }
+
+    /// The position, counting from 1, of the entry read last.
+    pub(crate) fn position(&self) -> usize {
+        self.read + self.invalid
+    }
+
+    /// The invalid entries skipped since the last call: their position in the
+    /// input, counting from 1, and why each is invalid.
+    pub(crate) fn take_rejected(&mut self) -> Vec<(usize, String)> {
+        std::mem::take(&mut self.rejected)
     }
 
     /// Whether the JSON broke before any entry, valid or not, was seen.
@@ -117,6 +130,7 @@ impl<I: Iterator<Item = Result<Entry, SerializationError>>> Iterator for EntryRe
                 Err(SerializationError::Semantic(error)) => {
                     self.invalid += 1;
                     self.stats.entries_dropped_invalid_existing.fetch_add(1, Ordering::Relaxed);
+                    self.rejected.push((self.read + self.invalid, error.to_string()));
                     log::info!("Dropping invalid entry from {}: {error}", self.label.display());
                 }
                 Err(error) => {
