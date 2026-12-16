@@ -25,13 +25,14 @@ give the right answer there.
 
 Scope:
 
-- **Given** semantic mode or parse-sh mode, **when** the option is
-  given, **then** Bear accepts it.
+- **Given** rewrite mode, parse mode with any format, check mode, or
+  explain mode, **when** the option is given, **then** Bear accepts it.
 - **Given** combined mode or intercept mode, **when** the option is
   given, **then** the command line is malformed. The exit code is owned
   by [`cli-exit-codes`](cli-exit-codes.md).
-- **Given** semantic mode asked to list the compilers it recognizes,
-  **when** the option is given, **then** the command line is malformed.
+- **Given** a request for the list of compilers Bear recognizes
+  ([`cli-explain-executions`](cli-explain-executions.md)), **when** the
+  option is given, **then** the command line is malformed.
 
 Source files:
 

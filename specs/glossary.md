@@ -38,7 +38,10 @@ their area sweep, not ad hoc.
   [interception-wrapper-mechanism](requirements/interception-wrapper-mechanism.md)).
   Not: "preload mode", "wrapper mode", "interception mode", even where
   the man page and the configuration say "mode".
-- **Run mode** (spec prose): combined mode, intercept mode, semantic
-  mode, parse-sh mode, named as in `man/bear.1.md`.
+- **Run mode** (spec prose): combined mode, intercept mode, rewrite
+  mode, parse mode, check mode, explain mode, named as in
+  `man/bear.1.md`. Parse mode takes a log format; parse-sh mode is parse
+  mode with the shell text format. Not: "semantic mode", the older name
+  of rewrite mode.
 - **Appending** (spec prose): a behavior, as in "when appending"
   ([output-append](requirements/output-append.md)). Not: "append mode".

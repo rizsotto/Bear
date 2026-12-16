@@ -27,7 +27,7 @@ family: launchers are recognized by their name only
 - **Given** an event file with a `<name> -c hello.c` execution, where
   `<name>` is a classic GNU or LLVM driver in any recognized spelling
   (`gcc`, `clang++`, `arm-linux-gnueabihf-gcc`, `gcc-12`, `clang-15`),
-  **when** Bear runs in semantic mode, **then** the database holds one
+  **when** Bear runs in rewrite mode, **then** the database holds one
   entry for `hello.c`, its arguments start with the name as invoked,
   and it is parsed with the base name's flag semantics.
 - The classic GNU and LLVM driver names are also recognized with a
@@ -37,11 +37,11 @@ family: launchers are recognized by their name only
   shapes; which ones is a property of each compiler, not a blanket rule.
 - **Given** an event file with a `<name> -c hello.c` execution for any
   other recognized C-family name (for example a vendor driver, `emcc`,
-  `qcc`, or an MPI wrapper), **when** Bear runs in semantic mode,
+  `qcc`, or an MPI wrapper), **when** Bear runs in rewrite mode,
   **then** the database holds one entry for `hello.c` whose arguments
   start with `<name>`, parsed with that family's flag semantics.
 - **Given** an event file with a `gfortran -c hello.f90` execution,
-  **when** Bear runs in semantic mode, **then** the database holds one
+  **when** Bear runs in rewrite mode, **then** the database holds one
   entry for `hello.f90` whose arguments start with `gfortran`, parsed
   with GCC flag semantics. The assembler, Fortran, and Swift families
   follow the same shape with their own sources and flags.
@@ -50,7 +50,7 @@ family: launchers are recognized by their name only
   launchers are the exception; they are owned by
   `recognition-compiler-launchers`.
 - **Given** an event file with an info-only execution, **when** Bear
-  runs in semantic mode, **then** it yields no entry. The general
+  runs in rewrite mode, **then** it yields no entry. The general
   info-only contract (`--version`, `--help`, and the like) is owned by
   `output-compilation-entries`. The MPI wrappers' own wrapper-info
   options (for example `mpicc -showme`) are this requirement's addition
@@ -58,17 +58,17 @@ family: launchers are recognized by their name only
 - A value-carrying compiler wrapper or driver option never swallows a following
   source file, and its token is kept verbatim in the arguments.
 - **Given** an event file with an `mpicc -cc=gcc -c hello.c` execution,
-  **when** Bear runs in semantic mode, **then** the database holds one
+  **when** Bear runs in rewrite mode, **then** the database holds one
   entry for `hello.c`, and `-cc=gcc` is kept in the arguments and does
   not swallow the source file.
 - **Given** an event file with a `qcc -Vgcc_ntoaarch64le -c hello.c`
-  execution, **when** Bear runs in semantic mode, **then** the database
+  execution, **when** Bear runs in rewrite mode, **then** the database
   holds one entry for `hello.c`, and `-Vgcc_ntoaarch64le` is kept in the
   arguments.
 - **Given** a compiler configured at `/opt/toolchain/f95` with the Flang
   family, and an event file with an `f95 -c hello.f90` execution (or the
   same with the full path, or with a path that resolves to the same
-  file), **when** Bear runs in semantic mode,
+  file), **when** Bear runs in rewrite mode,
   **then** the database holds one entry for `hello.f90`, parsed with
   Flang flag semantics, not GCC's. A configured family wins over the
   family the name would otherwise get. A hint with a path matches the
@@ -117,20 +117,20 @@ family: launchers are recognized by their name only
   says to remove the hint.
 - **Given** an event file with a
   `swiftc -module-name App -emit-object a.swift b.swift` execution,
-  **when** Bear runs in semantic mode, **then** the database holds two
+  **when** Bear runs in rewrite mode, **then** the database holds two
   entries, one for `a.swift` and one for `b.swift`, and both entries'
   arguments contain `a.swift`, `b.swift`, and `-module-name App`. The
   whole-module shape is owned by `output-compilation-entries`.
 - **Given** an event file with a `gcc -c foo.s` execution, **when** Bear
-  runs in semantic mode, **then** the database holds one entry for
+  runs in rewrite mode, **then** the database holds one entry for
   `foo.s`, recorded as a GCC compilation (regression guard for issue
   #146).
 - **Given** an event file with a `fasm hello.asm output.bin` execution,
-  **when** Bear runs in semantic mode, **then** the database holds one
+  **when** Bear runs in rewrite mode, **then** the database holds one
   entry for `hello.asm`, and `output.bin` is a plain argument, not the
   entry's `output` field.
 - **Given** an event file with an execution of a name below, **when**
-  Bear runs in semantic mode, **then** it yields no entry:
+  Bear runs in rewrite mode, **then** it yields no entry:
   - `as` (the GNU assembler)
   - `mpirun`, `mpiexec`
   - `swift`, `zig`

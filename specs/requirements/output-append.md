@@ -10,7 +10,7 @@ times, wants one compilation database that collects the entries of every
 Bear run. When appending, Bear merges the new entries with the existing
 `compile_commands.json` instead of replacing it. Appending is the
 default in every mode that writes the database to a file: combined mode,
-semantic mode and parse-sh mode. It is not the default for intercept
+rewrite mode and parse-sh mode. It is not the default for intercept
 events, and it does not apply to standard output.
 
 ## Acceptance criteria
@@ -43,7 +43,7 @@ events, and it does not apply to standard output.
   entry, **when** the run ends, **then** Bear logs one info-level line
   that says nothing was added and how many entries were kept in which
   file. It says why: the build ran no compiler (combined mode), or the
-  input held no compiler call (semantic mode and parse-sh mode). At the
+  input held no compiler call (rewrite mode and parse-sh mode). At the
   default log level Bear prints nothing.
 - **Given** a run that is appending, **when** an existing entry names a
   source file that is missing, **then** the merge drops it
@@ -78,7 +78,7 @@ events, and it does not apply to standard output.
 - **Given** a build killed by a signal that did not go through Bear,
   **when** Bear ends, **then** the build is a failed build, not an
   interrupted one, and it publishes.
-- **Given** semantic mode whose output file is also one of its inputs
+- **Given** rewrite mode whose output file is also one of its inputs
   (`-i compile_commands.json` with the default output, or
   `-i ./db.json -o db.json`), **when** it runs, **then** Bear does not
   merge the existing output. That file is already read as an input, and
@@ -93,7 +93,7 @@ events, and it does not apply to standard output.
 
 - An interrupted run does not corrupt the database. That is owned by
   `output-atomic-write`.
-- A signal that reaches Bear while it writes the output, or in semantic
+- A signal that reaches Bear while it writes the output, or in rewrite
   mode or parse-sh mode, is owned by `output-atomic-write`.
 
 ## Rationale

@@ -60,7 +60,7 @@ writes the database. This is on by default.
 - The check sees the file system when the entry is written, and that
   moment differs by mode. In combined mode, entries are written while
   the build runs, so a file the build deletes after compiling it
-  usually passes the check and is kept. In semantic mode and parse-sh
+  usually passes the check and is kept. In rewrite mode and parse-sh
   mode, the build is over before Bear runs, so the same file is
   dropped. Existing entries read when appending are checked after the
   build in every mode, so an appending run with a build that runs no

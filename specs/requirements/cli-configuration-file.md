@@ -1,6 +1,6 @@
 ---
 title: Finding and reading the configuration file
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -49,8 +49,9 @@ Which file is used:
   **then** the variable counts as unset.
 - **Given** no file named and none found, **when** Bear runs, **then**
   the built-in defaults apply and no diagnostic says so.
-- **Given** semantic mode asked to list the compilers it recognizes,
-  **when** it runs, **then** no configuration file is read, and naming
+- **Given** a request for the list of compilers Bear recognizes
+  ([`cli-explain-executions`](cli-explain-executions.md)), **when** it
+  runs, **then** no configuration file is read, and naming
   one, or giving a one-off override, is a malformed command line.
 
 The schema version:

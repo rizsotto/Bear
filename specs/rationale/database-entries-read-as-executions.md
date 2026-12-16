@@ -2,7 +2,7 @@
 
 ## Context
 
-Semantic mode reads a compilation database as well as an events file.
+Rewrite mode reads a compilation database as well as an events file.
 Each entry is turned into the compiler call it records and goes through
 the same steps as an intercepted call, so an unrecognized compiler gives
 nothing, as in

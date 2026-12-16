@@ -2,7 +2,7 @@
 
 ## Context
 
-Bear can read a build log (parse-sh mode) or an event file (semantic
+Bear can read a build log (parse-sh mode) or an event file (rewrite
 mode) that was captured on another machine. Several steps after
 interception look at this machine to decide what goes into an entry:
 the missing-source filter checks that the source exists, recognition

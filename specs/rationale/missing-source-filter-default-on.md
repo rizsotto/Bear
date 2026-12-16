@@ -48,7 +48,7 @@ trim a database.
 ## Consequences
 
 The filter stays one step in the existing output pipeline. Results for
-files a build deletes differ between combined mode and semantic mode,
+files a build deletes differ between combined mode and rewrite mode,
 and the documentation has to say so.
 
 Revisit if users report leftover entries that the trim run does not

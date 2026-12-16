@@ -103,7 +103,7 @@ another machine), Bear decides from the rest of the command line. Then:
   that starts with `@` is still treated as one.
 
 A file can be missing even on the build's machine: some build tools
-delete it once the compile is done, Ninja among them, and semantic mode
+delete it once the compile is done, Ninja among them, and rewrite mode
 reads it later.
 
 When a response file is read:

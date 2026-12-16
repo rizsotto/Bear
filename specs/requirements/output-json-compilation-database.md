@@ -87,7 +87,7 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   destination, **when** the user runs it, **then** Bear exits with an
   error before the build runs, the error says the database cannot go to
   standard output, and no file named `-` is created.
-- **Given** semantic mode or parse-sh mode with standard output as the
+- **Given** rewrite mode or parse-sh mode with standard output as the
   database destination, **when** the user runs it, **then** the JSON
   database appears on standard output, diagnostics stay on standard
   error, and no file is created, neither one named `-` nor the default
@@ -99,7 +99,7 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   names neither appending nor overwriting, **then** the database is not
   merged with anything: the default never appends to standard output.
 - **Given** standard output as the database destination and appending
-  requested explicitly, **when** the user runs semantic mode or parse-sh mode,
+  requested explicitly, **when** the user runs rewrite mode or parse-sh mode,
   **then** Bear exits with an error before any input is read, and the
   error says it cannot append to standard output.
 

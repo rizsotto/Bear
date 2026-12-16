@@ -7,7 +7,7 @@ status: implemented
 
 An output file Bear writes is never left corrupt or half written, even
 when Bear is interrupted or fails. A tool that reads
-`compile_commands.json`, or a later semantic mode run that reads the
+`compile_commands.json`, or a later rewrite mode run that reads the
 events file, finds either the previous complete file or the new complete
 file. It never finds a truncated file. Apart from the known limitations
 below, the only temporary file a failed run leaves behind is the one
@@ -30,7 +30,7 @@ events file.
   mode, **when** Bear ends, **then** no temporary artifact is left
   behind: not the temporary file, not the wrapper directory.
 - **Given** an existing output and a termination signal that reaches
-  Bear while Bear writes the output, or in semantic mode or parse-sh
+  Bear while Bear writes the output, or in rewrite mode or parse-sh
   mode, **when** Bear ends, **then** the previous output is unchanged. If
   the rename already happened when the signal arrives, the new output is
   whole and in place. Whether a build interrupted while it runs publishes is owned by
@@ -43,7 +43,7 @@ events file.
   output (if any) is unchanged, and no temporary file is left behind,
   except when the final rename fails (below).
   Regression guard for issue #718.
-- **Given** an existing database and an events input that semantic mode
+- **Given** an existing database and an events input that rewrite mode
   rejects entirely, **when** Bear fails to analyze it, **then** the
   existing database is unchanged and no temporary file is left behind.
 - **Given** an output destination that cannot be written, **when** Bear

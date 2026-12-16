@@ -1,4 +1,4 @@
-# No implicit event-file name: intercept names it, semantic reads stdin
+# No implicit event-file name: intercept names it, rewrite reads stdin
 
 ## Context
 
@@ -13,7 +13,7 @@ line showed that the two were connected. Piping a producer into
 `bear semantic` also failed, with "Event file not found: events.json",
 unless the user passed `--input -`.
 
-Seen as a UNIX tool, `semantic` is a pure filter: it runs no build, and
+Seen as a UNIX tool, `semantic` (now `rewrite`) is a pure filter: it runs no build, and
 stdout is free. Filters read standard input when no file is named.
 `intercept` is the opposite case. It can never use standard output,
 because the build owns that stream, so it has no natural default at all.

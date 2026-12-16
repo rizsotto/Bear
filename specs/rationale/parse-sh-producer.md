@@ -87,7 +87,7 @@ persists.
   (xcodebuild logs, strace) without change.
 - `bear intercept` is the only Bear producer of the event file. The
   format keeps its value for third-party producers feeding
-  `bear semantic`.
+  `bear rewrite`.
 - Fidelity is bounded by the dry-run text, by design. The best-effort
   framing must stay loud in user docs, or users will read a partial
   database as a Bear bug.
@@ -102,7 +102,7 @@ persists.
 - [input-shell-text](../requirements/input-shell-text.md), the contract this supports
 - [input-events-format](../requirements/input-events-format.md), the execution model the parser targets
 - [parse-sh-single-tokenizer](parse-sh-single-tokenizer.md), how the lexer is built
-- [event-file-defaults](event-file-defaults.md), the event-file defaults for `intercept` and `semantic`
+- [event-file-defaults](event-file-defaults.md), the event-file defaults for `intercept` and `rewrite`
 - [#284](https://github.com/rizsotto/Bear/issues/284), the dry-run request; also [#287](https://github.com/rizsotto/Bear/issues/287), [#219](https://github.com/rizsotto/Bear/issues/219), [#644](https://github.com/rizsotto/Bear/issues/644), [#456](https://github.com/rizsotto/Bear/issues/456), [#404](https://github.com/rizsotto/Bear/issues/404)
 - [compiledb](https://github.com/nickdiego/compiledb), the prior art
 - [cli-and-config-design](cli-and-config-design.md), the wider CLI and configuration rules

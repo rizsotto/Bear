@@ -1,6 +1,6 @@
 ---
 title: Duplicate entry detection and filtering
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -54,6 +54,9 @@ fields that tell entries apart.
   lists both `command` and `arguments` (two forms of the same data),
   **when** Bear loads the configuration, **then** it rejects it with an
   error that names the problem.
+
+- Duplicate detection compares paths after path remapping
+  ([`output-path-format`](output-path-format.md)).
 
 ## Non-functional constraints
 

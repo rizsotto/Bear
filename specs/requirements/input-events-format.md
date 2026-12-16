@@ -6,7 +6,7 @@ status: implemented
 ## Intent
 
 Intercept mode writes the executions it captures to an events file the
-user names. Semantic mode reads an events file, or a compilation
+user names. Rewrite mode reads an events file, or a compilation
 database (`input-compilation-database`), and produces a compilation
 database. The user expects the events file to be a
 documented interchange format: its schema, encoding, and stability are
@@ -50,40 +50,40 @@ Format rules:
 Scenarios:
 
 - **Given** an events file from a third-party tool that conforms to the
-  schema, **when** semantic mode reads it, **then** the database holds
+  schema, **when** rewrite mode reads it, **then** the database holds
   one entry per recognized compiler call in the file.
 - **Given** an events file from a successful intercept mode run, by the
   same Bear or by an earlier release in the same major version of the
-  format, **when** semantic mode reads it, **then** the run succeeds and
+  format, **when** rewrite mode reads it, **then** the run succeeds and
   the database equals the one combined mode gives for the same build.
   A build that deletes a source or a response file after compiling is
-  the exception: semantic mode reads the file system later. See the
+  the exception: rewrite mode reads the file system later. See the
   known limitations of
   [`output-missing-source-filter`](output-missing-source-filter.md) and
   [`output-response-file-inlining`](output-response-file-inlining.md).
 - **Given** the same three compiler events written to one file in order
-  and to a second file reversed, **when** semantic mode reads each file,
+  and to a second file reversed, **when** rewrite mode reads each file,
   **then** both databases hold the same three entries. Only their order
   may differ. Order rules when appending are owned by
   [`output-append`](output-append.md).
 - **Given** an events file with one malformed line (invalid JSON, a
-  missing key, a wrong type) in the middle, **when** semantic mode reads
+  missing key, a wrong type) in the middle, **when** rewrite mode reads
   it, **then** Bear reports the line number and the reason, keeps
   reading the lines after it, and writes a database from the valid
   lines. Whether the run fails, for example when every line is rejected,
   is owned by [`cli-exit-codes`](cli-exit-codes.md). Parse-sh mode uses
   the same skip-and-continue rule for its own input
   ([`input-shell-text`](input-shell-text.md)).
-- **Given** a producer piped into semantic mode with no input file
-  named, **when** semantic mode runs, **then** it reads its input from
+- **Given** a producer piped into rewrite mode with no input file
+  named, **when** rewrite mode runs, **then** it reads its input from
   standard input, and the database holds one entry per recognized
   compiler call. Diagnostics go to standard error.
-- **Given** semantic mode reading an empty input, from a named file or
+- **Given** rewrite mode reading an empty input, from a named file or
   from standard input, **when** it runs, **then** it writes an empty
   database and prints a warning on standard error that the input held
   no events. The exit code is owned by
   [`cli-exit-codes`](cli-exit-codes.md).
-- **Given** semantic mode reading standard input that is a terminal,
+- **Given** rewrite mode reading standard input that is a terminal,
   **when** it starts, **then** it prints a warning on standard error.
   Both warnings are shown by default; levels are owned by
   [`cli-diagnostic-format`](cli-diagnostic-format.md).
@@ -108,7 +108,7 @@ Scenarios:
 ## Non-functional constraints
 
 - The format round-trips: events written by intercept mode are always
-  accepted by semantic mode. A break in either direction is a bug.
+  accepted by rewrite mode. A break in either direction is a bug.
 - The format stays JSON Lines, not a single JSON array, so a producer
   can stream it and a truncated file still yields its complete lines.
 - The schema in this file is normative for the events file.

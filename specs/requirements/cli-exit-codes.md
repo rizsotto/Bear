@@ -1,6 +1,6 @@
 ---
 title: Exit codes by mode
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -25,11 +25,22 @@ requirements.
 | any | a termination signal reaches Bear while no build runs (Unix) | Bear ends by that signal |
 | any | a termination signal reaches Bear while no build runs (Windows) | `0xC000013A` |
 | combined, intercept | entries are dropped by output validation | the build's code |
-| semantic, parse-sh | the input is empty, or is understood even when the output is empty | `0` |
-| semantic, parse-sh | non-empty input in which nothing is understood | non-zero |
+| rewrite, parse | the input is empty, or is understood even when the output is empty | `0` |
+| rewrite, parse | non-empty input in which nothing is understood | non-zero |
+| check | the inputs are read and give no finding | `0` |
+| check | the inputs are read and give at least one finding | `3` |
+| rewrite, parse, check, explain, config | an error of Bear's own | `1` |
+| rewrite, parse, check, explain, config | the command line is malformed | `2` |
+| explain | the input is read, whatever each execution's outcome, even when nothing in it is understood | `0` |
+| explain | the compiler list is printed | `0` |
 | config | the starter configuration is printed | `0` |
 | config | the effective configuration is printed | `0` |
 | config | the configuration cannot be used | non-zero, nothing on standard output |
+
+In every mode that runs no build the error codes are exact: `1` for an
+error of Bear's own, `2` for a malformed command line. So in check mode
+a caller can tell a stale database (`3`) from a run that failed (`1`,
+`2`). Where the build runs, "non-zero" is all the contract says.
 
 Which command lines are malformed is owned by the mode requirements, for
 example [`input-events-format`](input-events-format.md)
@@ -65,13 +76,13 @@ for the event-file usage errors.
   output validation, **when** Bear finishes, **then** the database is an
   empty array and Bear exits `0`. The validation rules are owned by
   [`output-json-compilation-database`](output-json-compilation-database.md).
-- **Given** semantic mode reading a conforming events file, **when** it
+- **Given** rewrite mode reading a conforming events file, **when** it
   runs, **then** Bear exits `0`. This holds when every event is
   understood but yields no valid entry (an event whose working directory
   is empty), and the database is an empty array.
-- **Given** semantic mode reading non-empty input in which every line is
+- **Given** rewrite mode reading non-empty input in which every line is
   non-conforming, **when** it runs, **then** Bear exits non-zero.
-- **Given** semantic mode reading a compilation database that holds
+- **Given** rewrite mode reading a compilation database that holds
   entries but no valid one, or that breaks before its first entry,
   **when** it runs, **then** Bear exits non-zero. A database with at
   least one valid entry is understood, and Bear exits `0` even when no
@@ -85,7 +96,17 @@ for the event-file usage errors.
 - **Given** parse-sh mode reading non-empty input in which every line is
   an unsupported construct, **when** it runs, **then** Bear exits
   non-zero.
-- **Given** semantic mode or parse-sh mode with a named input file that
+- **Given** parse mode with any format reading non-empty input in which
+  every line is skipped, **when** it runs, **then** Bear exits
+  non-zero. The skip rule is owned by
+  [`input-log-parsing`](input-log-parsing.md).
+- **Given** check mode on a database with one finding, **when** it
+  runs, **then** Bear exits `3`. With no findings it exits `0`
+  ([`cli-check-database`](cli-check-database.md)).
+- **Given** check mode with no input named and no
+  `compile_commands.json` in the current directory, **when** it runs,
+  **then** Bear exits `1`.
+- **Given** rewrite mode or parse-sh mode with a named input file that
   does not exist, **when** it runs, **then** Bear exits non-zero.
 - **Given** a command line with no build command or with an unknown
   argument, **when** the user runs Bear, **then** it exits non-zero and

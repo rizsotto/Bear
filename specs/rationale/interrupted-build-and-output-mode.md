@@ -37,7 +37,7 @@ today. Bear prints one warning line that says which one happened.
 
 Intercept mode always publishes. It has no appending. The file the
 user names is only a previous capture. Partial events are useful to
-semantic mode, and Bear's death by the signal tells a script.
+rewrite mode, and Bear's death by the signal tells a script.
 
 A build that exits `0` always publishes, in both modes. This keeps one
 invariant a script can rely on: if Bear exits `0`, the output was

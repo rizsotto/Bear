@@ -74,7 +74,7 @@ owned by
 - **Given** a build running under Bear, **when** its terminal is closed
   (`SIGHUP`), **then** the build gets `SIGHUP`. Bear's end and its temporary
   artifacts are owned by `cli-exit-codes` and `output-atomic-write`.
-- **Given** a Bear run with no build running (semantic mode, parse-sh
+- **Given** a Bear run with no build running (rewrite mode, parse-sh
   mode, or the end of a build run while Bear writes the output),
   **when** a termination signal is sent to Bear, **then** Bear aborts.
   How it ends is owned by `cli-exit-codes`, and what it leaves behind

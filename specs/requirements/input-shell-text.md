@@ -1,6 +1,6 @@
 ---
 title: Compilation database from shell command text
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -11,10 +11,10 @@ The user wants a compilation database from it in one step, without
 paying for a full build:
 
 ```sh
-make -n | bear parse-sh
+make -n | bear parse sh
 ```
 
-Parse-sh mode rebuilds the executions the text describes. They go
+Parse-sh mode is parse mode with the shell text format. It rebuilds the executions the text describes. They go
 through the same semantic analysis and output stage as in every other
 mode that writes a database. The database is the mode's only product.
 
@@ -28,13 +28,10 @@ page and the known limitations below must say so.
 
 ### Mode shape
 
-- The mode reads shell text from standard input by default, or from a
-  named file.
-- The database follows the same output contracts as the other modes
-  that write one ([`output-json-compilation-database`](output-json-compilation-database.md),
-  [`output-append`](output-append.md),
-  [`output-atomic-write`](output-atomic-write.md), and the rest of the
-  `output-` set). The default destination is `compile_commands.json`.
+- The shape shared by every log format (input and output defaults, the
+  caller-set initial working directory, the best-effort rule) is owned
+  by [`input-log-parsing`](input-log-parsing.md). The criteria below
+  are its shell-text instances.
 - Streaming the database to standard output is owned by
   [`output-json-compilation-database`](output-json-compilation-database.md).
 - **Given** an existing database and new shell text, **when** the user
@@ -44,17 +41,13 @@ page and the known limitations below must say so.
   detection to compare full argument lists, **when** the user supplies
   it, **then** the database keeps the entries the default duplicate
   detection folds away, and the skip report on standard error is the
-  same with and without it. Configuration shapes recognition, duplicate
-  detection, filtering, and formatting as in the other modes. It never
-  changes how the text is parsed.
+  same with and without it.
 - **Given** the line `gcc -c foo.c` from a log captured elsewhere and a
   caller-set initial working directory of `/custom/build`, **when** the
   mode parses it, **then** the entry's directory is `/custom/build`, not
   the mode's own working directory.
-- The mode offers no view of the rebuilt executions. Parsed commands
-  that are not compiler calls (`ar`, `ln`, a linker line) appear
-  nowhere. The skip warnings on standard error are the only window into
-  the parse.
+- Parsed commands that are not compiler calls (`ar`, `ln`, a linker
+  line) appear nowhere.
 
 ### Candidates
 

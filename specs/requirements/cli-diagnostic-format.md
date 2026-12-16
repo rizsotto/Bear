@@ -1,6 +1,6 @@
 ---
 title: Diagnostic message format
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -29,7 +29,10 @@ does it.
 - In the user view a line reads `bear: <message>`. A warning adds
   `warning:` after the prefix and an error adds `error:`
   (`bear: warning: <message>`, `bear: error: <message>`).
-- In the user view only warnings and errors are shown. Skipped lines of
+- In the user view only warnings and errors are shown, with one
+  exception: the closing summary of check mode is shown as a plain
+  `bear: <message>` line, without a level
+  ([`cli-check-database`](cli-check-database.md)). Skipped lines of
   shell text and rejected lines of an event stream are warnings. The run
   summary of the output stage is at info level, so it shows only when the
   user opts in.
@@ -57,12 +60,19 @@ does it.
 - **Given** an output that fails while it is written (a full device),
   **when** Bear writes it, **then** Bear prints one line,
   `bear: error: cannot write <output>: <cause>`.
-- **Given** a named input file that does not exist, **when** semantic
+- **Given** a named input file that does not exist, **when** rewrite
   mode or parse-sh mode runs, **then** Bear prints one line,
   `bear: error: cannot read <input>: <cause>`.
 - **Given** a build command that cannot be started, **when** the user
   runs it under Bear, **then** Bear prints one line,
   `bear: error: cannot run '<command>': <cause>`.
+- **Given** check mode and an entry `src/c.c` that a source exclude rule
+  drops, **when** it runs, **then** the finding reads
+  `bear: warning: src/c.c: dropped by <key> "<value>"`, with the
+  configuration key and the rule value. A finding decided by a setting
+  rather than a list rule gives the reason in parentheses instead of a
+  value. The wording of the other finding kinds is owned by the man
+  page.
 - The messages about a previous database when appending are owned by
   [`output-append`](output-append.md).
 - **Given** an opt-in to diagnostic logging, **when** Bear runs, **then**

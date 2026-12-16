@@ -1,6 +1,6 @@
 ---
 title: Path format for file and directory fields
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -78,6 +78,57 @@ Four formats are supported for `file`, and all but the relative one for
 - The symlink-resolving format is rejected for input declared to come
   from another machine (`cli-input-from-another-machine`).
 
+### Path remapping
+
+A database recorded in one place (a container, a CI runner) names paths
+that do not exist where it is used (the host, a checkout). A list of
+remap rules in the configuration rewrites path prefixes so the entries
+resolve there. Each rule has a prefix to replace and its replacement;
+both are required. With no rules, no path changes.
+
+- **Given** a rule from `/src` to `/home/me/p` and an entry with
+  directory `/src/build` and file `/src/a.c`, **when** Bear writes the
+  database, **then** the entry has directory `/home/me/p/build` and
+  file `/home/me/p/a.c`.
+- **Given** the same rule and an entry with directory `/opt/other`,
+  **when** Bear writes the database, **then** the entry is unchanged.
+- A rule matches whole path components: a rule from `/src` does not
+  change `/srcx/a.c`.
+- **Given** a rule whose replacement is relative, **when** Bear applies
+  it, **then** the replacement starts from the directory set by
+  [`cli-configuration-file`](cli-configuration-file.md) for relative
+  paths, so a committed rule from `/src` to `.` means the project
+  directory on every machine.
+- Remapping runs after every stage that reads the file system: the
+  source and tool filters, the missing-source check, and header
+  entries see the paths before remapping
+  ([`output-source-filter`](output-source-filter.md)). Duplicate
+  detection runs after remapping, so an entry recorded at `/src/a.c`
+  and an existing one at `/home/me/p/a.c` count as one file
+  ([`output-duplicate-detection`](output-duplicate-detection.md)).
+- **Given** a raw database captured in a container with paths under
+  `/src`, a committed rule from `/src` to `.`, and the option for input
+  from another machine, **when** rewrite mode reads it on the host,
+  **then** every entry is kept with host paths, and they merge into an
+  existing database when appending.
+- **Given** remap rules, appending, a non-empty existing database, and
+  a run without the option for input from another machine, **when**
+  Bear starts, **then** it exits non-zero before any work starts. The
+  diagnostic names the remap rules and points to overwriting the
+  output, or to rewriting on the host with that option. A run whose
+  existing database is missing or empty is not rejected.
+
+- Remapping applies to the entry's directory, file, and output, and to
+  the source and output paths inside the arguments.
+- **Given** two rules whose prefixes both match a path, **when** Bear
+  remaps it, **then** the rule with the longer prefix wins, whatever
+  their order in the configuration.
+- A prefix matches whole path components only: a rule for `/src` does
+  not change `/srcfoo/a.c`.
+- **Given** a rule whose prefix to replace is a relative path, **when**
+  Bear loads the configuration, **then** it rejects it with an error
+  that names the rule.
+
 ## Non-functional constraints
 
 - The relative format handles paths that leave the directory, such as
@@ -85,10 +136,11 @@ Four formats are supported for `file`, and all but the relative one for
 
 ## Known limitations
 
-- Paths inside other flags, such as include search paths, are not
-  transformed. They are written as the build spelled them.
+- Paths inside other flags, such as include search paths (`-I`,
+  `-isystem`, `--sysroot`), are neither transformed nor remapped. They are written as the build spelled them.
 
 ## Rationale
 
 - [No relative format for `directory`](../rationale/no-relative-directory-format.md)
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
+- [Path remapping runs last](../rationale/path-remap-runs-last.md)
