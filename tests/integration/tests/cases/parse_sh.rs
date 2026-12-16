@@ -876,3 +876,127 @@ fn parse_sh_no_local_lookups_append_keeps_entry_with_missing_source() -> Result<
 
     Ok(())
 }
+
+// Requirements: input-log-parsing, input-shell-text
+//
+// The verb form: the format word follows `parse`, and the defaults are the
+// same as the older name had.
+#[test]
+#[cfg(has_executable_compiler_c)]
+fn parse_sh_format_reads_stdin_and_writes_the_default_database() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_sh_default")?;
+    env.create_source_files(&[("foo.c", "")])?;
+
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c foo.c\n")?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("foo.c".to_string()))?;
+    Ok(())
+}
+
+// Requirements: input-log-parsing, cli-exit-codes
+#[test]
+fn parse_without_a_format_is_a_usage_error_that_lists_the_formats() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_no_format")?;
+
+    let result = env.run_bear_with_stdin(&["parse"], b"gcc -c foo.c\n")?;
+
+    assert_eq!(result.exit_code(), Some(2), "{}", result.stderr());
+    let text = format!("{}{}", result.stdout(), result.stderr());
+    assert!(
+        text.lines().any(|line| line.trim_start().starts_with("sh ")),
+        "the message lists the formats: {text}"
+    );
+    assert!(!env.file_exists("compile_commands.json"));
+    Ok(())
+}
+
+// Requirements: input-log-parsing, cli-exit-codes
+#[test]
+fn parse_with_an_unknown_format_is_a_usage_error() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_unknown_format")?;
+
+    let result = env.run_bear_with_stdin(&["parse", "nonsense"], b"gcc -c foo.c\n")?;
+
+    assert_eq!(result.exit_code(), Some(2), "{}", result.stderr());
+    assert!(!env.file_exists("compile_commands.json"));
+    Ok(())
+}
+
+// Requirements: input-log-parsing, cli-exit-codes
+#[test]
+fn parse_sh_format_fails_when_every_line_is_skipped() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_all_skipped")?;
+
+    let result =
+        env.run_bear_with_stdin_default_log(&["parse", "sh"], b"(ranlib libz.a || true) >/dev/null 2>&1\n")?;
+
+    result.assert_failure()?;
+    assert!(result.stderr().contains("skipped"), "{}", result.stderr());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases
+#[test]
+fn parse_sh_gives_the_result_of_parse_sh_format_without_a_warning() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_alias_same_result")?;
+    env.create_source_files(&[("foo.c", "")])?;
+    let script = b"(subshell command) >/dev/null\ngcc -c foo.c\n";
+
+    let by_verb = env.run_bear_with_stdin_default_log(&["parse", "sh", "-o", "new.json"], script)?;
+    let by_alias = env.run_bear_with_stdin_default_log(&["parse-sh", "-o", "old.json"], script)?;
+
+    by_verb.assert_success()?;
+    assert_eq!(by_alias.exit_code(), by_verb.exit_code());
+    assert_eq!(
+        env.load_compilation_database("old.json")?.entries(),
+        env.load_compilation_database("new.json")?.entries()
+    );
+    assert_eq!(by_alias.stderr(), by_verb.stderr());
+    assert!(!by_alias.stderr().to_lowercase().contains("deprecated"), "{}", by_alias.stderr());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases
+#[test]
+fn parse_sh_fails_as_parse_sh_format_fails() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_alias_same_failure")?;
+
+    let by_verb = env.run_bear(&["parse", "sh", "-i", "nothing.sh", "-o", "out.json"])?;
+    let by_alias = env.run_bear(&["parse-sh", "-i", "nothing.sh", "-o", "out.json"])?;
+
+    assert_ne!(by_verb.exit_code(), Some(0));
+    assert_eq!(by_alias.exit_code(), by_verb.exit_code());
+    Ok(())
+}
+
+// Requirements: cli-command-aliases, input-log-parsing
+#[test]
+fn help_lists_parse_sh_as_the_older_name_of_parse_sh_format() -> Result<()> {
+    let env = TestEnvironment::new("parse_verb_help")?;
+
+    let overview = env.run_bear(&["--help"])?;
+    let formats = env.run_bear(&["parse", "--help"])?;
+    let own = env.run_bear(&["parse-sh", "--help"])?;
+
+    overview.assert_success()?;
+    formats.assert_success()?;
+    own.assert_success()?;
+    let line = overview
+        .stdout()
+        .lines()
+        .find(|line| line.trim_start().starts_with("parse-sh"))
+        .map(str::to_string)
+        .expect("the overview lists parse-sh");
+    assert!(line.contains("parse sh"), "{line}");
+    assert!(
+        overview.stdout().lines().any(|line| line.trim_start().starts_with("parse ")),
+        "the overview lists parse: {}",
+        overview.stdout()
+    );
+    assert!(formats.stdout().lines().any(|line| line.trim_start().starts_with("sh")), "{}", formats.stdout());
+    assert!(own.stdout().contains("parse sh"), "{}", own.stdout());
+    Ok(())
+}

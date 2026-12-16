@@ -1,6 +1,6 @@
 ---
 title: Older command names stay as documented aliases
-status: accepted
+status: implemented
 ---
 
 ## Intent

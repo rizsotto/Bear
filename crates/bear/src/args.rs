@@ -14,12 +14,14 @@ const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
 const MODE_REWRITE_SUBCOMMAND: &str = "rewrite";
 const MODE_EXPLAIN_SUBCOMMAND: &str = "explain";
 const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
+const MODE_PARSE_SUBCOMMAND: &str = "parse";
 const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
+const FORMAT_SH: &str = "sh";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const CONFIG_SHOW_SUBCOMMAND: &str = "show";
 const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
-/// Default for `parse-sh`'s, `rewrite`'s and `semantic`'s `--input`: the `-`
+/// Default for `parse sh`'s, `rewrite`'s and `semantic`'s `--input`: the `-`
 /// sentinel, meaning standard input, so these non-executing modes read a pipe with no
 /// flags. Their output defaults to the compilation database name instead
 /// (`-` names standard output explicitly). `intercept` has no event-file
@@ -110,7 +112,7 @@ pub struct BuildEvents {
     pub path: std::path::PathBuf,
 }
 
-/// Represents the shell text input for the `parse-sh` mode.
+/// Represents the shell text input for `parse sh` (and its older name `parse-sh`).
 #[derive(Debug, PartialEq)]
 pub struct ShScript {
     /// The path of the shell text to parse (`-` reads from standard input).
@@ -256,11 +258,11 @@ fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The flag exists on the `rewrite`, `semantic`, `explain` and `parse-sh` subcommands only.
+/// The flag exists on the `rewrite`, `semantic`, `explain`, `parse sh` and `parse-sh` subcommands only.
 fn local_lookups_enabled(matches: &ArgMatches) -> bool {
-    matches
-        .subcommand()
-        .is_none_or(|(_, sub)| !matches!(sub.try_get_one::<bool>("no-local-lookups"), Ok(Some(true))))
+    levels(matches)
+        .last()
+        .is_none_or(|sub| !matches!(sub.try_get_one::<bool>("no-local-lookups"), Ok(Some(true))))
 }
 
 impl TryFrom<ArgMatches> for Mode {
@@ -314,16 +316,11 @@ impl TryFrom<ArgMatches> for Mode {
                 };
                 Ok(Mode::Explain { input, json })
             }
-            Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => {
-                let input = parse_sh_matches
-                    .get_one::<String>("input")
-                    .map(std::path::PathBuf::from)
-                    .expect("input is defaulted");
-                let directory = parse_sh_matches.get_one::<String>("directory").map(std::path::PathBuf::from);
-                let output = BuildSemantic::try_from(parse_sh_matches)?;
-
-                Ok(Mode::ParseSh { input: ShScript { path: input, directory }, output })
-            }
+            Some((MODE_PARSE_SUBCOMMAND, parse_matches)) => match parse_matches.subcommand() {
+                Some((FORMAT_SH, sh_matches)) => parse_sh_mode(sh_matches),
+                _ => Err(ParseError::UnrecognizedSubcommand),
+            },
+            Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => parse_sh_mode(parse_sh_matches),
             Some((MODE_CONFIG_SUBCOMMAND, config_matches)) => match config_matches.subcommand() {
                 Some((CONFIG_INIT_SUBCOMMAND, _)) => Ok(Mode::ConfigInit),
                 Some((CONFIG_SHOW_SUBCOMMAND, _)) => Ok(Mode::ConfigShow),
@@ -337,6 +334,15 @@ impl TryFrom<ArgMatches> for Mode {
             _ => Err(ParseError::UnrecognizedSubcommand),
         }
     }
+}
+
+/// `parse sh` and `parse-sh` take the same options and give the same mode.
+fn parse_sh_mode(matches: &ArgMatches) -> Result<Mode, ParseError> {
+    let input = matches.get_one::<String>("input").map(std::path::PathBuf::from).expect("input is defaulted");
+    let directory = matches.get_one::<String>("directory").map(std::path::PathBuf::from);
+    let output = BuildSemantic::try_from(matches)?;
+
+    Ok(Mode::ParseSh { input: ShScript { path: input, directory }, output })
 }
 
 impl TryFrom<&ArgMatches> for BuildCommand {
@@ -406,6 +412,34 @@ fn rewrite_args() -> Vec<Arg> {
     ]
 }
 
+const PARSE_SH_HELP: &str = "Parses the text a build system prints in dry-run mode and writes the \
+     compilation database, without running a build, e.g.:\n\n  \
+     make -n | bear parse sh";
+
+const PARSE_SH_ALIAS_HELP: &str = "The older name of `bear parse sh`, kept for a few releases. It takes \
+     the same options and gives the same result, e.g.:\n\n  \
+     make -n | bear parse-sh";
+
+fn parse_sh_args() -> Vec<Arg> {
+    vec![
+        arg!(-i --input <FILE> "Path of the shell text to parse")
+            .default_value(DEFAULT_STDIO)
+            .hide_default_value(false),
+        arg!(-o --output <FILE> "Path of the result file")
+            .default_value(DEFAULT_OUTPUT_FILE)
+            .hide_default_value(false),
+        arg!(-a --append "Merge into the existing output file (the default)").action(ArgAction::SetTrue),
+        arg!(--overwrite "Replace the existing output file instead of merging into it")
+            .action(ArgAction::SetTrue)
+            .conflicts_with("append"),
+        arg!(-C --directory <DIR> "Initial working directory for the parsed commands"),
+        arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
+            .action(ArgAction::SetTrue),
+        config_arg(),
+        override_arg(),
+    ]
+}
+
 fn config_arg() -> Arg {
     arg!(-c --config <FILE> "Path of the config file")
 }
@@ -429,8 +463,7 @@ fn parse_override(text: &str) -> Result<(String, String), String> {
 ///
 /// This describes how the user can interact with the application.
 /// The different modes of the application are represented as subcommands.
-/// The application can be run in intercept mode, rewrite mode, parse-sh
-/// mode, or the default mode where both intercept and rewrite are executed.
+/// The application can be run in intercept mode, rewrite mode, parse mode, or the default mode where both intercept and rewrite are executed.
 pub fn cli() -> Command {
     // The binary is `bear-driver` but users invoke it as `bear` via the
     // installed entry script, so we hardcode the user-facing name instead of
@@ -535,31 +568,27 @@ pub fn cli() -> Command {
                 ),
         )
         .subcommand(
-            Command::new(MODE_PARSE_SH_SUBCOMMAND)
-                .about("produces the compilation database from build-system dry-run text (e.g. `make -n` output)")
-                .args(&[
-                    arg!(-i --input <FILE> "Path of the shell text to parse")
-                        .default_value(DEFAULT_STDIO)
-                        .hide_default_value(false),
-                    arg!(-o --output <FILE> "Path of the result file")
-                        .default_value(DEFAULT_OUTPUT_FILE)
-                        .hide_default_value(false),
-                    arg!(-a --append "Merge into the existing output file (the default)").action(ArgAction::SetTrue),
-                    arg!(--overwrite "Replace the existing output file instead of merging into it")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("append"),
-                    arg!(-C --directory <DIR> "Initial working directory for the parsed commands"),
-                    arg!(--"no-local-lookups" "Input comes from another machine: do not look up files, programs, or environment on this machine")
-                        .action(ArgAction::SetTrue),
-                    config_arg(),
-                    override_arg(),
-                ])
-                .arg_required_else_help(false)
-                .after_help(
-                    "Parses the text a build system prints in dry-run mode and writes the \
-                     compilation database, without running a build, e.g.:\n\n  \
-                     make -n | bear parse-sh",
+            Command::new(MODE_PARSE_SUBCOMMAND)
+                .about("build a database from a log of the commands a build ran")
+                .override_usage("bear parse <FORMAT> [OPTIONS]")
+                .subcommand_value_name("FORMAT")
+                .subcommand_help_heading("Formats")
+                .subcommand_required(true)
+                .arg_required_else_help(true)
+                .subcommand(
+                    Command::new(FORMAT_SH)
+                        .about("shell text: make -n, a build log")
+                        .args(parse_sh_args())
+                        .arg_required_else_help(false)
+                        .after_help(PARSE_SH_HELP),
                 ),
+        )
+        .subcommand(
+            Command::new(MODE_PARSE_SH_SUBCOMMAND)
+                .about("older name of parse sh, kept as an alias")
+                .args(parse_sh_args())
+                .arg_required_else_help(false)
+                .after_help(PARSE_SH_ALIAS_HELP),
         )
         .args(&[
             arg!(<BUILD_COMMAND> "Build command")
@@ -765,6 +794,30 @@ mod test {
                 },
             }
         );
+    }
+
+    // Requirements: input-log-parsing, cli-command-aliases
+    #[test]
+    fn test_parse_sh_format_equals_the_older_name() {
+        let options = ["-i", "in.sh", "-o", "db.json", "--overwrite", "-C", "/build", "--no-local-lookups"];
+        let verb: Vec<&str> = ["bear", "parse", "sh"].into_iter().chain(options).collect();
+        let alias: Vec<&str> = ["bear", "parse-sh"].into_iter().chain(options).collect();
+
+        let by_verb = Arguments::try_from(cli().get_matches_from(verb)).unwrap();
+        let by_alias = Arguments::try_from(cli().get_matches_from(alias)).unwrap();
+
+        assert_eq!(by_verb, by_alias);
+        assert!(!by_verb.local_lookups);
+    }
+
+    // Requirements: input-log-parsing
+    #[test]
+    fn test_parse_needs_a_known_format() {
+        for execution in [vec!["bear", "parse"], vec!["bear", "parse", "nonsense"]] {
+            let result = cli().try_get_matches_from(execution.clone());
+
+            assert!(result.is_err(), "case: {execution:?}");
+        }
     }
 
     // Requirements: input-shell-text

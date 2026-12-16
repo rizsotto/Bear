@@ -975,16 +975,16 @@ mod impls {
             }
 
             if skipped > 0 {
-                log::warn!("parse-sh: {emitted} command(s) parsed, {skipped} line(s) skipped");
+                log::warn!("parse sh: {emitted} command(s) parsed, {skipped} line(s) skipped");
             } else {
-                log::info!("parse-sh: {emitted} command(s) parsed, {skipped} line(s) skipped");
+                log::info!("parse sh: {emitted} command(s) parsed, {skipped} line(s) skipped");
             }
 
             if emitted == 0 {
                 if skipped > 0 {
                     return Err(ShellScriptReadError::AllSkipped.into());
                 }
-                log::warn!("parse-sh: no commands found in input");
+                log::warn!("parse sh: no commands found in input");
             }
 
             Ok(())
