@@ -510,7 +510,7 @@ fn interrupt_a_trapping_build_at_the_terminal(
     let script = env.create_shell_script(
         "build.sh",
         &format!(
-            "trap 'echo x >> {log}; echo trapped' INT\necho ready $PPID\nread line\n",
+            "trap 'echo x >> {log}; echo trapped' INT\necho ready $PPID\nwhile :; do read line; [ $? -gt 128 ] || break; done\n",
             log = log.display()
         ),
     )?;
@@ -535,10 +535,6 @@ fn interrupt_a_trapping_build_at_the_terminal(
 
     interrupt(&mut terminal, bear_pid)?;
     terminal.wait_for("trapped", Duration::from_secs(30))?;
-    // The shell may have left `read` already, so the newline can go nowhere.
-    let _ = terminal.type_bytes(b"\n");
-    terminal.wait()?;
-
     let decision = "SIGINT";
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !terminal.output().contains(&format!("skipped {decision}"))
@@ -551,6 +547,9 @@ fn interrupt_a_trapping_build_at_the_terminal(
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    // The build ends only now, so Bear cannot exit before it logged its decision.
+    terminal.type_bytes(b"\n")?;
+    terminal.wait()?;
     Ok(Some((terminal.output(), std::fs::read_to_string(&log).unwrap_or_default())))
 }
 
