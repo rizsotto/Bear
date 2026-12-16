@@ -19,6 +19,8 @@ bear - generate a compilation database for Clang tooling
 
 **bear parse-sh** [*OPTIONS*]
 
+**bear explain** [*OPTIONS*] [\-\- *COMMAND*...]
+
 **bear config init**
 
 **bear config show** [*OPTIONS*]
@@ -60,6 +62,12 @@ format), or a compilation database (from CMake, Ninja, Meson, or Bear
 itself), and writes the compilation database. Combine it with intercept
 mode to re-generate the database without rebuilding. `bear semantic` is
 its older name and still works.
+
+**Explain mode**
+: `bear explain` runs no build and writes no database. It reads the
+same input as rewrite mode and shows, for each execution, how Bear read
+it and what happened to it. Use it to find out why a file is missing
+from the database, or why an entry has the flags it has.
 
 **Parse-sh mode**
 : `bear parse-sh` produces the compilation database from shell command
@@ -233,6 +241,74 @@ true`. Leaving `entry.fields.arguments.from_response_files` unset is fine: it
 runs with inlining off under this option. A configuration file found
 automatically applies as usual, so if it has one of these settings, pass
 `--config` with another file.
+
+## bear explain
+
+Shows how Bear reads each execution of its input, and what the output
+stage does with it. It runs no build and writes no database. The input
+is an event stream or a compilation database, told apart by content, as
+in rewrite mode. Each execution is read in the context the input
+recorded: its working directory, its environment, and its `PATH`. That
+context changes the answer: which compiler `cc` is, the flags that come
+from the environment, relative sources and response files.
+
+**bear explain** [*OPTIONS*] [\-\- *COMMAND*...]
+
+A bug report recipe is to intercept the build, pick the executions with
+`jq`, and explain them:
+
+    bear intercept -o events.json -- make
+    jq -c 'select(.arguments | index("src/a.c"))' events.json | bear explain
+
+**-i, \-\-input** *FILE*
+: Path of an event file or compilation database to read (default: `-`,
+standard input). Not accepted together with a command.
+
+**\-\-json**
+: Print JSON instead of text. The JSON is one array with an object per
+execution. Its shape is not stable yet: field names and nesting may
+change before it is settled with users. The text form is for people and
+may change between releases.
+
+**\-\-no\-local\-lookups**
+: Same as in rewrite mode: no program runs to identify a compiler (an
+ambiguous name such as `cc` is read as Clang unless a `recognize` item
+names its family). A command given after `\-\-` still uses Bear's own
+environment.
+
+**\-\- *COMMAND*...**
+: Explain one command, in the current directory and with Bear's own
+environment, instead of reading an input. It is a shorthand to try a
+command line. Its context is not the build's, so for a bug report use
+recorded events.
+
+Each execution gets one block, in input order. A block holds:
+
+- the program, and how Bear recognized it: the family, and whether a
+  `recognize` item matched (it names the item), the `--version` probe
+  identified it (for a bare name, on the `PATH` of this run, not the
+  build's), or the name alone did. A program that is not a compiler
+  says so.
+- the launcher Bear dropped, if any.
+- the passes the call runs.
+- each argument with its role, the passes it affects, and where it came
+  from: the command line, a response file, or an environment variable.
+  A source shows the passes that run on it.
+- the entries the call gives, or the rule that drops each one, worded as
+  `dropped by` *key* `"`*value*`"`, with the configuration key and the
+  item of its list that matched.
+- the stages that did not run.
+
+Only the stages that judge one execution on its own take part in the
+outcome: `filter.tools.exclude`, `filter.sources` and the check that an
+entry is valid. Duplicate detection and the missing-source check do not
+run, and the block says so. Merging into an existing database does not
+apply, since explain mode writes none. A block for a database entry says
+that the environment is not recorded.
+
+The configuration is read as in the other modes, so `recognize` and
+`filter` shape the explanation as they shape a rewrite. Bear exits 0
+when it could read the input, whatever the outcome of each execution.
 
 ## bear semantic
 
@@ -757,6 +833,9 @@ one, or breaks before its first entry. A database with at least one
 valid entry gives 0, even when no entry is written, and so does a
 database that is an empty JSON array, with a warning.
 
+In explain mode, Bear exits 0 when it could read the input, whatever
+the outcome of each execution, and non-zero when it cannot read it.
+
 In parse-sh mode, Bear exits 0 when the input could be parsed - even
 when the database comes out empty because the text named no compiler
 invocations - and also on empty input (with a warning on standard
@@ -785,7 +864,7 @@ force a build that ignores signals to stop. On Windows only Ctrl-C and
 `SIGTERM` are seen, and Bear waits for the build.
 
 While no build runs, a signal aborts Bear. This covers rewrite mode,
-parse-sh mode, and the time Bear writes the output. Bear removes its
+explain mode, parse-sh mode, and the time Bear writes the output. Bear removes its
 temporary files, leaves an output file as it was, and ends by the
 signal. Entries already written to standard output stay written.
 Before it ends, Bear prints one line on standard error: `bear: warning:
@@ -881,6 +960,11 @@ configurations without rebuilding:
     bear intercept --output events.json -- make
     bear rewrite --input events.json
     bear --config strict.yml rewrite --input events.json --output strict.json
+
+Find out why a source file is missing from the database. Pick its
+execution from the captured events and explain it:
+
+    jq -c 'select(.arguments | index("src/a.c"))' events.json | bear explain
 
 Apply Bear's filters and header entries to a database that CMake
 wrote, without building:

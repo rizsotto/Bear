@@ -68,7 +68,8 @@ Criteria:
 - **Given** an events file with one `cc -c src/a.c -o a.o` execution in
   which `cc` was identified as GCC by its version probe, **when**
   explain mode reads it, **then** the block names the family, says the
-  probe identified it with the `PATH` from the build, and ends with the
+  probe identified it, and that the probe of a bare name used the
+  `PATH` of this run, not the build's, and ends with the
   entry for `src/a.c`.
 - **Given** a configured hint that names a family for `my-gcc.sh` and
   an execution of `my-gcc.sh -c a.c`, **when** explain mode reads it,

@@ -16,6 +16,8 @@ toolchain, or environment, and what to do when the result is wrong.
   under Bear.
 - [Bear produces an empty compile_commands.json](empty-compilation-database.md)
   - what to check when the file comes out empty or short.
+- [Find out why a file is missing from compile_commands.json](explain-a-missing-file.md)
+  - see how Bear read the compiler call of one file, and what dropped it.
 - [Set up clangd for a project without CMake](clangd-setup.md) - point
   your editor at the database once Bear has written it.
 - [clangd has no compile command for a header](headers.md) - when to let

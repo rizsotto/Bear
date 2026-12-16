@@ -17,6 +17,7 @@
   - [Generate compile_commands.json for a CMake project](guides/recipes/cmake.md)
   - [Capture a complete dry run for bear parse-sh](guides/recipes/dry-run-capture.md)
   - [Bear produces an empty compile_commands.json](guides/recipes/empty-compilation-database.md)
+  - [Find out why a file is missing from compile_commands.json](guides/recipes/explain-a-missing-file.md)
   - [Set up clangd for a project without CMake](guides/recipes/clangd-setup.md)
   - [clangd has no compile command for a header](guides/recipes/headers.md)
   - [Use Bear with ccache, distcc, or icecc](guides/recipes/ccache-distcc-icecc.md)

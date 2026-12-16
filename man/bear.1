@@ -15,6 +15,8 @@ bear \- generate a compilation database for Clang tooling
 .PP
 \f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
+\f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
+.PP
 \f[B]bear config init\f[R]
 .PP
 \f[B]bear config show\f[R] [\f[I]OPTIONS\f[R]]
@@ -58,6 +60,13 @@ Meson, or Bear itself), and writes the compilation database.
 Combine it with intercept mode to re\-generate the database without
 rebuilding.
 \f[CR]bear semantic\f[R] is its older name and still works.
+.TP
+\f[B]Explain mode\f[R]
+\f[CR]bear explain\f[R] runs no build and writes no database.
+It reads the same input as rewrite mode and shows, for each execution,
+how Bear read it and what happened to it.
+Use it to find out why a file is missing from the database, or why an
+entry has the flags it has.
 .TP
 \f[B]Parse\-sh mode\f[R]
 \f[CR]bear parse\-sh\f[R] produces the compilation database from shell
@@ -251,6 +260,91 @@ Leaving \f[CR]entry.fields.arguments.from_response_files\f[R] unset is
 fine: it runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
+.SS bear explain
+Shows how Bear reads each execution of its input, and what the output
+stage does with it.
+It runs no build and writes no database.
+The input is an event stream or a compilation database, told apart by
+content, as in rewrite mode.
+Each execution is read in the context the input recorded: its working
+directory, its environment, and its \f[CR]PATH\f[R].
+That context changes the answer: which compiler \f[CR]cc\f[R] is, the
+flags that come from the environment, relative sources and response
+files.
+.PP
+\f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
+.PP
+A bug report recipe is to intercept the build, pick the executions with
+\f[CR]jq\f[R], and explain them:
+.IP
+.EX
+bear intercept \-o events.json \-\- make
+jq \-c \(aqselect(.arguments | index(\(dqsrc/a.c\(dq))\(aq events.json | bear explain
+.EE
+.TP
+\f[B]\-i, \-\-input\f[R] \f[I]FILE\f[R]
+Path of an event file or compilation database to read (default:
+\f[CR]\-\f[R], standard input).
+Not accepted together with a command.
+.TP
+\f[B]\-\-json\f[R]
+Print JSON instead of text.
+The JSON is one array with an object per execution.
+Its shape is not stable yet: field names and nesting may change before
+it is settled with users.
+The text form is for people and may change between releases.
+.TP
+\f[B]\-\-no\-local\-lookups\f[R]
+Same as in rewrite mode: no program runs to identify a compiler (an
+ambiguous name such as \f[CR]cc\f[R] is read as Clang unless a
+\f[CR]recognize\f[R] item names its family).
+A command given after \f[CR]\(rs\-\(rs\-\f[R] still uses Bear\(cqs own
+environment.
+.TP
+\f[B]\-\- \f[BI]COMMAND\f[B]\&...\f[R]
+Explain one command, in the current directory and with Bear\(cqs own
+environment, instead of reading an input.
+It is a shorthand to try a command line.
+Its context is not the build\(cqs, so for a bug report use recorded
+events.
+.PP
+Each execution gets one block, in input order.
+A block holds:
+.IP \(bu 2
+the program, and how Bear recognized it: the family, and whether a
+\f[CR]recognize\f[R] item matched (it names the item), the
+\f[CR]\-\-version\f[R] probe identified it (for a bare name, on the
+\f[CR]PATH\f[R] of this run, not the build\(cqs), or the name alone did.
+A program that is not a compiler says so.
+.IP \(bu 2
+the launcher Bear dropped, if any.
+.IP \(bu 2
+the passes the call runs.
+.IP \(bu 2
+each argument with its role, the passes it affects, and where it came
+from: the command line, a response file, or an environment variable.
+A source shows the passes that run on it.
+.IP \(bu 2
+the entries the call gives, or the rule that drops each one, worded as
+\f[CR]dropped by\f[R] \f[I]key\f[R]
+\f[CR]\(dq\f[R]\f[I]value\f[R]\f[CR]\(dq\f[R], with the configuration
+key and the item of its list that matched.
+.IP \(bu 2
+the stages that did not run.
+.PP
+Only the stages that judge one execution on its own take part in the
+outcome: \f[CR]filter.tools.exclude\f[R], \f[CR]filter.sources\f[R] and
+the check that an entry is valid.
+Duplicate detection and the missing\-source check do not run, and the
+block says so.
+Merging into an existing database does not apply, since explain mode
+writes none.
+A block for a database entry says that the environment is not recorded.
+.PP
+The configuration is read as in the other modes, so \f[CR]recognize\f[R]
+and \f[CR]filter\f[R] shape the explanation as they shape a rewrite.
+Bear exits 0 when it could read the input, whatever the outcome of each
+execution.
 .SS bear semantic
 The older name of \f[CR]bear rewrite\f[R], kept for a few releases.
 It takes the same options and reads the same input.
@@ -892,6 +986,9 @@ A database with at least one valid entry gives 0, even when no entry is
 written, and so does a database that is an empty JSON array, with a
 warning.
 .PP
+In explain mode, Bear exits 0 when it could read the input, whatever the
+outcome of each execution, and non\-zero when it cannot read it.
+.PP
 In parse\-sh mode, Bear exits 0 when the input could be parsed \- even
 when the database comes out empty because the text named no compiler
 invocations \- and also on empty input (with a warning on standard
@@ -924,8 +1021,8 @@ On Windows only Ctrl\-C and \f[CR]SIGTERM\f[R] are seen, and Bear waits
 for the build.
 .PP
 While no build runs, a signal aborts Bear.
-This covers rewrite mode, parse\-sh mode, and the time Bear writes the
-output.
+This covers rewrite mode, explain mode, parse\-sh mode, and the time
+Bear writes the output.
 Bear removes its temporary files, leaves an output file as it was, and
 ends by the signal.
 Entries already written to standard output stay written.
@@ -1032,6 +1129,13 @@ This allows trying output configurations without rebuilding:
 bear intercept \-\-output events.json \-\- make
 bear rewrite \-\-input events.json
 bear \-\-config strict.yml rewrite \-\-input events.json \-\-output strict.json
+.EE
+.PP
+Find out why a source file is missing from the database.
+Pick its execution from the captured events and explain it:
+.IP
+.EX
+jq \-c \(aqselect(.arguments | index(\(dqsrc/a.c\(dq))\(aq events.json | bear explain
 .EE
 .PP
 Apply Bear\(cqs filters and header entries to a database that CMake

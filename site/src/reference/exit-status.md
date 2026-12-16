@@ -10,6 +10,7 @@ transform data report whether Bear understood its input.
 | `bear -- <build>` (combined) | The build's exit code, byte for byte: `0` on success, the same non-zero code otherwise. When a signal kills the build, Bear ends by the same signal. |
 | `bear intercept -- <build>` | Same as combined: the build's exit code. |
 | `bear rewrite` (and its older name `bear semantic`) | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. For a compilation database: `0` when at least one entry was valid, even if none is written, or when it is an empty array. Non-zero when it holds entries but no valid one, or breaks before its first entry. |
+| `bear explain` | `0` when the input could be read, whatever happened to each execution. Non-zero when it cannot be read. |
 | `bear parse-sh` | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
 | `bear semantic --print-compilers` | Always `0`. |
 | `bear config init` | `0` once the starter file is printed. |

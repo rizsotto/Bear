@@ -45,6 +45,7 @@ Bear is a tool that generates a compilation database for clang tooling.
 | `intercept` | intercepts command execution |
 | `rewrite` | run Bear's pipeline on events or a compilation database |
 | `semantic` | detect semantics of command executions |
+| `explain` | show how Bear reads each execution of an input, and what happens to it |
 | `config` | Print a starter bear.yml, or the effective configuration |
 | `parse-sh` | produces the compilation database from build-system dry-run text (e.g. `make -n` output) |
 | `help` | Print this message or the help of the given subcommand(s) |
@@ -143,6 +144,38 @@ Reads the event stream that `bear intercept` (or a third-party producer) writes,
 
 ```sh
 bear semantic --input events.json
+```
+
+## bear explain
+
+show how Bear reads each execution of an input, and what happens to it
+
+```
+bear explain [OPTIONS] [-- <BUILD_COMMAND>...]
+```
+
+### Arguments
+
+| Argument | Description |
+|---|---|
+| `[BUILD_COMMAND]...` | Command to explain, run in the current directory and environment |
+
+### Options
+
+| Flag | Description | Default |
+|---|---|---|
+| `-i, --input <FILE>` | Path of an event file or compilation database to read | `-` |
+| `--json` | Print JSON (the shape is not stable yet) | - |
+| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
+| `-c, --config <FILE>` | Path of the config file | - |
+| `--set <KEY=VALUE>` | Override a configuration key | - |
+| `-h, --help` | Print help | - |
+
+Reads the event stream that `bear intercept` writes, or a compilation database, and explains each execution: the compiler, its arguments, and the entries it gives or the rule that drops them, e.g.:
+
+```sh
+bear explain -i events.json
+bear explain -- gcc -c a.c
 ```
 
 ## bear parse-sh
