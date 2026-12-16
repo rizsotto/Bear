@@ -25,7 +25,7 @@ drivers) share one family id, `intel_cc`, and one Intel-specific flag
 table (`-qopenmp`, `-ipo`, `-fp-model`, and the rest). The Fortran
 drivers, `ifort` and `ifx`, are a separate family, `intel_fortran`. See
 [Supported compilers](../../reference/supported-compilers.md) for the
-full recognized-name table; `bear semantic --print-compilers` prints the
+full recognized-name table; `bear explain --compilers` prints the
 same mapping for the version you have installed.
 
 Intel's MPI wrappers (`mpiicc`, `mpiifx`, and the rest) reuse these same

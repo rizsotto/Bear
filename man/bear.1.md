@@ -98,12 +98,12 @@ works on every platform, but the build has to pick the wrapper up: a
 : Path of the configuration file. It controls the interception method,
 compiler recognition, source filtering, duplicate handling, and output
 formatting (see CONFIGURATION). May be given before or after a
-subcommand, once. Not accepted with `--print-compilers`.
+subcommand, once. Not accepted with `--compilers`.
 
 **\-\-set** *KEY=VALUE*
 : Override one configuration key for this run, on top of the file (see
 One-off overrides under CONFIGURATION). May be repeated, and may be given
-before or after a subcommand. Not accepted with `--print-compilers`.
+before or after a subcommand. Not accepted with `--compilers`.
 
 **-o, \-\-output** *FILE*
 : Path of the compilation database to write (default:
@@ -270,6 +270,13 @@ execution. Its shape is not stable yet: field names and nesting may
 change before it is settled with users. The text form is for people and
 may change between releases.
 
+**\-\-compilers**
+: Print the compilers and launchers Bear recognizes, with a description
+and, for each compiler, the family name (`as`) a configuration uses to
+select it, then exit. It reads no configuration, so it is not accepted
+with `--config`, `--set`, an input, `--json`, `--no-local-lookups` or a
+command.
+
 **\-\-no\-local\-lookups**
 : Same as in rewrite mode: no program runs to identify a compiler (an
 ambiguous name such as `cc` is read as Clang unless a `recognize` item
@@ -315,8 +322,9 @@ when it could read the input, whatever the outcome of each execution.
 The older name of `bear rewrite`, kept for a few releases. It takes the
 same options and reads the same input. It also takes
 `--print-compilers`, which prints the compilers Bear recognizes and
-exits. That option consults no configuration, so it is not accepted
-with `--config`, `--set` or `--no-local-lookups`.
+exits, as `bear explain --compilers` does. That option consults no
+configuration, so it is not accepted with `--config`, `--set` or
+`--no-local-lookups`.
 
 **bear semantic** [*OPTIONS*]
 
@@ -593,7 +601,7 @@ Hints for compiler recognition. Bear recognizes GCC- and Clang-compatible
 drivers (including cross-compiler prefixed names), the common vendor
 compiler drivers and standalone assemblers, `swiftc` and `valac`,
 compiler launchers, and MPI compiler wrappers. Run
-`bear semantic --print-compilers` for the full list of recognized
+`bear explain --compilers` for the full list of recognized
 compiler names, each with the `as` value it maps to.
 
 A few recognition behaviors are worth knowing. Compiler launchers
@@ -638,7 +646,7 @@ then as resolved), a name, a name pattern, and last the bare file name of
 a path, for a build that spells only that name. Within one of these, the
 first item in the file wins.
 - **as**: The compiler family. Required. The accepted values are the
-`as` names shown by `bear semantic --print-compilers`. A launcher is
+`as` names shown by `bear explain --compilers`. A launcher is
 not a valid value, and Bear refuses the item. Launchers (`ccache`,
 `distcc`, `sccache`, `icecc`) are recognized by their own name only.
 

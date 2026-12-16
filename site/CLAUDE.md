@@ -38,7 +38,7 @@ Diataxis type. Moving a page between sections means moving its file too.
   `src/reference/` pages, not the man page.
 - **Recognized compiler and launcher names**:
   `build-support/compilers-codegen/tests/snapshots/snapshots__snapshot_recognition.snap`,
-  or `bear semantic --print-compilers` for the live form. Do not copy
+  or `bear explain --compilers` for the live form. Do not copy
   such a list from the wiki, an old release note, or memory.
 - **Behaviour of a command**: a scratch install of a debug build, or a
   named integration test under `tests/integration/`. There is no

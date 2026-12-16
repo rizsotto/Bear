@@ -84,7 +84,7 @@ below, which are generated from the compiler definitions. A launcher is
 not a valid value. This page does not repeat them here as a list:
 the tables are the copy that cannot drift. An unaccepted value is
 rejected when the configuration loads, with an error listing every value
-that would have worked, and `bear semantic --print-compilers` prints the
+that would have worked, and `bear explain --compilers` prints the
 same mapping for the version you have installed.
 
 ## Recognized families

@@ -52,7 +52,7 @@ your code successfully.
 build directly:
 
 ```sh
-bear semantic --print-compilers
+bear explain --compilers
 ```
 
 A custom or renamed executable will not appear here. The

@@ -100,13 +100,13 @@ It controls the interception method, compiler recognition, source
 filtering, duplicate handling, and output formatting (see
 CONFIGURATION).
 May be given before or after a subcommand, once.
-Not accepted with \f[CR]\-\-print\-compilers\f[R].
+Not accepted with \f[CR]\-\-compilers\f[R].
 .TP
 \f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]
 Override one configuration key for this run, on top of the file (see
 One\-off overrides under CONFIGURATION).
 May be repeated, and may be given before or after a subcommand.
-Not accepted with \f[CR]\-\-print\-compilers\f[R].
+Not accepted with \f[CR]\-\-compilers\f[R].
 .TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:
@@ -294,6 +294,14 @@ Its shape is not stable yet: field names and nesting may change before
 it is settled with users.
 The text form is for people and may change between releases.
 .TP
+\f[B]\-\-compilers\f[R]
+Print the compilers and launchers Bear recognizes, with a description
+and, for each compiler, the family name (\f[CR]as\f[R]) a configuration
+uses to select it, then exit.
+It reads no configuration, so it is not accepted with
+\f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R], an input,
+\f[CR]\-\-json\f[R], \f[CR]\-\-no\-local\-lookups\f[R] or a command.
+.TP
 \f[B]\-\-no\-local\-lookups\f[R]
 Same as in rewrite mode: no program runs to identify a compiler (an
 ambiguous name such as \f[CR]cc\f[R] is read as Clang unless a
@@ -349,7 +357,8 @@ execution.
 The older name of \f[CR]bear rewrite\f[R], kept for a few releases.
 It takes the same options and reads the same input.
 It also takes \f[CR]\-\-print\-compilers\f[R], which prints the
-compilers Bear recognizes and exits.
+compilers Bear recognizes and exits, as
+\f[CR]bear explain \-\-compilers\f[R] does.
 That option consults no configuration, so it is not accepted with
 \f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R] or
 \f[CR]\-\-no\-local\-lookups\f[R].
@@ -671,7 +680,7 @@ Bear recognizes GCC\- and Clang\-compatible drivers (including
 cross\-compiler prefixed names), the common vendor compiler drivers and
 standalone assemblers, \f[CR]swiftc\f[R] and \f[CR]valac\f[R], compiler
 launchers, and MPI compiler wrappers.
-Run \f[CR]bear semantic \-\-print\-compilers\f[R] for the full list of
+Run \f[CR]bear explain \-\-compilers\f[R] for the full list of
 recognized compiler names, each with the \f[CR]as\f[R] value it maps to.
 .PP
 A few recognition behaviors are worth knowing.
@@ -734,7 +743,7 @@ Within one of these, the first item in the file wins.
 \f[B]as\f[R]: The compiler family.
 Required.
 The accepted values are the \f[CR]as\f[R] names shown by
-\f[CR]bear semantic \-\-print\-compilers\f[R].
+\f[CR]bear explain \-\-compilers\f[R].
 A launcher is not a valid value, and Bear refuses the item.
 Launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R], \f[CR]sccache\f[R],
 \f[CR]icecc\f[R]) are recognized by their own name only.

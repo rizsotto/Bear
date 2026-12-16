@@ -112,7 +112,7 @@ Default: no items (every compiler is recognized automatically).
 - **`recognize.as`**: the compiler family. Required. The accepted values
   are the family ids listed on [Supported
   compilers](supported-compilers.md), which is generated from Bear's own
-  compiler definitions. `bear semantic --print-compilers` prints the same
+  compiler definitions. `bear explain --compilers` prints the same
   set for the version you have installed. A launcher (`ccache`, `distcc`,
   `sccache`, `icecc`) is not a valid value, and Bear refuses the item.
   Launchers are recognized by their own name only, so do not list a

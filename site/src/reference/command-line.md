@@ -164,6 +164,7 @@ bear explain [OPTIONS] [-- <BUILD_COMMAND>...]
 
 | Flag | Description | Default |
 |---|---|---|
+| `--compilers` | Print the compilers Bear recognizes and exit | - |
 | `-i, --input <FILE>` | Path of an event file or compilation database to read | `-` |
 | `--json` | Print JSON (the shape is not stable yet) | - |
 | `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
