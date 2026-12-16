@@ -123,8 +123,6 @@ both are required. With no rules, no path changes.
 - **Given** two rules whose prefixes both match a path, **when** Bear
   remaps it, **then** the rule with the longer prefix wins, whatever
   their order in the configuration.
-- A prefix matches whole path components only: a rule for `/src` does
-  not change `/srcfoo/a.c`.
 - **Given** a rule whose prefix to replace is a relative path, **when**
   Bear loads the configuration, **then** it rejects it with an error
   that names the rule.
@@ -138,6 +136,8 @@ both are required. With no rules, no path changes.
 
 - Paths inside other flags, such as include search paths (`-I`,
   `-isystem`, `--sysroot`), are neither transformed nor remapped. They are written as the build spelled them.
+- With the `output` field off, an output path inside the arguments is
+  not remapped, because Bear does not know which argument is the output.
 
 ## Rationale
 

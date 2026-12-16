@@ -670,6 +670,9 @@ entry:
   paths:
     directory: canonical          # default: as-is
     file: canonical               # default: as-is
+    remap:                        # default: none
+      - from: /src
+        to: .
   fields:
     arguments:
       write_as: arguments         # default
@@ -868,6 +871,27 @@ paths: `as-is` (default, no transformation), `canonical` (resolve
 symlinks; requires the path to exist), `absolute`, or `relative`
 (`paths.file` only, relative to the `directory` field). The `canonical`
 format is rejected with `--no-local-lookups`.
+- **paths.remap**: A list of rules, each with `from` and `to`, both
+required. A path under `from` moves under `to`, so a database recorded
+in a container resolves on the host. Without rules, no path changes.
+The rule applies to `directory`, `file` and `output`, and to the source
+and output paths in the arguments. It matches whole path components
+(`/src` does not match `/srcx`), and when two rules match, the longer
+`from` wins, whatever their order. `from` must be an absolute path.
+A relative `to` starts from the directory of the file, or from `base`
+(see base), so a committed rule from `/src` to `.` means the project
+directory on every machine. A rule in `--set` starts from the directory
+Bear runs in. Paths in other flags, such as `-I`, `-isystem` and
+`--sysroot`, are not changed. Remapping runs after the filters, the
+`missing_sources` check and `headers`, which see the paths as the build
+wrote them, and before `duplicates`, so an entry for `/src/a.c` and an
+existing one for the remapped path count as one file. Remapping needs no
+file on this machine, so `--no-local-lookups` accepts it. A run that
+appends to a database that has entries, and reads this machine's files,
+is an error with rules set: the old entries carry paths from the other
+side, and the checks would drop them. Use `--overwrite`, or capture
+without rules and run `bear rewrite --no-local-lookups` on the host (see
+EXAMPLES).
 - **fields.arguments.write_as**: `arguments` (default) writes the
 `arguments` array. `command` writes the `command` string, for consumers
 that read only that field.
@@ -1109,6 +1133,27 @@ Find out why a source file is missing from the database. Pick its
 execution from the captured events and explain it:
 
     jq -c 'select(.arguments | index("src/a.c"))' events.json | bear explain
+
+Move a database captured in a container to the host. In the container,
+capture without remapping:
+
+    bear --output raw.json -- make
+
+On the host, a committed `bear.yml` maps the container path to the
+project directory (`.` is the directory of the file):
+
+```yaml
+schema: 5
+entry:
+  paths:
+    remap:
+      - from: /src
+        to: .
+```
+
+Then rewrite without looking up files, which are not here:
+
+    bear rewrite --no-local-lookups -i raw.json -o compile_commands.json
 
 Apply Bear's filters and header entries to a database that CMake
 wrote, without building:

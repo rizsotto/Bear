@@ -760,6 +760,9 @@ entry\f[B]:\f[R]
   paths\f[B]:\f[R]
     directory\f[B]:\f[R] canonical\f[I]          # default: as\-is\f[R]
     file\f[B]:\f[R] canonical\f[I]               # default: as\-is\f[R]
+    remap\f[B]:\f[R]\f[I]                        # default: none\f[R]
+      \f[B]\-\f[R] from\f[B]:\f[R] /src
+        to\f[B]:\f[R] .
   fields\f[B]:\f[R]
     arguments\f[B]:\f[R]
       write_as\f[B]:\f[R] arguments\f[I]         # default\f[R]
@@ -1014,6 +1017,36 @@ fields\(cq paths: \f[CR]as\-is\f[R] (default, no transformation),
 relative to the \f[CR]directory\f[R] field).
 The \f[CR]canonical\f[R] format is rejected with
 \f[CR]\-\-no\-local\-lookups\f[R].
+.IP \(bu 2
+\f[B]paths.remap\f[R]: A list of rules, each with \f[CR]from\f[R] and
+\f[CR]to\f[R], both required.
+A path under \f[CR]from\f[R] moves under \f[CR]to\f[R], so a database
+recorded in a container resolves on the host.
+Without rules, no path changes.
+The rule applies to \f[CR]directory\f[R], \f[CR]file\f[R] and
+\f[CR]output\f[R], and to the source and output paths in the arguments.
+It matches whole path components (\f[CR]/src\f[R] does not match
+\f[CR]/srcx\f[R]), and when two rules match, the longer \f[CR]from\f[R]
+wins, whatever their order.
+\f[CR]from\f[R] must be an absolute path.
+A relative \f[CR]to\f[R] starts from the directory of the file, or from
+\f[CR]base\f[R] (see base), so a committed rule from \f[CR]/src\f[R] to
+\f[CR].\f[R] means the project directory on every machine.
+A rule in \f[CR]\-\-set\f[R] starts from the directory Bear runs in.
+Paths in other flags, such as \f[CR]\-I\f[R], \f[CR]\-isystem\f[R] and
+\f[CR]\-\-sysroot\f[R], are not changed.
+Remapping runs after the filters, the \f[CR]missing_sources\f[R] check
+and \f[CR]headers\f[R], which see the paths as the build wrote them, and
+before \f[CR]duplicates\f[R], so an entry for \f[CR]/src/a.c\f[R] and an
+existing one for the remapped path count as one file.
+Remapping needs no file on this machine, so
+\f[CR]\-\-no\-local\-lookups\f[R] accepts it.
+A run that appends to a database that has entries, and reads this
+machine\(cqs files, is an error with rules set: the old entries carry
+paths from the other side, and the checks would drop them.
+Use \f[CR]\-\-overwrite\f[R], or capture without rules and run
+\f[CR]bear rewrite \-\-no\-local\-lookups\f[R] on the host (see
+EXAMPLES).
 .IP \(bu 2
 \f[B]fields.arguments.write_as\f[R]: \f[CR]arguments\f[R] (default)
 writes the \f[CR]arguments\f[R] array.
@@ -1305,6 +1338,31 @@ Pick its execution from the captured events and explain it:
 .IP
 .EX
 jq \-c \(aqselect(.arguments | index(\(dqsrc/a.c\(dq))\(aq events.json | bear explain
+.EE
+.PP
+Move a database captured in a container to the host.
+In the container, capture without remapping:
+.IP
+.EX
+bear \-\-output raw.json \-\- make
+.EE
+.PP
+On the host, a committed \f[CR]bear.yml\f[R] maps the container path to
+the project directory (\f[CR].\f[R] is the directory of the file):
+.IP
+.EX
+schema\f[B]:\f[R] 5
+entry\f[B]:\f[R]
+  paths\f[B]:\f[R]
+    remap\f[B]:\f[R]
+      \f[B]\-\f[R] from\f[B]:\f[R] /src
+        to\f[B]:\f[R] .
+.EE
+.PP
+Then rewrite without looking up files, which are not here:
+.IP
+.EX
+bear rewrite \-\-no\-local\-lookups \-i raw.json \-o compile_commands.json
 .EE
 .PP
 Apply Bear\(cqs filters and header entries to a database that CMake

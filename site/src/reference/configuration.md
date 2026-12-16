@@ -202,6 +202,9 @@ entry:
   paths:
     directory: canonical
     file: canonical
+    remap:
+      - from: /src
+        to: .
   fields:
     arguments:
       write_as: arguments
@@ -217,6 +220,25 @@ entry:
 - **`entry.paths.file`**: `as-is`, `absolute`, `canonical`, or
   `relative` (relative to the `directory` field). Default: `as-is`.
   `canonical` is rejected with `--no-local-lookups`.
+- **`entry.paths.remap`**: a list of `{from, to}` rules, both required.
+  A path under `from` moves under `to`, so a database recorded in a
+  container resolves on the host. Default: no rules, no change.
+  - The rule applies to `directory`, `file` and `output`, and to the
+    source and output paths in the arguments. Paths in other flags
+    (`-I`, `-isystem`, `--sysroot`) stay as the build wrote them.
+  - It matches whole path components: `/src` does not match `/srcx`.
+    When two rules match, the longer `from` wins.
+  - `from` must be an absolute path. A relative `to` starts from the
+    directory of the file, or from `base`, so `{from: /src, to: .}` means
+    the project directory on every machine. In `--set` it starts from the
+    directory Bear runs in.
+  - Remapping runs after the filters, the `missing_sources` check and
+    `headers`, which see the paths as the build wrote them. It runs
+    before `duplicates`.
+  - It needs no file on this machine, so `--no-local-lookups` accepts it.
+    Without that option, a run that appends to a database that has
+    entries is an error: use `--overwrite`, or capture without rules and
+    run `bear rewrite --no-local-lookups` on the host.
 
 ### entry.fields
 
@@ -286,7 +308,8 @@ bear --set 'filter.duplicates=[file]' config show
 The first line names the file and how Bear found it. A trailing `# default`
 marks a setting the file leaves out, and `# --set` marks one that an
 override changed. A list of rules that is off shows as one comment line,
-such as `# tools: none`. Relative source rules show as absolute paths, and
+such as `# tools: none` or `# remap: none`. Relative source rules and
+remap replacements show as absolute paths, and
 a comment names the directory they start from.
 
 A file Bear cannot use gives a non-zero exit status and empty standard
