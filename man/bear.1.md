@@ -178,8 +178,10 @@ streams.
 : Path of the event file or compilation database to read (default: `-`,
 standard input). Bear tells the two apart by the content, never by the
 file name: an input whose first non-blank character is `[` is a
-compilation database, and any other input is an event stream. Any
-producer of a conforming event stream can pipe into it. When standard input is a terminal, or the input
+compilation database, an input that is a run of JSON objects each
+followed by a comma is a run of `-MJ` fragments, and any other input is
+an event stream. Any producer of a conforming event stream can pipe
+into it. When standard input is a terminal, or the input
 turns out to be empty, a warning is printed on standard error.
 
 : Bear reads each entry of a database as the compiler call it records,
@@ -204,6 +206,14 @@ dropped none prints no such warning. An entry with both `arguments` and
 end-of-run warning counts them. A database that is not valid JSON is
 read up to the break, with a warning. A database that is an empty JSON
 array gives an empty database and a warning.
+
+: Fragments are what Clang's `-MJ` option writes, one file per compiled
+source. Concatenate them and pipe them in, for example
+`find build -name '*.o.json' -exec cat {} + | bear rewrite`. Each
+object is read as an entry of a database, with every rule above, and
+the comma after the last one is fine. An empty fragment file adds
+nothing. A run in which an object has no comma after it, or in which
+fragments mix with event lines, is an input error.
 
 : Give `-i` more than once to merge several inputs into one database.
 Each is told apart on its own, so databases and event files mix.

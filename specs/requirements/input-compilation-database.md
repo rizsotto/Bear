@@ -1,6 +1,6 @@
 ---
 title: Compilation database as input
-status: accepted
+status: implemented
 ---
 
 ## Intent
