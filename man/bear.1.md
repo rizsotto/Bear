@@ -363,7 +363,7 @@ setting the file leaves out, and `# --set` marks one that an override
 set. A value from the file has no comment. Interception `mode` shows
 the default of this platform. A list of rules that is off, and a
 section that is not written, show as one comment line, such as
-`# tools: none`, `# sources: none`, `# recognize: none`, `# wrap: none`,
+`# tools: none`, `# sources: none`, `# recognize: none`,
 `# socket: default` and `# headers: off`. `base` shows only when set.
 
 `--config` and `--set` work before or after `show`. A file that cannot
@@ -510,10 +510,6 @@ there, Bear does not run the build and exits with an error.
   directory above it must let other users enter. A default base that
   does not is skipped, and a `socket.dir` that does not is an error.
   Default: `owner`, or `all` when Bear runs as root.
-- **wrap**: A list of names or absolute paths to wrap in addition to the
-ones Bear derives. It only adds. A name is looked up on PATH at startup.
-Use it for a compiler the build puts on PATH after Bear starts. An item
-Bear does not find is skipped. A relative path or a pattern is an error.
 
 ## recognize
 
@@ -545,11 +541,10 @@ are paths (wrapped under their file name) or names (the first program
 with that name on PATH). A name pattern adds nothing, so a pattern that
 matches every name does not wrap the shell. An item that does not exist
 is skipped. When two programs have the same file name, the one named in
-a compiler environment variable wins, then a path item, then a name item
-or an `intercept.wrap` item, then the PATH scan; Bear warns when an item
-you listed loses. No item removes a program from the set. Preload mode
-is unaffected: it intercepts every executed program regardless of this
-section.
+a compiler environment variable wins, then a path item, then a name item,
+then the PATH scan; Bear warns when an item you listed loses. No item
+removes a program from the set. Preload mode is unaffected: it
+intercepts every executed program regardless of this section.
 
 Use this section when a compiler is not recognized, or is recognized
 wrongly. The value is a list of items:

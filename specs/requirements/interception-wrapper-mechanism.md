@@ -56,10 +56,6 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
 - **Given** a hint with a name pattern, **when** Bear starts, **then**
   it wraps nothing beyond the scan, and a pattern that matches every
   name does not wrap the shell.
-- **Given** a list of extra programs to wrap, by name or by absolute
-  path, **when** Bear starts, **then** each one it finds is wrapped in
-  addition to the rest. Nothing in the configuration removes a program
-  from the set. An item Bear does not find is skipped quietly.
 - **Given** one hint for an unusual compiler by path (issue #460) and a
   build that runs both that compiler and `cc` by bare name, **when**
   Bear finishes, **then** both calls have entries.
@@ -67,14 +63,14 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
   Bear starts, **then** it is wrapped, and the build sees the wrapper in
   that variable.
 - **Given** a program named in a compiler program variable and a
-  requested path (a hint path or an extra absolute path) to a different
-  program with the same file name, **when** Bear starts, **then** the
-  program from the variable is wrapped, and Bear warns that the path was
-  not wrapped. A requested name that is already wrapped gets no warning.
+  hint path to a different program with the same file name, **when**
+  Bear starts, **then** the program from the variable is wrapped, and
+  Bear warns that the path was not wrapped. A hint name that is
+  already wrapped gets no warning.
 - **Given** a build that runs `/opt/custom/bin/mycc -c test.c` directly,
   with `mycc` not named in a compiler program variable and not named by a
-  hint or the extra list, **when** Bear finishes, **then** that invocation
-  is not intercepted.
+  hint, **when** Bear finishes, **then** that invocation is not
+  intercepted.
 - **Given** a build under Bear, **when** the build runs, **then** the
   wrapper directory `.bear/` exists in the working directory, and
   **when** Bear exits, **then** it is removed and no wrapper artifacts
@@ -103,12 +99,12 @@ From make's implicit variables: `CC`, `CXX`, `CPP`, `FC`, `AR`, `AS`,
 only the compilers it wrapped at startup, and only when the build finds
 them through PATH or a compiler program variable. A compiler that is
 not on PATH, not in a compiler program variable, and not named by a hint
-or the extra list is not intercepted. A compiler the build puts on PATH
-after Bear starts needs the extra list.
+is not intercepted. A compiler the build puts on PATH after Bear starts
+needs a hint with its absolute path.
 
 **Unrecognized compiler names** (issue #561): a compiler whose name
 Bear does not recognize is skipped by the PATH scan. It is wrapped only
-when a compiler program variable, a hint, or the extra list names it.
+when a compiler program variable or a hint names it.
 
 **PATH ordering conflicts** (issue #445): the wrapper directory must be
 first in PATH. A masquerade directory such as ccache's can conflict

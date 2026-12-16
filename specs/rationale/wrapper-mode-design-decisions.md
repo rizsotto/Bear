@@ -70,14 +70,15 @@ self-contained configuration.
 - **Variables win a name clash.** The build is told to run the program in
   `CC` and similar, and its value is rewritten to the wrapper, so that
   program must be the one wrapped under the name. Then a hint path, then
-  names and extra items, then the scan. Bear warns when an item the user
+  names, then the scan. Bear warns when an item the user
   asked for loses, and stays quiet about scan duplicates, which are not a
   request.
-- **Extra items are names or absolute paths.** A relative path would
-  depend on where Bear started, and a pattern has no program to find.
-  Both fail at load, naming the file and the key. A missing item is only
-  logged at info level, because the same configuration is shared by
-  machines that lack some tools.
+- **No `intercept.wrap` key** (dropped from 5.0, bear-7lb.17). Hints
+  already feed the derived set: a hint path or name wraps that program,
+  so a second list for extra programs only repeated them. A missing hint
+  is only logged at info level, because the same configuration is shared
+  by machines that lack some tools. Adding an optional `wrap` key in 5.x
+  breaks no configuration, so it can wait for a real case.
 
 ## References
 

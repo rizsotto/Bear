@@ -113,8 +113,7 @@ with no filter section still drops stale and duplicate entries. The docs
 say it in terms of lists.
 
 One job, one home. Recognition hints say what a program is, filters say
-what to drop, and `intercept.wrap` only adds programs to the wrapped
-set. A filter never stops a program being wrapped, and a hint never
+what to drop. A filter never stops a program being wrapped, and a hint never
 drops an entry.
 
 Recognition is a separate job from filtering, and one rule serves every

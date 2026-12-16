@@ -84,11 +84,6 @@ On Windows the section is a configuration error. Only `socket.dir`
 turns off the fallback to the loopback interface. The man page has the
 directory permission rules.
 
-- **`intercept.wrap`**: names or absolute paths to wrap in addition to
-  the ones Bear derives. It only adds. Use it for a compiler the build
-  puts on `PATH` after Bear starts. An item Bear does not find is
-  skipped. A relative path or a pattern is an error.
-
 ## recognize
 
 ```yaml

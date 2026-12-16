@@ -404,8 +404,7 @@ Interception \f[CR]mode\f[R] shows the default of this platform.
 A list of rules that is off, and a section that is not written, show as
 one comment line, such as \f[CR]# tools: none\f[R],
 \f[CR]# sources: none\f[R], \f[CR]# recognize: none\f[R],
-\f[CR]# wrap: none\f[R], \f[CR]# socket: default\f[R] and
-\f[CR]# headers: off\f[R].
+\f[CR]# socket: default\f[R] and \f[CR]# headers: off\f[R].
 \f[CR]base\f[R] shows only when set.
 .PP
 \f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] work before or after
@@ -572,14 +571,6 @@ A default base that does not is skipped, and a \f[CR]socket.dir\f[R]
 that does not is an error.
 Default: \f[CR]owner\f[R], or \f[CR]all\f[R] when Bear runs as root.
 .RE
-.IP \(bu 2
-\f[B]wrap\f[R]: A list of names or absolute paths to wrap in addition to
-the ones Bear derives.
-It only adds.
-A name is looked up on PATH at startup.
-Use it for a compiler the build puts on PATH after Bear starts.
-An item Bear does not find is skipped.
-A relative path or a pattern is an error.
 .SS recognize
 Hints for compiler recognition.
 Bear recognizes GCC\- and Clang\-compatible drivers (including
@@ -617,9 +608,8 @@ A name pattern adds nothing, so a pattern that matches every name does
 not wrap the shell.
 An item that does not exist is skipped.
 When two programs have the same file name, the one named in a compiler
-environment variable wins, then a path item, then a name item or an
-\f[CR]intercept.wrap\f[R] item, then the PATH scan; Bear warns when an
-item you listed loses.
+environment variable wins, then a path item, then a name item, then the
+PATH scan; Bear warns when an item you listed loses.
 No item removes a program from the set.
 Preload mode is unaffected: it intercepts every executed program
 regardless of this section.
