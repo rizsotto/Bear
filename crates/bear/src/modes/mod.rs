@@ -144,6 +144,7 @@ impl Mode {
                 // would restore the entries this rewrite drops.
                 output.append &=
                     !inputs.iter().any(|input| same_file(&context.current_directory, input, &output.path));
+                check_remap_with_append(&config, &output, local_lookups)?;
                 let suggest_no_local_lookups = true;
                 let consumer = impls::SemanticEventWriter::create(
                     output,
@@ -226,6 +227,7 @@ impl Mode {
             args::Mode::ParseSh { input, output } => {
                 log::debug!("Mode: parse shell text and semantic analysis");
 
+                check_remap_with_append(&config, &output, local_lookups)?;
                 // When the caller left the directory override unset, fall
                 // back to Bear's invocation directory so the producer always
                 // has a concrete path to interpret from.
@@ -256,6 +258,7 @@ impl Mode {
             args::Mode::ParseStrace { input, output } => {
                 log::debug!("Mode: parse strace log and semantic analysis");
 
+                check_remap_with_append(&config, &output, local_lookups)?;
                 let directory = input.directory.unwrap_or_else(|| context.current_directory.clone());
                 let producer = impls::StraceLogReader::create(&input.path, directory)?;
                 let suggest_no_local_lookups = true;
@@ -286,6 +289,7 @@ impl Mode {
                     ));
                 }
 
+                check_remap_with_append(&config, &output, local_lookups)?;
                 let (producer, build) = prepare_build(&context, &config)?;
 
                 // Read before the consumer exists: it may create files beside the output.
@@ -597,6 +601,49 @@ fn same_file(current_directory: &Path, input: &Path, output: &Path) -> bool {
     match (current_directory.join(input).canonicalize(), current_directory.join(output).canonicalize()) {
         (Ok(input), Ok(output)) => input == output,
         _ => false,
+    }
+}
+
+/// Remap rules and appending do not mix when the run reads this machine's
+/// files: the old entries carry paths from the other side, and the checks
+/// that read the file system would drop them. Rejected only when there is
+/// something to drop, so a first run, or an empty database, passes.
+fn check_remap_with_append(
+    config: &config::Main,
+    output: &args::BuildSemantic,
+    local_lookups: bool,
+) -> Result<(), ConfigurationError> {
+    if config.entry.paths.remap.is_empty()
+        || !local_lookups
+        || !output.append
+        || is_stdio(&output.path)
+        || !holds_entries(&output.path)
+    {
+        return Ok(());
+    }
+    Err(ConfigurationError::InvalidConfiguration(format!(
+        "entry.paths.remap cannot be used while appending to {}: its entries carry paths that \
+         are not on this machine, and the checks that read the file system would drop them; \
+         replace the file with --overwrite, or capture without remapping and rewrite on the \
+         host with --no-local-lookups",
+        output.path.display()
+    )))
+}
+
+/// Whether the file holds a database with at least one entry. A file that is
+/// missing, blank or an empty array holds none. A file that cannot be read,
+/// or is not an array, may hold some, so it counts.
+fn holds_entries(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return path.exists();
+    };
+    let mut bytes =
+        std::io::BufReader::new(file).bytes().map_while(Result::ok).skip_while(u8::is_ascii_whitespace);
+    match bytes.next() {
+        None => false,
+        Some(b'[') => bytes.find(|byte| !byte.is_ascii_whitespace()) != Some(b']'),
+        Some(_) => true,
     }
 }
 
@@ -1435,6 +1482,67 @@ mod tests {
         for (name, configured, fell_back, expected) in cases {
             assert_eq!(warns_on_fallback(configured, fell_back), expected, "case: {name}");
         }
+    }
+
+    fn remapping() -> config::Main {
+        let rule = config::Remap { from: "/src".into(), to: "/host".into() };
+        config::Main {
+            entry: config::Entry {
+                paths: config::Paths { remap: vec![rule], ..Default::default() },
+                ..Default::default()
+            },
+            ..config::Main::default()
+        }
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn remap_with_append_is_rejected_only_when_there_is_something_to_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, content: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, content).unwrap();
+            path
+        };
+        let entries = write("entries.json", r#"[{"directory": "/h", "file": "a.c", "arguments": ["gcc"]}]"#);
+        let empty_array = write("array.json", " [ \n ] ");
+        let blank = write("blank.json", "  \n");
+        let missing = dir.path().join("missing.json");
+        let plain = config::Main::default();
+        // (case, config, path, append, local lookups, rejected)
+        let cases = [
+            ("entries, appending", remapping(), &entries, true, true, true),
+            ("entries, overwriting", remapping(), &entries, false, true, false),
+            ("entries, input from another machine", remapping(), &entries, true, false, false),
+            ("empty array", remapping(), &empty_array, true, true, false),
+            ("blank file", remapping(), &blank, true, true, false),
+            ("missing file", remapping(), &missing, true, true, false),
+            ("no rules", plain, &entries, true, true, false),
+        ];
+
+        for (case, config, path, append, local_lookups, rejected) in cases {
+            let output = args::BuildSemantic { path: path.clone(), append };
+
+            let result = check_remap_with_append(&config, &output, local_lookups);
+
+            assert_eq!(result.is_err(), rejected, "case: {case}");
+        }
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn remap_with_append_diagnostic_names_the_rules_and_the_ways_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.json");
+        std::fs::write(&path, r#"[{"directory": "/h", "file": "a.c", "arguments": ["gcc"]}]"#).unwrap();
+        let output = args::BuildSemantic { path, append: true };
+
+        let result = check_remap_with_append(&remapping(), &output, true);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("entry.paths.remap"), "{message}");
+        assert!(message.contains("--overwrite"), "{message}");
+        assert!(message.contains("--no-local-lookups"), "{message}");
     }
 
     // Requirements: output-append, input-events-format

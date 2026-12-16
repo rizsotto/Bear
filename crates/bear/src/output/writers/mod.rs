@@ -14,6 +14,7 @@ mod append;
 mod converter;
 mod file;
 mod filtering;
+mod remap;
 mod stdout;
 mod synthesis;
 mod validating;
@@ -32,6 +33,8 @@ use converter::ConverterClangOutputWriter;
 use file::ClangOutputWriter;
 use filtering::FilteredOutputWriter;
 pub(crate) use filtering::{Dropped, DuplicateEntryFilter, SourceEntryFilter, ToolEntryFilter};
+pub(crate) use remap::PathRemapper;
+use remap::RemapOutputWriter;
 use stdout::ClangStdoutOutputWriter;
 pub(crate) use synthesis::HeaderEntrySynthesizer;
 use validating::ValidatingOutputWriter;
@@ -51,13 +54,15 @@ pub(crate) trait IteratorWriter<T> {
     fn write(self, items: impl Iterator<Item = T>) -> Result<(), SerializationError>;
 }
 
-/// The shared validating/deduplicating/synthesizing/source- and tool-filtering stack
+/// The shared validating/deduplicating/remapping/synthesizing/source- and tool-filtering stack
 /// that sits between a base writer and the final format converter. Both the
 /// file pipeline and the stdout pipeline build this identically, so
 /// filtering and formatting behave the same regardless of the sink.
 type FilteredStack<Base> = FilteredOutputWriter<
     FilteredOutputWriter<
-        HeaderEntrySynthesizer<FilteredOutputWriter<ValidatingOutputWriter<Base>, DuplicateEntryFilter>>,
+        HeaderEntrySynthesizer<
+            RemapOutputWriter<FilteredOutputWriter<ValidatingOutputWriter<Base>, DuplicateEntryFilter>>,
+        >,
         SourceEntryFilter,
     >,
     ToolEntryFilter,
@@ -140,8 +145,9 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
         FilteredOutputWriter::new(validating_writer, duplicate_filter, Arc::clone(&stats), |s| {
             &s.duplicates_detected
         });
+    let remap_writer = RemapOutputWriter::new(unique_writer, &config.entry.paths.remap);
     let synthesizer = HeaderEntrySynthesizer::new(
-        unique_writer,
+        remap_writer,
         config.headers.as_ref().and_then(|headers| headers.from),
         Arc::clone(&stats),
     );
@@ -181,10 +187,12 @@ fn build_filtered_stack<Base: IteratorWriter<crate::output::clang::Entry>>(
 /// 4. Missing source filtering
 /// 5. Header entry synthesis (if configured; clones a donor translation
 ///    unit's arguments onto sibling header files)
-/// 6. Duplicate entry filtering
-/// 7. Entry validation (drop invalid entries with a warning; earlier filters
+/// 6. Path remapping (`entry.paths.remap`; after every stage that reads the
+///    file system)
+/// 7. Duplicate entry filtering (sees the remapped paths)
+/// 8. Entry validation (drop invalid entries with a warning; earlier filters
 ///    never see an entry that will be dropped here)
-/// 8. Serialization to the temp file of an [`AtomicFile`], which the caller
+/// 9. Serialization to the temp file of an [`AtomicFile`], which the caller
 ///    commits once the run succeeded
 pub(crate) fn create_pipeline(
     args: &args::BuildSemantic,
@@ -444,6 +452,108 @@ mod tests {
             let content = std::fs::read_to_string(&output_path).unwrap();
             assert_eq!(content.contains("a.h"), header_expected, "{tool}: {content}");
         }
+    }
+
+    fn remapping(from: &std::path::Path, to: &std::path::Path) -> config::Main {
+        config::Main {
+            entry: config::Entry {
+                paths: config::Paths {
+                    remap: vec![config::Remap { from: from.to_path_buf(), to: to.to_path_buf() }],
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..config::Main::default()
+        }
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_create_pipeline_remaps_after_the_missing_source_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("container"), dir.path().join("host"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.c"), "").unwrap();
+        let output_path = dir.path().join("compile_commands.json");
+        let args = args::BuildSemantic { path: output_path.clone(), append: false };
+        let stats = OutputStatistics::new();
+        let pipeline =
+            create_pipeline(&args, &remapping(&from, &to), ProgramMatcher::new(), Arc::clone(&stats))
+                .unwrap();
+
+        let source = from.join("a.c");
+        pipeline.write(std::iter::once(make_recognized(source.to_str().unwrap()))).unwrap().commit().unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output_path).unwrap()).unwrap();
+        assert_eq!(content[0]["file"], to.join("a.c").to_str().unwrap(), "{content}");
+        assert_eq!(stats.entries_filtered_by_source.load(Ordering::Relaxed), 0);
+    }
+
+    // Requirements: output-path-format, output-duplicate-detection
+    #[test]
+    fn test_create_pipeline_detects_duplicates_after_remapping() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("container"), dir.path().join("host"));
+        let output_path = dir.path().join("compile_commands.json");
+        let existing = serde_json::json!([
+            {"directory": to.to_str().unwrap(), "file": to.join("a.c").to_str().unwrap(), "arguments": ["gcc", "-c", "a.c"]},
+        ]);
+        std::fs::write(&output_path, existing.to_string()).unwrap();
+        let config = config::Main {
+            filter: config::Filter { missing_sources: config::MissingSources::Keep, ..Default::default() },
+            ..remapping(&from, &to)
+        };
+        let args = args::BuildSemantic { path: output_path.clone(), append: true };
+        let stats = OutputStatistics::new();
+        let pipeline = create_pipeline(&args, &config, ProgramMatcher::new(), Arc::clone(&stats)).unwrap();
+
+        let recorded = Recognized::from_strings(
+            from.to_str().unwrap(),
+            "/usr/bin/gcc",
+            vec![
+                (Item::Compiler, vec!["/usr/bin/gcc"]),
+                (Item::Flag(PassEffect::StopsAt(CompilerPass::Assembling)), vec!["-c"]),
+                (Item::Input(FileType::Source), vec![from.join("a.c").to_str().unwrap()]),
+            ],
+        );
+        pipeline.write(std::iter::once(recorded)).unwrap().commit().unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output_path).unwrap()).unwrap();
+        assert_eq!(content.as_array().unwrap().len(), 1, "{content}");
+        assert_eq!(stats.duplicates_detected.load(Ordering::Relaxed), 1);
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_create_pipeline_synthesizes_headers_before_remapping() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("container"), dir.path().join("host"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.c"), "").unwrap();
+        std::fs::write(from.join("a.h"), "").unwrap();
+        let output_path = dir.path().join("compile_commands.json");
+        let config = config::Main {
+            headers: Some(config::Headers { from: Some(config::HeaderStrategy::Siblings) }),
+            ..remapping(&from, &to)
+        };
+        let args = args::BuildSemantic { path: output_path.clone(), append: false };
+        let pipeline =
+            create_pipeline(&args, &config, ProgramMatcher::new(), OutputStatistics::new()).unwrap();
+
+        let source = from.join("a.c");
+        pipeline
+            .write(std::iter::once(recognized_by("gcc", from.to_str().unwrap(), source.to_str().unwrap())))
+            .unwrap()
+            .commit()
+            .unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output_path).unwrap()).unwrap();
+        let files: Vec<_> = content.as_array().unwrap().iter().map(|entry| entry["file"].clone()).collect();
+        assert!(files.contains(&serde_json::json!(to.join("a.h").to_str().unwrap())), "{content}");
+        assert!(files.contains(&serde_json::json!(to.join("a.c").to_str().unwrap())), "{content}");
     }
 
     #[test]

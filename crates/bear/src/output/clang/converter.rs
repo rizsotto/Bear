@@ -880,7 +880,11 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+                paths: Paths {
+                    directory: PathResolver::Absolute,
+                    file: PathResolver::Absolute,
+                    remap: vec![],
+                },
                 fields: Fields::default(),
             };
             EntryConverter::new(format)
@@ -924,7 +928,11 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths { directory: PathResolver::Canonical, file: PathResolver::Canonical },
+                paths: Paths {
+                    directory: PathResolver::Canonical,
+                    file: PathResolver::Canonical,
+                    remap: vec![],
+                },
                 fields: Fields::default(),
             };
             EntryConverter::new(format)
@@ -961,7 +969,11 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Relative },
+                paths: Paths {
+                    directory: PathResolver::Absolute,
+                    file: PathResolver::Relative,
+                    remap: vec![],
+                },
                 fields: Fields::default(),
             };
             EntryConverter::new(format)

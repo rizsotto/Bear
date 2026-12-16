@@ -450,3 +450,58 @@ fn an_unknown_option_is_a_malformed_command_line() -> Result<()> {
     assert_eq!(result.exit_code(), Some(2), "{}", result.stderr());
     Ok(())
 }
+
+// Requirements: cli-check-database, output-path-format
+#[test]
+fn a_path_that_would_be_remapped_is_a_finding() -> Result<()> {
+    let env = TestEnvironment::new("check_remap")?;
+    let container = env.test_dir().join("container");
+    let source = container.join("a.c");
+    let source = source.to_str().unwrap();
+    let entry = json!({
+        "directory": container.to_str().unwrap(), "file": source, "arguments": ["gcc", "-c", source]
+    });
+    write_database(&env, DEFAULT_INPUT, &[entry])?;
+    let rule = format!(
+        "entry.paths.remap=[{{from: {}, to: {}}}]",
+        serde_json::to_string(container.to_str().unwrap())?,
+        serde_json::to_string(directory(&env))?
+    );
+
+    let result = check(&env, &["--set", &rule, "--no-local-lookups"])?;
+
+    assert_eq!(result.exit_code(), Some(3), "{}", result.stderr());
+    let moved = env.test_dir().join("a.c");
+    assert_finding(&result, &format!("{source}: directory would be written as {}", directory(&env)));
+    assert_finding(&result, &format!("{source}: file would be written as {}", moved.display()));
+    Ok(())
+}
+
+// Requirements: cli-check-database, output-path-format
+#[test]
+fn an_entry_that_a_remap_makes_a_duplicate_is_dropped() -> Result<()> {
+    let env = TestEnvironment::new("check_remap_duplicate")?;
+    let container = env.test_dir().join("container");
+    let source = container.join("a.c");
+    let source = source.to_str().unwrap();
+    let recorded = json!({
+        "directory": container.to_str().unwrap(), "file": source, "arguments": ["gcc", "-c", source]
+    });
+    let host = env.test_dir().join("a.c");
+    let on_host = json!({
+        "directory": directory(&env), "file": host.to_str().unwrap(), "arguments": ["gcc", "-c", host.to_str().unwrap()]
+    });
+    write_database(&env, DEFAULT_INPUT, &[on_host, recorded])?;
+    let rule = format!(
+        "entry.paths.remap=[{{from: {}, to: {}}}]",
+        serde_json::to_string(container.to_str().unwrap())?,
+        serde_json::to_string(directory(&env))?
+    );
+
+    let result = check(&env, &["--set", &rule, "--no-local-lookups"])?;
+
+    assert_eq!(result.exit_code(), Some(3), "{}", result.stderr());
+    assert_eq!(warnings(&result).len(), 1, "{}", result.stderr());
+    assert_finding(&result, &format!("{source}: dropped by filter.duplicates (same directory, file)"));
+    Ok(())
+}

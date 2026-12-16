@@ -66,6 +66,7 @@ pub(super) const ROOT: &[(&str, Node)] = &[
                 Node::Section(&[
                     ("directory", Node::Enum(&["as-is", "absolute", "canonical"])),
                     ("file", Node::Enum(&["as-is", "absolute", "canonical", "relative"])),
+                    ("remap", Node::Items(&[("from", Node::Text), ("to", Node::Text)], &["from", "to"])),
                 ]),
             ),
             (

@@ -250,6 +250,20 @@ pub struct Paths {
     pub directory: PathResolver,
     #[serde(default)]
     pub file: PathResolver,
+    /// Prefix rules that move the paths of an entry. No rule, no change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remap: Vec<Remap>,
+}
+
+/// A `remap` rule: the path prefix `from` is replaced by `to`.
+///
+/// Both are required. A relative `to` starts from the directory relative
+/// paths in the file start from; the loader makes it absolute.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Remap {
+    pub from: PathBuf,
+    pub to: PathBuf,
 }
 
 /// Path resolver options matching the YAML format.

@@ -2,7 +2,7 @@
 
 use super::source_rule::anchor;
 use super::validation::{Starts, ValidationError, validate_loaded};
-use super::{Main, SUPPORTED_SCHEMA_VERSION, SourceFilter, keys};
+use super::{Main, Remap, SUPPORTED_SCHEMA_VERSION, SourceFilter, keys};
 use crate::lexical::lexical_normalize;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -303,6 +303,7 @@ impl Loader {
         let starts = Starts {
             include: origins.start_for("filter.sources.include", file_start.as_deref()),
             exclude: origins.start_for("filter.sources.exclude", file_start.as_deref()),
+            remap: origins.start_for("entry.paths.remap", file_start.as_deref()),
         };
         validate_loaded(&main, local_lookups, starts).map_err(|error| {
             let errors = match error {
@@ -317,6 +318,7 @@ impl Loader {
             log::info!("relative paths start from: {}", start.display());
         }
         anchor_source_rules(&mut main.filter.sources, starts);
+        anchor_remap_targets(&mut main.entry.paths.remap, starts);
         origins.start = file_start;
         Ok((main, origins))
     }
@@ -415,6 +417,16 @@ fn anchor_source_rules(sources: &mut SourceFilter, starts: Starts) {
                     sources.as_written.insert(anchored.clone(), std::mem::replace(item, anchored));
                 }
             }
+        }
+    }
+}
+
+/// Makes the relative replacement of each remap rule absolute, so the
+/// output stage never sees a relative one.
+fn anchor_remap_targets(rules: &mut [Remap], starts: Starts) {
+    if let Some(start) = starts.remap {
+        for rule in rules.iter_mut().filter(|rule| !rule.to.is_absolute()) {
+            rule.to = lexical_normalize(&start.join(&rule.to));
         }
     }
 }
@@ -593,7 +605,11 @@ mod test {
                 missing_sources: MissingSources::Drop,
             },
             entry: Entry {
-                paths: Paths { directory: PathResolver::Canonical, file: PathResolver::Canonical },
+                paths: Paths {
+                    directory: PathResolver::Canonical,
+                    file: PathResolver::Canonical,
+                    remap: vec![],
+                },
                 fields: Fields { arguments: ArgumentsFields::default(), output: true },
             },
             headers: None,
@@ -620,7 +636,11 @@ mod test {
         let expected = Main {
             intercept: Intercept { mode: InterceptMode::Preload, socket: None },
             entry: Entry {
-                paths: Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+                paths: Paths {
+                    directory: PathResolver::Absolute,
+                    file: PathResolver::Absolute,
+                    remap: vec![],
+                },
                 fields: Fields::default(),
             },
             ..Main::default()
@@ -1845,5 +1865,188 @@ mod override_tests {
             assemble_file(file, &[pair("filter.missing_sources", "null")], dir.path(), dir.path()).unwrap();
 
         assert_eq!(sut.mark("filter.missing_sources"), Mark::Default);
+    }
+}
+
+#[cfg(test)]
+mod remap_tests {
+    use super::*;
+
+    fn at(parts: &[&str]) -> PathBuf {
+        let root = PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" });
+        parts.iter().fold(root, |path, part| path.join(part))
+    }
+
+    /// A path as a double-quoted YAML string, so backslashes survive.
+    fn quoted(path: &Path) -> String {
+        serde_json::to_string(path.to_str().unwrap()).unwrap()
+    }
+
+    fn remap_file(from: &Path, to: &str) -> String {
+        format!("schema: 5\nentry:\n  paths:\n    remap:\n      - from: {}\n        to: {to}\n", quoted(from))
+    }
+
+    fn write_config(dir: &Path, name: &str, yaml: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, yaml).unwrap();
+        path
+    }
+
+    fn rule(from: PathBuf, to: PathBuf) -> Remap {
+        Remap { from, to }
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_remap_rules_load_in_the_order_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = format!(
+            "schema: 5\nentry:\n  paths:\n    remap:\n      - {{from: {}, to: {}}}\n      - {{from: {}, to: {}}}\n",
+            quoted(&at(&["src"])),
+            quoted(&at(&["host"])),
+            quoted(&at(&["opt"])),
+            quoted(&at(&["other"])),
+        );
+        let path = write_config(dir.path(), "bear.yml", &yaml);
+
+        let result = Loader::read(&path, Origin::Named, dir.path(), true).unwrap();
+
+        let expected = vec![rule(at(&["src"]), at(&["host"])), rule(at(&["opt"]), at(&["other"]))];
+        assert_eq!(result.entry.paths.remap, expected);
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_a_relative_replacement_starts_at_the_directory_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().to_path_buf();
+        let cases = [
+            (".", project.clone()),
+            ("./out", project.join("out")),
+            ("gen/x", project.join("gen").join("x")),
+        ];
+
+        for (to, expected) in cases {
+            let path = write_config(&project, "bear.yml", &remap_file(&at(&["src"]), &quoted(Path::new(to))));
+
+            let result = Loader::read(&path, Origin::Named, &project.join("build"), true).unwrap();
+
+            assert_eq!(result.entry.paths.remap, vec![rule(at(&["src"]), expected)], "case: {to}");
+        }
+    }
+
+    // Requirements: output-path-format, cli-configuration-file
+    #[test]
+    fn test_a_relative_replacement_starts_at_the_base_when_it_is_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = at(&["b"]);
+        let yaml = format!("{}base: {}\n", remap_file(&at(&["src"]), "."), quoted(&base));
+        let path = write_config(dir.path(), "bear.yml", &yaml);
+
+        let result = Loader::read(&path, Origin::Named, dir.path(), true).unwrap();
+
+        assert_eq!(result.entry.paths.remap, vec![rule(at(&["src"]), base)]);
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_a_relative_replacement_from_an_override_starts_at_the_current_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().join("build");
+        let path = write_config(dir.path(), "bear.yml", "schema: 5\n");
+        let value = format!("[{{from: {}, to: .}}]", quoted(&at(&["src"])));
+        let overrides = [("entry.paths.remap".to_string(), value)];
+
+        let (result, origins) =
+            Loader::assemble(Some((path, Origin::Named)), &overrides, &cwd, true).unwrap();
+
+        assert_eq!(result.entry.paths.remap, vec![rule(at(&["src"]), cwd)]);
+        assert_eq!(origins.mark("entry.paths.remap"), Mark::Override);
+    }
+
+    // Requirements: output-path-format, cli-configuration-file
+    #[test]
+    fn test_a_relative_replacement_in_a_user_directory_file_needs_a_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_config(dir.path(), "bear.yml", &remap_file(&at(&["src"]), "."));
+
+        let result = Loader::read(&path, Origin::UserDir, dir.path(), true);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("entry.paths.remap") && message.contains("set base"), "{message}");
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_a_relative_prefix_is_an_error_that_names_the_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = format!(
+            "schema: 5\nentry:\n  paths:\n    remap:\n      - {{from: {}, to: {}}}\n      - {{from: src, to: {}}}\n",
+            quoted(&at(&["a"])),
+            quoted(&at(&["b"])),
+            quoted(&at(&["c"]))
+        );
+        let path = write_config(dir.path(), "bear.yml", &yaml);
+
+        let result = Loader::read(&path, Origin::Named, dir.path(), true);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("bear.yml"), "{message}");
+        assert!(message.contains("entry.paths.remap[1]") && message.contains("src"), "{message}");
+        assert!(!message.contains("remap[0]"), "{message}");
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_a_rule_needs_both_sides() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            ("{from: /src}", "entry.paths.remap[0].to"),
+            ("{to: /host}", "entry.paths.remap[0].from"),
+            ("{from: /src, to: }", "entry.paths.remap[0].to"),
+        ];
+
+        for (rule, key) in cases {
+            let yaml = format!("schema: 5\nentry:\n  paths:\n    remap: [{rule}]\n");
+            let path = write_config(dir.path(), "bear.yml", &yaml);
+
+            let result = Loader::read(&path, Origin::Named, dir.path(), true);
+
+            let message = result.unwrap_err().to_string();
+            assert!(message.contains(key), "case {rule}: {message}");
+        }
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_a_misspelled_rule_key_gets_a_suggestion() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = "schema: 5\nentry:\n  paths:\n    remap:\n      - {form: /src, to: /host}\n";
+        let path = write_config(dir.path(), "bear.yml", yaml);
+
+        let result = Loader::read(&path, Origin::Named, dir.path(), true);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("entry.paths.remap[0].form") && message.contains("from"), "{message}");
+    }
+
+    // Requirements: output-path-format, cli-input-from-another-machine
+    #[test]
+    fn test_remap_needs_no_local_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_config(dir.path(), "bear.yml", &remap_file(&at(&["src"]), "."));
+
+        let result = Loader::read(&path, Origin::Named, dir.path(), false);
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    // Requirements: output-path-format
+    #[test]
+    fn test_no_rules_by_default() {
+        let result = Main::default();
+
+        assert!(result.entry.paths.remap.is_empty());
     }
 }

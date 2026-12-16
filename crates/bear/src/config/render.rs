@@ -43,6 +43,8 @@ schema: 5
 # intercept:
 #   socket: {{dir: /run/build, access: owner}}  # default: a private directory (see the man page)
 # entry:
+#   paths:
+#     remap: [{{from: /src, to: .}}]
 #   fields:
 #     arguments: {{from_response_files: true}}  # unset: on, except for input from another machine
 # headers:
@@ -122,7 +124,7 @@ fn item(
 /// What the line of a key says when the key has no value.
 fn off_line(name: &str, path: &str, indent: &str, out: &mut Vec<String>) {
     match path {
-        "recognize" => out.push(format!("{indent}# {name}: none")),
+        "recognize" | "entry.paths.remap" => out.push(format!("{indent}# {name}: none")),
         "entry.fields.arguments.from_response_files" => {
             out.push(format!("{indent}# {name}: default (on, except for input from another machine)"))
         }
@@ -343,7 +345,7 @@ mod tests {
     fn test_effective_marks_every_default_and_shows_the_off_lists() {
         let (main, origins, _dir) = load_with("schema: 5\n", &[]);
         let expected = format!(
-            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  paths:\n    directory: as-is               # default\n    file: as-is                    # default\n  fields:\n    arguments:\n      write_as: arguments          # default\n      # from_response_files: default (on, except for input from another machine)\n      from_environment: true       # default\n    output: true                   # default\n# headers: off",
+            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  paths:\n    directory: as-is               # default\n    file: as-is                    # default\n    # remap: none\n  fields:\n    arguments:\n      write_as: arguments          # default\n      # from_response_files: default (on, except for input from another machine)\n      from_environment: true       # default\n    output: true                   # default\n# headers: off",
             mode = mode_word()
         );
 
@@ -403,6 +405,40 @@ mod tests {
         let start = crate::lexical::lexical_normalize(dir.path());
         assert!(result.contains(&format!("    include: [{}]", start.join("src").display())), "{result}");
         assert!(result.contains(&format!("# relative paths start from: {}\n", start.display())), "{result}");
+    }
+
+    /// An absolute path of this platform as a double-quoted YAML string.
+    fn native_path(name: &str) -> String {
+        let root =
+            if cfg!(windows) { std::path::PathBuf::from(r"C:\") } else { std::path::PathBuf::from("/") };
+        serde_json::to_string(root.join(name).to_str().unwrap()).unwrap()
+    }
+
+    // Requirements: cli-effective-configuration, output-path-format
+    #[test]
+    fn test_effective_shows_the_remap_rules_and_reads_back() {
+        let (from, to) = (native_path("src"), native_path("srcx"));
+        let file = format!("schema: 5\nentry:\n  paths:\n    remap:\n      - {{from: {from}, to: {to}}}\n");
+        let (main, origins, _dir) = load_with(&file, &[]);
+
+        let result = effective(&main, &origins);
+
+        assert!(result.contains("    remap:\n      - {from: "), "{result}");
+        assert!(!result.contains("# remap: none"), "{result}");
+        let (reread, _, _dir) = load_with(&result, &[]);
+        assert_eq!(reread, main);
+    }
+
+    // Requirements: cli-effective-configuration, output-path-format
+    #[test]
+    fn test_effective_marks_remap_rules_from_an_override() {
+        let (from, to) = (native_path("src"), native_path("host"));
+        let value = format!("[{{from: {from}, to: {to}}}]");
+        let (main, origins, _dir) = load_with("schema: 5\n", &[("entry.paths.remap", &value)]);
+
+        let result = effective(&main, &origins);
+
+        assert!(result.contains(&format!("{:<35}# --set\n", "    remap:")), "{result}");
     }
 
     // Requirements: cli-effective-configuration

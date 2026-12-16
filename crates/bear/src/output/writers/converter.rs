@@ -139,6 +139,7 @@ mod tests {
             paths: config::Paths {
                 directory: config::PathResolver::Canonical,
                 file: config::PathResolver::AsIs,
+                remap: vec![],
             },
             ..config::Entry::default()
         };

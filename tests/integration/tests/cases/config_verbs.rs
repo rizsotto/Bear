@@ -247,3 +247,35 @@ fn show_needs_the_configuration_to_load_before_it_prints() -> Result<()> {
     assert!(text(&result.stderr).contains("filter.nope"));
     Ok(())
 }
+
+// Requirements: cli-effective-configuration, output-path-format
+#[test]
+fn show_prints_the_remap_rules_or_says_there_are_none() -> Result<()> {
+    let env = TestEnvironment::new("config_show_remap")?;
+    let from = serde_json::to_string(env.test_dir().join("container").to_str().unwrap())?;
+    let without = run_in(&env, env.test_dir(), &["config", "show"])?;
+    std::fs::write(
+        env.test_dir().join("bear.yml"),
+        format!("schema: 5\nentry:\n  paths:\n    remap: [{{from: {from}, to: .}}]\n"),
+    )?;
+
+    let with = run_in(&env, env.test_dir(), &["config", "show"])?;
+
+    assert!(text(&without.stdout).contains("    # remap: none\n"), "stdout: {}", text(&without.stdout));
+    let stdout = text(&with.stdout);
+    assert!(with.status.success(), "stderr: {}", text(&with.stderr));
+    assert!(stdout.contains("    remap:\n      - {from: "), "stdout: {stdout}");
+    assert!(!stdout.contains("# remap: none"), "stdout: {stdout}");
+    Ok(())
+}
+
+// Requirements: cli-starter-configuration, output-path-format
+#[test]
+fn init_names_the_remap_key() -> Result<()> {
+    let env = TestEnvironment::new("config_init_remap")?;
+
+    let result = env.run_bear_success(&["config", "init"])?;
+
+    assert!(result.stdout().contains("#     remap: [{from: /src, to: .}]"), "{}", result.stdout());
+    Ok(())
+}

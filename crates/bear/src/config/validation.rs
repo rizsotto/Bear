@@ -36,6 +36,8 @@ pub enum ValidationError {
     BadSourcePattern { key: &'static str, idx: usize, item: String, message: String },
     #[error("filter.sources: '{path}' is in both the include and the exclude list")]
     SourcePathInBothLists { path: String },
+    #[error("entry.paths.remap[{idx}]: 'from' must be an absolute path: '{item}'")]
+    RemapFromNotAbsolute { idx: usize, item: String },
     #[error("base must be an absolute path: '{path}'")]
     BaseNotAbsolute { path: String },
     #[error("filter.duplicates is empty; list at least one field")]
@@ -71,6 +73,7 @@ impl ValidationError {
             | Self::BadSourcePattern { key, .. } => key.to_string(),
             Self::NeedsLocalFiles { key } => text(key),
             Self::SourcePathInBothLists { .. } => "filter.sources".to_string(),
+            Self::RemapFromNotAbsolute { .. } => "entry.paths.remap".to_string(),
             Self::BaseNotAbsolute { .. } => "base".to_string(),
             Self::EmptyDuplicates | Self::CommandAndArguments => "filter.duplicates".to_string(),
             Self::HeadersWithoutFrom => "headers".to_string(),
@@ -87,6 +90,7 @@ impl ValidationError {
 pub(super) struct Starts<'a> {
     pub include: Option<&'a Path>,
     pub exclude: Option<&'a Path>,
+    pub remap: Option<&'a Path>,
 }
 
 /// Validates a loaded configuration. With `local_lookups` off (the input
@@ -145,6 +149,7 @@ fn validate_main(config: &Main, starts: Starts) -> Result<(), ValidationError> {
     extend_with(&mut errors, check_hints(&config.recognize));
     extend_with(&mut errors, check_tool_names(&config.filter.tools.exclude));
     extend_with(&mut errors, check_source_rules(&config.filter.sources, starts));
+    extend_with(&mut errors, check_remap(&config.entry.paths.remap, starts));
     extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
     extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
     extend_with(&mut errors, Paths::validate(&config.entry.paths));
@@ -256,6 +261,32 @@ fn check_source_rules(sources: &SourceFilter, starts: Starts) -> Result<(), Vali
     collapse(errors)
 }
 
+/// Both sides of a rule are set. The prefix is absolute, since a relative
+/// one would match nothing a build records. A relative replacement needs a
+/// start, as a source rule does.
+fn check_remap(rules: &[Remap], starts: Starts) -> Result<(), ValidationError> {
+    let key = "entry.paths.remap";
+    let mut errors = Vec::new();
+    for (idx, rule) in rules.iter().enumerate() {
+        for (side, path) in [("from", &rule.from), ("to", &rule.to)] {
+            if path.as_os_str().is_empty() {
+                errors.push(ValidationError::EmptyString { field: format!("{key}[{idx}].{side}") });
+            }
+        }
+        if !rule.from.as_os_str().is_empty() && !rule.from.is_absolute() {
+            errors.push(ValidationError::RemapFromNotAbsolute { idx, item: rule.from.display().to_string() });
+        }
+        if !rule.to.as_os_str().is_empty() && !rule.to.is_absolute() && starts.remap.is_none() {
+            errors.push(ValidationError::RelativeWithoutBase {
+                key,
+                idx,
+                item: rule.to.display().to_string(),
+            });
+        }
+    }
+    collapse(errors)
+}
+
 fn check_duplicates(fields: &[OutputFields]) -> Result<(), ValidationError> {
     // The closure mutates `seen_fields`, which is intentional: `collect` drives
     // the iterator to completion in order, so each entry is visited exactly once.
@@ -331,7 +362,7 @@ mod tests {
 
     #[cfg(unix)]
     fn starts_at(start: &Path) -> Starts<'_> {
-        Starts { include: Some(start), exclude: Some(start) }
+        Starts { include: Some(start), exclude: Some(start), remap: Some(start) }
     }
 
     fn hint(item: &str, family: Option<&str>) -> Hint {
@@ -671,10 +702,10 @@ mod tests {
     #[test]
     fn test_validate_paths_success() {
         let valid_configs = vec![
-            Paths { directory: PathResolver::AsIs, file: PathResolver::AsIs },
-            Paths { directory: PathResolver::Canonical, file: PathResolver::Relative },
-            Paths { directory: PathResolver::Absolute, file: PathResolver::Relative },
-            Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute },
+            Paths { directory: PathResolver::AsIs, file: PathResolver::AsIs, remap: vec![] },
+            Paths { directory: PathResolver::Canonical, file: PathResolver::Relative, remap: vec![] },
+            Paths { directory: PathResolver::Absolute, file: PathResolver::Relative, remap: vec![] },
+            Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute, remap: vec![] },
         ];
 
         for config in valid_configs {
@@ -687,23 +718,23 @@ mod tests {
     fn test_validate_paths_failures() {
         let invalid_configs = vec![
             (
-                Paths { directory: PathResolver::Relative, file: PathResolver::AsIs },
+                Paths { directory: PathResolver::Relative, file: PathResolver::AsIs, remap: vec![] },
                 "The relative format is not supported for entry.paths.directory; use absolute",
             ),
             (
-                Paths { directory: PathResolver::Relative, file: PathResolver::Relative },
+                Paths { directory: PathResolver::Relative, file: PathResolver::Relative, remap: vec![] },
                 "The relative format is not supported for entry.paths.directory; use absolute",
             ),
             (
-                Paths { directory: PathResolver::Canonical, file: PathResolver::Absolute },
+                Paths { directory: PathResolver::Canonical, file: PathResolver::Absolute, remap: vec![] },
                 "When directory is canonical, file can't be absolute",
             ),
             (
-                Paths { directory: PathResolver::Absolute, file: PathResolver::Canonical },
+                Paths { directory: PathResolver::Absolute, file: PathResolver::Canonical, remap: vec![] },
                 "When directory is absolute, file can't be canonical",
             ),
             (
-                Paths { directory: PathResolver::AsIs, file: PathResolver::Canonical },
+                Paths { directory: PathResolver::AsIs, file: PathResolver::Canonical, remap: vec![] },
                 "When directory as-is, file should be the same",
             ),
         ];
@@ -728,7 +759,7 @@ mod tests {
             exclude: vec!["./src".to_string()],
             ..Default::default()
         };
-        let apart = Starts { include: Some(Path::new("/a")), exclude: Some(Path::new("/b")) };
+        let apart = Starts { include: Some(Path::new("/a")), exclude: Some(Path::new("/b")), remap: None };
         let together = starts_at(Path::new("/a"));
 
         let separate = check_source_rules(&filter, apart);

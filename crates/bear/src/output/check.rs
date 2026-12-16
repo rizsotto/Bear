@@ -10,7 +10,9 @@
 
 use super::clang::{Entry, EntryConverter};
 use super::judge::{EntryJudge, Fate};
-use super::writers::{DuplicateEntryFilter, HeaderEntrySynthesizer, IteratorWriter, SourceEntryFilter};
+use super::writers::{
+    DuplicateEntryFilter, HeaderEntrySynthesizer, IteratorWriter, PathRemapper, SourceEntryFilter,
+};
 use super::{OutputStatistics, SerializationError, WriterCreationError};
 use crate::config;
 use crate::lexical::lexical_normalize;
@@ -39,6 +41,7 @@ pub struct DatabaseCheck {
     missing: SourceEntryFilter,
     duplicates: DuplicateEntryFilter,
     headers: Option<config::HeaderStrategy>,
+    remapper: PathRemapper,
     /// The file format also decides the source and output paths in the arguments.
     formats_argument_paths: bool,
     survivors: Vec<Survivor>,
@@ -54,6 +57,7 @@ impl DatabaseCheck {
             missing: SourceEntryFilter::from(config.filter.missing_sources),
             duplicates,
             headers: config.headers.as_ref().and_then(|headers| headers.from),
+            remapper: PathRemapper::new(&config.entry.paths.remap),
             formats_argument_paths: config.entry.paths.file != config::PathResolver::AsIs,
             survivors: Vec::new(),
         })
@@ -124,14 +128,32 @@ impl DatabaseCheck {
         let kept = survivors.len();
         let (entries, labels): (Vec<Entry>, Vec<(String, Vec<String>)>) =
             survivors.into_iter().map(|s| (s.entry, (s.label, s.changes))).unzip();
-        let all = self.with_headers(entries);
+        let (all, moves): (Vec<Entry>, Vec<Vec<String>>) = self
+            .with_headers(entries)
+            .into_iter()
+            .map(|entry| {
+                let (directory, file) = (entry.directory.clone(), entry.file.clone());
+                let entry = self.remapper.apply(entry);
+                let mut moves = Vec::new();
+                if entry.directory != directory {
+                    moves.push(format!("directory would be written as {}", entry.directory.display()));
+                }
+                if entry.file != file {
+                    moves.push(format!("file would be written as {}", entry.file.display()));
+                }
+                (entry, moves)
+            })
+            .unzip();
+        let mut moves = moves.into_iter();
 
         let mut findings = Vec::new();
         let mut labels = labels.into_iter();
         for (position, entry) in all.iter().enumerate() {
             let dropped = self.duplicates.dropped_if_duplicate(entry);
+            let moves = moves.next().expect("one list of moves per entry");
             if position < kept {
-                let (label, changes) = labels.next().expect("one label per kept entry");
+                let (label, mut changes) = labels.next().expect("one label per kept entry");
+                changes.extend(moves);
                 match dropped {
                     Some(dropped) => findings.push(finding(&label, &dropped.to_string())),
                     None => findings.extend(changes.iter().map(|change| finding(&label, change))),
