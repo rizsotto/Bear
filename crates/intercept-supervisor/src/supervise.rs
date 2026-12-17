@@ -23,6 +23,8 @@ use thiserror::Error;
 pub struct Received {
     signal: c_int,
     from_kernel: bool,
+    /// Pid of the sending process, when signal-hook reports one.
+    sender: Option<c_int>,
 }
 
 /// How a supervised child ended.
@@ -286,7 +288,11 @@ mod platform {
     }
 
     fn received(origin: Origin) -> Received {
-        Received { signal: origin.signal, from_kernel: origin.cause == Cause::Kernel }
+        Received {
+            signal: origin.signal,
+            from_kernel: origin.cause == Cause::Kernel,
+            sender: origin.process.map(|process| process.pid),
+        }
     }
 
     pub(super) fn next(signals: &mut Inner) -> Option<Received> {
@@ -366,12 +372,16 @@ mod platform {
         let name = signal_hook::low_level::signal_name(received.signal).unwrap_or("unknown signal");
         if relays(received.signal, received.from_kernel, shares_group) {
             let cause = if received.from_kernel { "kernel" } else { "other" };
-            log::debug!("relayed {name} to pid {pid} (cause: {cause})");
+            log::debug!("relayed {name} to pid {pid} (cause: {cause}{})", sender_note(received));
             true
         } else {
-            log::debug!("skipped {name}, the child got it from the terminal");
+            log::debug!("skipped {name}, the child got it from the terminal{}", sender_note(received));
             false
         }
+    }
+
+    fn sender_note(received: Received) -> String {
+        received.sender.map(|pid| format!(", sender pid {pid}")).unwrap_or_default()
     }
 
     /// Whether the child is still in Bear's process group. `None` when
@@ -435,11 +445,19 @@ mod platform {
 
     pub(super) fn next(signaled: &mut Inner) -> Option<Received> {
         thread::sleep(POLL);
-        Some(Received { signal: signaled.swap(0, Ordering::SeqCst) as c_int, from_kernel: false })
+        Some(Received {
+            signal: signaled.swap(0, Ordering::SeqCst) as c_int,
+            from_kernel: false,
+            sender: None,
+        })
     }
 
     pub(super) fn pending(signaled: &mut Inner) -> Vec<Received> {
-        vec![Received { signal: signaled.swap(0, Ordering::SeqCst) as c_int, from_kernel: false }]
+        vec![Received {
+            signal: signaled.swap(0, Ordering::SeqCst) as c_int,
+            from_kernel: false,
+            sender: None,
+        }]
     }
 
     /// What a console program stopped by Ctrl-C returns.
@@ -536,7 +554,7 @@ mod tests {
             /// `signal` once the child is ready, then the `SIGCHLD`
             /// stand-in.
             pub(super) fn signal(self, signal: c_int) -> impl Iterator<Item = Received> {
-                self.signal_then_exits(Some(Received { signal, from_kernel: false }))
+                self.signal_then_exits(Some(Received { signal, from_kernel: false, sender: None }))
             }
 
             /// Lets the child past its `read`, then ends, so supervise
@@ -602,7 +620,7 @@ mod tests {
                     libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
                 };
                 if rc == 0 {
-                    return Some(Received { signal: libc::SIGCHLD, from_kernel: false });
+                    return Some(Received { signal: libc::SIGCHLD, from_kernel: false, sender: None });
                 }
                 let err = std::io::Error::last_os_error();
                 assert_eq!(err.raw_os_error(), Some(libc::EINTR), "waitid failed: {err}");
@@ -615,13 +633,17 @@ mod tests {
         // arrange / act / assert per case: what was queued, in order
         let cases: [&[c_int]; 3] = [&[libc::SIGINT], &[libc::SIGCHLD, libc::SIGQUIT, libc::SIGTERM], &[]];
         for signals in cases {
-            let from_kernel =
-                signals.iter().map(|signal| Received { signal: *signal, from_kernel: true }).collect();
+            let from_kernel = signals
+                .iter()
+                .map(|signal| Received { signal: *signal, from_kernel: true, sender: None })
+                .collect();
 
             let result = not_from_kernel(from_kernel);
 
-            let expected: Vec<Received> =
-                signals.iter().map(|signal| Received { signal: *signal, from_kernel: false }).collect();
+            let expected: Vec<Received> = signals
+                .iter()
+                .map(|signal| Received { signal: *signal, from_kernel: false, sender: None })
+                .collect();
             assert_eq!(result, expected, "signals: {signals:?}");
             for received in result {
                 assert!(relays(received.signal, received.from_kernel, true), "{received:?} is skipped");
@@ -631,8 +653,8 @@ mod tests {
 
     #[test]
     fn termination_signals_come_before_the_child_change() {
-        let kernel = |signal| Received { signal, from_kernel: true };
-        let sent = |signal| Received { signal, from_kernel: false };
+        let kernel = |signal| Received { signal, from_kernel: true, sender: None };
+        let sent = |signal| Received { signal, from_kernel: false, sender: None };
         let cases = [
             (vec![], sent(libc::SIGCHLD), vec![sent(libc::SIGCHLD)]),
             (vec![sent(libc::SIGTERM)], sent(libc::SIGCHLD), vec![sent(libc::SIGTERM), sent(libc::SIGCHLD)]),
@@ -736,7 +758,7 @@ mod tests {
 
         let result = supervise(
             &mut command,
-            probe.signal_then_release(Received { signal: libc::SIGTERM, from_kernel: false }),
+            probe.signal_then_release(Received { signal: libc::SIGTERM, from_kernel: false, sender: None }),
         )
         .expect("supervise failed")
         .status;
@@ -782,7 +804,7 @@ mod tests {
         let cases = [libc::SIGINT, libc::SIGQUIT];
         for signal in cases {
             let (mut command, probe) = shell(WAITS_FOR_RELEASE);
-            let received = Received { signal, from_kernel: true };
+            let received = Received { signal, from_kernel: true, sender: None };
 
             let result =
                 supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
@@ -798,7 +820,7 @@ mod tests {
         let cases = [libc::SIGINT, libc::SIGQUIT];
         for signal in cases {
             let (mut command, probe) = shell_in_own_group(WAITS_FOR_RELEASE);
-            let received = Received { signal, from_kernel: true };
+            let received = Received { signal, from_kernel: true, sender: None };
 
             let result =
                 supervise(&mut command, probe.signal_then_release(received)).expect("supervise failed");
@@ -812,7 +834,7 @@ mod tests {
         // arrange / act / assert per case: (signal, from kernel)
         let cases = [(libc::SIGINT, false), (libc::SIGHUP, true)];
         for (signal, from_kernel) in cases {
-            let received = Received { signal, from_kernel };
+            let received = Received { signal, from_kernel, sender: None };
 
             let (mut command, probe) = shell(WAITS_FOR_RELEASE);
             let shared =

@@ -556,7 +556,7 @@ fn interrupt_a_trapping_build_at_the_terminal(
 /// Whether one log line says the interrupt was relayed with cause `other`.
 #[cfg(all(unix, has_symbol_openpty, has_symbol_login_tty, has_executable_shell))]
 fn relayed_as_other(output: &str) -> bool {
-    output.lines().any(|line| line.contains("relayed SIGINT to pid ") && line.contains("(cause: other)"))
+    output.lines().any(|line| line.contains("relayed SIGINT to pid ") && line.contains("(cause: other"))
 }
 
 /// Ctrl-C reaches the build from the terminal. Bear does not relay it a
@@ -579,7 +579,7 @@ fn ctrl_c_at_the_terminal_is_not_relayed_again() -> Result<()> {
     };
 
     assert!(log.contains('x'), "the trap did not run; output:\n{output}");
-    assert!(!output.contains("(cause: kernel)"), "a kernel signal was relayed; output:\n{output}");
+    assert!(!output.contains("(cause: kernel"), "a kernel signal was relayed; output:\n{output}");
     #[cfg(has_macro_SI_KERNEL)]
     {
         assert!(
