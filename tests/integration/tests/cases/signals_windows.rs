@@ -44,6 +44,40 @@ fn ctrl_c_during_a_build_waits_for_it_and_passes_its_exit_code() -> Result<()> {
     Ok(())
 }
 
+/// Ctrl-C during a build that then fails is an interrupted build: Bear
+/// leaves the existing output as it was, says so, and leaves no temporary
+/// file next to it.
+// Requirements: cli-signal-forwarding, output-append, output-atomic-write
+#[test]
+fn ctrl_c_during_a_build_cleans_up_and_keeps_the_output() -> Result<()> {
+    let env = TestEnvironment::new("ctrl_c_during_build_cleanup")?;
+    let output = env.test_dir().join("compile_commands.json");
+    let known = format!(
+        "[{{\"file\":\"old.c\",\"directory\":{dir:?},\"arguments\":[\"cc\",\"-c\",\"old.c\"]}}]\n",
+        dir = env.test_dir().to_str().context("test directory is UTF-8")?
+    );
+    std::fs::write(&output, &known)?;
+
+    let result = run_in_own_console(&env, "build")?;
+
+    assert_eq!(result.exit_code, BUILD_EXIT_CODE, "bear stderr:\n{}", result.bear_stderr);
+    assert_eq!(
+        std::fs::read_to_string(&output)?,
+        known,
+        "the output changed; bear stderr:\n{}",
+        result.bear_stderr
+    );
+    assert!(!has_temp_file(env.test_dir()), "a temp file is left behind");
+    assert!(
+        result
+            .bear_stderr
+            .contains("bear: warning: the build was interrupted; compile_commands.json is unchanged"),
+        "bear stderr:\n{}",
+        result.bear_stderr
+    );
+    Ok(())
+}
+
 /// With no build running, Ctrl-C ends Bear with the Ctrl-C status and
 /// removes the temporary output file.
 // Requirements: cli-signal-forwarding, cli-exit-codes, output-atomic-write
@@ -76,6 +110,8 @@ fn run_in_own_console(env: &TestEnvironment, mode: &str) -> Result<Outcome> {
         .env(BEAR, env.bear_path())
         .env(MODE, mode)
         .env("XDG_CONFIG_HOME", env.user_config_dir())
+        .env("LOCALAPPDATA", env.user_config_dir())
+        .env("APPDATA", env.user_config_dir())
         .env("RUST_LOG", "info")
         .creation_flags(CREATE_NEW_CONSOLE)
         .stdin(Stdio::null())
