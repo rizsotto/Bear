@@ -14,6 +14,8 @@ toolchain, or environment, and what to do when the result is wrong.
 - [Capture a complete dry run for bear parse sh](dry-run-capture.md) -
   get every compiler command into the text, for a build you cannot run
   under Bear.
+- [Gather clang -MJ fragments into compile_commands.json](clang-mj-fragments.md) -
+  turn the per-file fragments of `clang -MJ` into a database.
 - [Bear produces an empty compile_commands.json](empty-compilation-database.md)
   - what to check when the file comes out empty or short.
 - [Find out why a file is missing from compile_commands.json](explain-a-missing-file.md)

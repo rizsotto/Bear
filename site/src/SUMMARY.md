@@ -16,6 +16,7 @@
   - [Generate compile_commands.json for a Makefile project](guides/recipes/compile-commands-for-makefile.md)
   - [Generate compile_commands.json for a CMake project](guides/recipes/cmake.md)
   - [Capture a complete dry run for bear parse sh](guides/recipes/dry-run-capture.md)
+  - [Gather clang -MJ fragments into compile_commands.json](guides/recipes/clang-mj-fragments.md)
   - [Bear produces an empty compile_commands.json](guides/recipes/empty-compilation-database.md)
   - [Find out why a file is missing from compile_commands.json](guides/recipes/explain-a-missing-file.md)
   - [Fail a CI job when compile_commands.json is stale](guides/recipes/ci-check-database.md)
