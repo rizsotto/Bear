@@ -16,6 +16,8 @@ toolchain, or environment, and what to do when the result is wrong.
   under Bear.
 - [Gather clang -MJ fragments into compile_commands.json](clang-mj-fragments.md) -
   turn the per-file fragments of `clang -MJ` into a database.
+- [Generate compile_commands.json from an strace log](strace-log.md) -
+  record a build that interception cannot see, then parse the log.
 - [Bear produces an empty compile_commands.json](empty-compilation-database.md)
   - what to check when the file comes out empty or short.
 - [Find out why a file is missing from compile_commands.json](explain-a-missing-file.md)
