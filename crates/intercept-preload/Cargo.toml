@@ -16,13 +16,11 @@ name = "exec"
 path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 
-[dependencies]
+[target.'cfg(target_family = "unix")'.dependencies]
 intercept = { path = "../intercept" }
+ctor.workspace = true
 thiserror.workspace = true
 log.workspace = true
-ctor.workspace = true
-
-[target.'cfg(target_family = "unix")'.dependencies]
 libc.workspace = true
 errno.workspace = true
 

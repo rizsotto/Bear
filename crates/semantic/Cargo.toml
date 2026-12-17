@@ -28,6 +28,8 @@ thiserror.workspace = true
 log.workspace = true
 regex-lite.workspace = true
 glob.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [build-dependencies]
