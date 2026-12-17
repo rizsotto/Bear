@@ -2543,6 +2543,67 @@ fn empty_xdg_config_home_counts_as_unset() -> Result<()> {
     Ok(())
 }
 
+/// A configuration that keeps missing sources and writes `command`, so the
+/// database shows which of two files was read.
+#[cfg(windows)]
+const KEEP_AS_COMMAND: &str = "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  fields:\n    arguments:\n      write_as: command\n";
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(windows)]
+fn windows_application_data_locations_are_searched() -> Result<()> {
+    // The helper points `LOCALAPPDATA` at `home/local` and `APPDATA` at
+    // `home/roaming` inside the test directory. The real ones are never read.
+    let cases = [
+        ("local, direct", "local/bear.yml"),
+        ("local, Bear subdirectory", "local/Bear/bear.yml"),
+        ("roaming, direct", "roaming/bear.yml"),
+        ("roaming, Bear subdirectory", "roaming/Bear/bear.yml"),
+    ];
+
+    for (case, relative) in cases {
+        let env = TestEnvironment::new("config_windows_search")?;
+        write_at(&env.test_dir().join("home").join(relative), KEEP_MISSING)?;
+
+        let result = run_parse_sh_isolated(&env, &[], None)?;
+
+        assert!(result.status.success(), "{case}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(entries_kept(&env)?, 1, "{case}");
+    }
+    Ok(())
+}
+
+// Requirements: cli-configuration-file
+#[test]
+#[cfg(windows)]
+fn windows_search_order_is_local_direct_local_subdirectory_roaming() -> Result<()> {
+    // Each case lists the files that exist, earlier in the search first.
+    // The first one is the file that must be read: it is the one in the
+    // `command` form, and the others keep the `arguments` form.
+    let cases = [
+        ("local direct over local Bear", ["local/bear.yml", "local/Bear/bear.yml"]),
+        ("local Bear over roaming direct", ["local/Bear/bear.yml", "roaming/bear.yml"]),
+        ("roaming direct over roaming Bear", ["roaming/bear.yml", "roaming/Bear/bear.yml"]),
+    ];
+
+    for (case, files) in cases {
+        let env = TestEnvironment::new("config_windows_order")?;
+        let home = env.test_dir().join("home");
+        for (index, file) in files.iter().enumerate() {
+            let content = if index == 0 { KEEP_AS_COMMAND } else { KEEP_MISSING };
+            write_at(&home.join(file), content)?;
+        }
+
+        let result = run_parse_sh_isolated(&env, &[], None)?;
+
+        assert!(result.status.success(), "{case}: {}", String::from_utf8_lossy(&result.stderr));
+        let db = env.load_compilation_database("compile_commands.json")?;
+        assert_eq!(db.entries().len(), 1, "{case}");
+        assert!(db.entries()[0].get("command").is_some(), "{case}: the earlier file must be read");
+    }
+    Ok(())
+}
+
 // Requirements: cli-configuration-file
 #[test]
 #[cfg(unix)]
