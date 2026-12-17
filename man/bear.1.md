@@ -1170,6 +1170,16 @@ wrote, without building:
 
     bear --set headers.from=siblings rewrite -i build/compile_commands.json
 
+Clean a database in place. The existing output is not merged in:
+
+    bear rewrite -i compile_commands.json
+
+Merge the databases of several build directories. The earlier input
+wins when two hold the same file in the same directory:
+
+    bear rewrite -i core/build/compile_commands.json \
+                 -i plugins/build/compile_commands.json
+
 Start a configuration file:
 
     bear config init > bear.yml

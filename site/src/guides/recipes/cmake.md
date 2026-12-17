@@ -98,6 +98,8 @@ itself. Check whether yours already does before reaching for Bear:
 - Clang itself: pass `-MJ <fragment>.json` to every invocation and
   concatenate the fragments into a single JSON array
 
+To clean up or merge such an export without a build, see [Rewrite, clean up or merge an existing compile_commands.json](rewrite-a-compilation-database.md).
+
 Use your build system's own export when it has one. Reach for Bear when
 it does not, or when what it exports does not match what actually ran.
 

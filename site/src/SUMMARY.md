@@ -20,6 +20,7 @@
   - [Generate compile_commands.json from an strace log](guides/recipes/strace-log.md)
   - [Bear produces an empty compile_commands.json](guides/recipes/empty-compilation-database.md)
   - [Find out why a file is missing from compile_commands.json](guides/recipes/explain-a-missing-file.md)
+  - [Rewrite, clean up or merge an existing compile_commands.json](guides/recipes/rewrite-a-compilation-database.md)
   - [Fail a CI job when compile_commands.json is stale](guides/recipes/ci-check-database.md)
   - [Set up clangd for a project without CMake](guides/recipes/clangd-setup.md)
   - [clangd has no compile command for a header](guides/recipes/headers.md)
@@ -46,6 +47,7 @@
 # Understanding Bear
 
 - [How Bear works](understanding/how-it-works.md)
+- [How Bear merges entries into compile_commands.json](understanding/how-merging-works.md)
 
 # Platform notes
 

@@ -62,32 +62,29 @@ Make only rebuilds what is out of date, and Bear only records commands
 the build actually executes, so a `make` with nothing to do records
 nothing: running `bear -- make` a second time in a row against an
 unchanged tree adds nothing, and `compile_commands.json` stays as it was.
-Bear merges new entries into the existing file and places them before
-the old ones, so you can accumulate the database as you touch different
-parts of the project instead of rebuilding everything at once:
+Bear merges new entries into the existing file, so you can accumulate
+the database as you touch different parts of the project instead of
+rebuilding everything at once:
 
 ```sh
 bear -- make main.o
 bear -- make greet.o
 ```
 
-After the first call the database holds one entry (`main.c`); after the
-second it holds two, with the newest entry first. On the first call
-there is nothing to merge into, so the file holds just the new entry. A
-file you removed from the build keeps its entry until a run overwrites.
-Build from clean with `--overwrite` when you want a database of this
-build only:
+After the second call the database holds two entries, the newest first.
+A file rebuilt with other flags gets its new entry, and an entry stays
+until its source file is deleted, a rebuild replaces it, or a run overwrites. To get a database of
+this build only, build from clean:
 
 ```sh
 make clean
 bear --overwrite -- make
 ```
 
-If
-a file is later rebuilt with different flags, its newest entry wins by
-default; see [Configure Bear](../../reference/configuration.md#filter)
-for the matching rule, and [Bear produces an empty
-compile_commands.json](empty-compilation-database.md) if entries still
+[How Bear merges entries into
+compile_commands.json](../../understanding/how-merging-works.md) has the
+rules, and [Bear produces an empty
+compile_commands.json](empty-compilation-database.md) helps if entries
 seem to go missing.
 
 ## Parallel builds

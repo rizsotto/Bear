@@ -22,6 +22,9 @@ toolchain, or environment, and what to do when the result is wrong.
   - what to check when the file comes out empty or short.
 - [Find out why a file is missing from compile_commands.json](explain-a-missing-file.md)
   - see how Bear read the compiler call of one file, and what dropped it.
+- [Rewrite, clean up or merge an existing compile_commands.json](rewrite-a-compilation-database.md) -
+  clean a CMake export, merge several databases, move one between
+  machines, and drop stale entries.
 - [Fail a CI job when compile_commands.json is stale](ci-check-database.md) -
   gate a pipeline on `bear check`, and validate the configuration file.
 - [Set up clangd for a project without CMake](clangd-setup.md) - point
@@ -59,4 +62,6 @@ toolchain, or environment, and what to do when the result is wrong.
 Related pages: [Getting started with Bear](../../tutorials/getting-started.md) for
 the first run, [Troubleshooting](../troubleshooting.md) for a database
 that came out wrong, and [How Bear works](../../understanding/how-it-works.md) for the
-mechanism.
+mechanism, and [How Bear merges entries into
+compile_commands.json](../../understanding/how-merging-works.md) for
+what a rerun keeps.

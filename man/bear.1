@@ -1383,6 +1383,22 @@ wrote, without building:
 bear \-\-set headers.from=siblings rewrite \-i build/compile_commands.json
 .EE
 .PP
+Clean a database in place.
+The existing output is not merged in:
+.IP
+.EX
+bear rewrite \-i compile_commands.json
+.EE
+.PP
+Merge the databases of several build directories.
+The earlier input wins when two hold the same file in the same
+directory:
+.IP
+.EX
+bear rewrite \-i core/build/compile_commands.json \(rs
+             \-i plugins/build/compile_commands.json
+.EE
+.PP
 Start a configuration file:
 .IP
 .EX

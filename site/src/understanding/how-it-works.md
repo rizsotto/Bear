@@ -135,7 +135,9 @@ Bear](../reference/configuration.md) explains each of these.
 The result is written as a JSON array of entries conforming to the
 [Clang JSON Compilation Database
 specification][jsoncdb], the format clangd, clang-tidy, and similar
-tools read to know how each source file is compiled.
+tools read to know how each source file is compiled. A run merges the new
+entries into the file that is already there; [How Bear merges entries
+into compile_commands.json](how-merging-works.md) has the rules.
 
 See also: [Getting started with Bear](../tutorials/getting-started.md) for the
 first run, the [Recipes](../guides/recipes/index.md) for specific tasks, and
