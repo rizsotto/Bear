@@ -57,6 +57,7 @@ fn ctrl_c_during_a_build_cleans_up_and_keeps_the_output() -> Result<()> {
         dir = env.test_dir().to_str().context("test directory is UTF-8")?
     );
     std::fs::write(&output, &known)?;
+    std::fs::write(env.test_dir().join("old.c"), "int old(void) { return 0; }\n")?;
 
     let result = run_in_own_console(&env, "build")?;
 
@@ -71,7 +72,8 @@ fn ctrl_c_during_a_build_cleans_up_and_keeps_the_output() -> Result<()> {
     assert!(
         result
             .bear_stderr
-            .contains("bear: warning: the build was interrupted; compile_commands.json is unchanged"),
+            // The helper logs at info level, so the line carries the log prefix.
+            .contains("the build was interrupted; compile_commands.json is unchanged"),
         "bear stderr:\n{}",
         result.bear_stderr
     );
