@@ -240,8 +240,19 @@ fn root_build_that_drops_to_another_user() -> Result<()> {
         eprintln!("skipped: setpriv cannot drop privileges here");
         return Ok(());
     }
+    // Some sandboxes keep capabilities or map users so that the dropped user can still enter a
+    // directory only root can enter. The `owner` setting cannot close the socket there.
+    let root_only = short_dir("br_root_only")?;
+    let root_only_open = command_works(
+        "setpriv",
+        &[DROP_USER.as_slice(), &["test", "-x", root_only.path().to_str().unwrap()]].concat(),
+    );
     let cases = [("default", "", 1), ("owner", "  socket:\n    access: owner\n", 0)];
     for (name, socket, expected) in cases {
+        if name == "owner" && root_only_open {
+            eprintln!("skipped: the dropped user can still enter a root-only directory");
+            continue;
+        }
         let env = TestEnvironment::new(&format!("report_socket_drop_user_{name}"))?;
         env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
         std::fs::set_permissions(env.test_dir(), std::fs::Permissions::from_mode(0o777))?;
