@@ -6,6 +6,8 @@
 //! diagnostic line it prints. The line is matched exactly up to the cause,
 //! which is the operating system's text and varies by platform.
 
+#[cfg(all(has_preload_library, has_executable_echo, has_executable_shell))]
+use crate::fixtures::constants::*;
 use crate::fixtures::infrastructure::TestEnvironment;
 use anyhow::{Context, Result};
 
@@ -266,5 +268,51 @@ fn error_when_previous_entries_cannot_be_opened() -> Result<()> {
         &result,
         "bear: error: cannot read compile_commands.json: ",
     );
+    Ok(())
+}
+
+/// The process ids that appear as `name[pid]` in the developer view lines.
+#[cfg(all(has_preload_library, has_executable_echo, has_executable_shell))]
+fn pids_of(name: &str, stderr: &str) -> std::collections::BTreeSet<u32> {
+    let tag = format!(" {name}[");
+    stderr
+        .lines()
+        .filter(|line| line.starts_with('['))
+        .filter_map(|line| {
+            let rest = line.split_once(&tag)?.1;
+            rest.split_once(']')?.0.parse().ok()
+        })
+        .collect()
+}
+
+/// With debug logging on, a build whose tool starts subprocesses under the
+/// preload mechanism makes `bear` and `preload` lines, each with its own pid.
+// Requirements: cli-diagnostic-format
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_preload_library, has_executable_echo, has_executable_shell))]
+fn debug_logging_under_preload_shows_bear_and_preload_pids() -> Result<()> {
+    let env = TestEnvironment::new("diagnostics_debug_preload")?;
+    let config = env.create_config("schema: 5\n\nintercept:\n  mode: preload\n")?;
+    // A "compiler" that starts subprocesses, without a compiler cache in the way.
+    let build = format!("{SHELL_PATH} -c '{ECHO_PATH} one; {ECHO_PATH} two'");
+    let script = env.create_shell_script("build.sh", &build)?;
+
+    let result = env
+        .command_bear()
+        .current_dir(env.test_dir())
+        .env("RUST_LOG", "debug")
+        .args(["--config", config.to_str().unwrap(), "--output", "db.json", "--", SHELL_PATH])
+        .arg(&script)
+        .stdin(std::process::Stdio::null())
+        .output()?;
+
+    let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+    assert!(result.status.success(), "bear failed:\n{stderr}");
+    let bear = pids_of("bear", &stderr);
+    let preload = pids_of("preload", &stderr);
+    assert!(!bear.is_empty(), "no bear line in stderr:\n{stderr}");
+    assert!(!preload.is_empty(), "no preload line in stderr:\n{stderr}");
+    assert!(bear.is_disjoint(&preload), "bear {bear:?} and preload {preload:?} share a pid:\n{stderr}");
     Ok(())
 }
