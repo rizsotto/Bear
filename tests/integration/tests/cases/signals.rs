@@ -1069,6 +1069,65 @@ fn ignored_signal_stays_ignored_in_the_build() -> Result<()> {
     Ok(())
 }
 
+/// A signal that is ignored when Bear starts does not stop Bear or the
+/// build when it is sent to Bear later. The build waits on a line from its
+/// standard input, so the test decides when it ends, and Bear finishes with
+/// the build's exit code.
+// Requirements: cli-signal-forwarding
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_shell, has_executable_sleep))]
+fn signal_sent_to_bear_is_ignored_when_it_started_ignored() -> Result<()> {
+    use crate::fixtures::infrastructure::signal_process;
+    use std::io::Write;
+    use std::os::unix::process::CommandExt;
+
+    for (name, number) in
+        [("INT", libc::SIGINT), ("TERM", libc::SIGTERM), ("HUP", libc::SIGHUP), ("QUIT", libc::SIGQUIT)]
+    {
+        let env = TestEnvironment::new("signal_ignored_at_start")?;
+        let ready = env.test_dir().join("ready");
+        let script = format!("echo ready > {r}; read line; echo finished > {r}; exit 7", r = ready.display());
+        let mut command = env.command_bear();
+        // SAFETY: runs in the child between fork and exec, and calls only
+        // `signal`, which is async-signal-safe. It runs after the harness reset.
+        unsafe {
+            command.pre_exec(move || {
+                libc::signal(number, libc::SIG_IGN);
+                Ok(())
+            });
+        }
+        let mut child = command
+            .current_dir(env.test_dir())
+            .env_remove("RUST_LOG")
+            .args(["--output", "compile_commands.json", "--", SHELL_PATH, "-c", &script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stderr = child.stderr.take().expect("bear stderr was piped");
+        let drain = std::thread::spawn(move || {
+            let mut captured = String::new();
+            let _ = stderr.read_to_string(&mut captured);
+            captured
+        });
+        let mut stdin = child.stdin.take().expect("bear stdin was piped");
+
+        wait_for_file(&ready);
+        signal_process(&child, name);
+        stdin.write_all(b"go\n")?;
+        drop(stdin);
+        let status = child.wait()?;
+        let stderr = drain.join().unwrap_or_default();
+
+        // Exit code 7 and the "finished" file are the real checks: they
+        // need Bear alive and the build running on after the signal.
+        assert_eq!(status.code(), Some(7), "{name}: {status:?}; stderr:\n{stderr}");
+        assert_eq!(std::fs::read_to_string(&ready)?.trim(), "finished", "{name}: the build did not run on");
+    }
+    Ok(())
+}
+
 /// SIGHUP is a termination signal: Bear relays it, the build's trap runs and
 /// its exit code passes through, and the wrapper directory is removed.
 // Requirements: cli-signal-forwarding, interception-wrapper-mechanism
