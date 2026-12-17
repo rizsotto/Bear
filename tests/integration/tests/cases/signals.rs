@@ -819,10 +819,10 @@ fn run_interrupted(
 #[cfg(target_family = "unix")]
 #[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]
 fn interrupted_build_with_append_keeps_the_output() -> Result<()> {
-    let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
+    let build = format!("trap 'kill $!; exit 143' TERM; COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
     let (result, known) =
-        run_interrupted("interrupted_append", "--append", &build, Some(("TERM", Target::Group)))?;
+        run_interrupted("interrupted_append", "--append", &build, Some(("TERM", Target::Bear)))?;
 
     assert_eq!(result.output, known, "the output changed; stderr:\n{}", result.stderr);
     assert!(!result.output.contains(NEW_ENTRY), "the new entry was published: {}", result.output);
@@ -843,9 +843,9 @@ fn interrupted_build_with_append_keeps_the_output() -> Result<()> {
 #[cfg(target_family = "unix")]
 #[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]
 fn interrupted_build_with_the_default_keeps_the_output() -> Result<()> {
-    let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
+    let build = format!("trap 'kill $!; exit 143' TERM; COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
-    let (result, known) = run_interrupted("interrupted_default", "", &build, Some(("TERM", Target::Group)))?;
+    let (result, known) = run_interrupted("interrupted_default", "", &build, Some(("TERM", Target::Bear)))?;
 
     assert_eq!(result.output, known, "the output changed; stderr:\n{}", result.stderr);
     assert!(!result.has_temp_file, "a temp file is left behind");
@@ -897,10 +897,10 @@ fn interrupted_build_with_append_and_no_output_writes_nothing() -> Result<()> {
 #[cfg(target_family = "unix")]
 #[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]
 fn interrupted_build_with_overwrite_replaces_the_output() -> Result<()> {
-    let build = format!("COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
+    let build = format!("trap 'kill $!; exit 143' TERM; COMPILE; {SLEEP_PATH} 60 & echo ready > READY; wait");
 
     let (result, known) =
-        run_interrupted("interrupted_overwrite", "--overwrite", &build, Some(("TERM", Target::Group)))?;
+        run_interrupted("interrupted_overwrite", "--overwrite", &build, Some(("TERM", Target::Bear)))?;
 
     assert_ne!(result.output, known, "the output was not replaced; stderr:\n{}", result.stderr);
     assert!(!result.output.contains(KNOWN_ENTRY), "the old entry is still there: {}", result.output);
