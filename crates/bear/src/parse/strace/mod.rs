@@ -4,9 +4,12 @@
 //!
 //! See `specs/requirements/input-strace-log.md` for the contract and
 //! `specs/rationale/strace-shortened-records-skipped.md` for why a shortened
-//! record is skipped. The parser reads only the supplied reader: no ambient
-//! I/O. The initial working directory comes from the caller through [`Context`].
+//! record is skipped. Each layer is an iterator adapter over the one below it
+//! (`Lines`, `Tokenizer`, `Parser`), and the reader is touched only by
+//! `Lines`. No ambient I/O. The initial working directory comes from the
+//! caller through [`Context`].
 
 pub mod parser;
+pub mod tokenizer;
 
 pub use parser::{Context, Event, SkipReason, parse};

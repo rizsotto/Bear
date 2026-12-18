@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Folds the lines of an `strace -f` log into [`intercept::Execution`]
-//! values, as a streaming iterator. The parser tracks, per process, the
-//! working directory: a child starts where its parent was at the fork, and
-//! `chdir` and `fchdir` move it. Calls that strace split into an unfinished
-//! and a resumed line are joined.
+//! Folds the tokens of an `strace -f` log (see [`super::tokenizer`]) into
+//! [`intercept::Execution`] values, as a streaming iterator. The parser
+//! tracks, per process, the working directory: a child starts where its
+//! parent was at the fork, and `chdir` and `fchdir` move it. The tokenizer
+//! has joined the calls that strace split into an unfinished and a resumed
+//! line, so the parser sees whole calls.
 //!
 //! The log is Linux output, but Bear reads it on every host. A path that
 //! starts with `/` is absolute here whatever the host says, and a relative
 //! one is joined to the tracked directory.
 //!
-//! No ambient I/O: the parser reads only the supplied reader.
+//! No ambient I/O: the parser reads only the supplied reader, through
+//! `Lines` and the tokenizer.
 
+use super::tokenizer::{Call, Pid, Token, Tokenizer, is_exec};
 use crate::parse::Lines;
 use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
@@ -73,60 +76,49 @@ impl fmt::Display for SkipReason {
 
 /// Parses the `strace` log in `input`. A read failure surfaces as an `Err`
 /// item and ends the stream.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<R> {
+pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<Tokenizer<Lines<R>>> {
     Parser {
-        input: Lines::new(input),
+        tokens: Tokenizer::new(Lines::new(input)),
         initial_dir: context.working_dir.clone(),
-        line: 0,
         first_pid: None,
         directories: HashMap::new(),
-        unfinished: HashMap::new(),
         waiting: HashMap::new(),
         ready: VecDeque::new(),
         warned_no_environment: false,
-        has_content: false,
         finished: false,
     }
 }
-
-type Pid = u32;
 
 /// The most calls held for one process while its parent's `clone` has not
 /// returned. A child normally logs a few lines before that, so the limit only
 /// stops a log of a process that never gets a parent from growing the buffer.
 const MAX_WAITING_CALLS: usize = 4096;
 
-/// The start of a call that strace printed as unfinished.
-struct Unfinished {
-    line: usize,
-    text: String,
-}
-
-pub struct Parser<R> {
-    input: Lines<R>,
+/// Folds the tokens (see [`super::tokenizer`]) into events. It tracks the
+/// working directory of each process; the lexical work is done below it.
+pub struct Parser<I> {
+    tokens: I,
     initial_dir: PathBuf,
-    line: usize,
     first_pid: Option<Pid>,
     /// `None` for a process whose directory is not known.
     directories: HashMap<Pid, Option<PathBuf>>,
-    unfinished: HashMap<Pid, Unfinished>,
-    /// Calls of a process not seen as a child yet. With `-f` the child can log
-    /// before the parent's `clone` returns, so its calls wait for that return.
-    waiting: HashMap<Pid, Vec<Unfinished>>,
+    /// Calls of a process not seen as a child yet, with their lines. With `-f`
+    /// the child can log before the parent's `clone` returns, so its calls
+    /// wait for that return.
+    waiting: HashMap<Pid, Vec<(usize, Call)>>,
     ready: VecDeque<Event>,
     warned_no_environment: bool,
-    has_content: bool,
     finished: bool,
 }
 
-impl<R> Parser<R> {
+impl<I> Parser<I> {
     /// Whether any line read so far was not blank.
     pub fn has_content(&self) -> bool {
-        self.has_content
+        self.first_pid.is_some()
     }
 }
 
-impl<R: io::BufRead> Iterator for Parser<R> {
+impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<I> {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -137,7 +129,7 @@ impl<R: io::BufRead> Iterator for Parser<R> {
             if self.finished {
                 return None;
             }
-            match self.input.next() {
+            match self.tokens.next() {
                 Some(Err(error)) => {
                     self.finished = true;
                     return Some(Err(error));
@@ -146,126 +138,68 @@ impl<R: io::BufRead> Iterator for Parser<R> {
                     self.finished = true;
                     self.end_of_input();
                 }
-                Some(Ok((number, text))) => {
-                    self.line = number;
-                    self.read_line(&text);
-                }
+                Some(Ok((line, token))) => self.accept(line, token),
             }
         }
     }
 }
 
-impl<R> Parser<R> {
+impl<I> Parser<I> {
     fn skip(&mut self, line: usize, reason: SkipReason) {
         self.ready.push_back(Event::Skipped(SkippedLine { line, reason }));
     }
 
     fn end_of_input(&mut self) {
-        let mut lost: Vec<_> = self.unfinished.drain().map(|(_, call)| call).collect();
-        lost.sort_by_key(|call| call.line);
-        for call in lost {
-            if is_exec(call.text.split('(').next().unwrap_or("")) {
-                self.skip(call.line, SkipReason::Unfinished);
-            }
-        }
         let mut stranded: Vec<_> = self.waiting.drain().flat_map(|(_, calls)| calls).collect();
-        stranded.sort_by_key(|call| call.line);
+        stranded.sort_by_key(|(line, _)| *line);
         self.report_stranded(stranded);
     }
 
     /// Calls of a process whose directory never became known: a successful exec is skipped.
-    fn report_stranded(&mut self, calls: Vec<Unfinished>) {
-        for call in calls {
-            let succeeded_exec = is_exec(call_name(&call.text).unwrap_or(""))
-                && call.text.rfind(" = ").is_some_and(|at| succeeded(Some(call.text[at + 3..].trim())));
-            if succeeded_exec {
-                self.skip(call.line, SkipReason::UnknownDirectory);
+    fn report_stranded(&mut self, calls: Vec<(usize, Call)>) {
+        for (line, call) in calls {
+            if is_exec(call.name()) && succeeded(call.result()) {
+                self.skip(line, SkipReason::UnknownDirectory);
             }
         }
     }
 
-    fn read_line(&mut self, text: &str) {
-        let line = self.line;
-        if text.trim().is_empty() {
-            return;
-        }
-        self.has_content = true;
-        let (pid, rest) = split_pid(text);
-        let pid = pid.unwrap_or(0);
-        if self.first_pid.is_none() {
-            self.first_pid = Some(pid);
-            self.directories.insert(pid, Some(self.initial_dir.clone()));
-        }
-
-        if rest.starts_with("+++ ") {
-            self.directories.remove(&pid);
-            if let Some(calls) = self.waiting.remove(&pid) {
-                self.report_stranded(calls);
+    fn accept(&mut self, line: usize, token: Token) {
+        match token {
+            Token::FirstPid(pid) => {
+                self.first_pid = Some(pid);
+                self.directories.insert(pid, Some(self.initial_dir.clone()));
             }
-            if let Some(call) = self.unfinished.remove(&pid)
-                && is_exec(call.text.split('(').next().unwrap_or(""))
-            {
-                self.skip(call.line, SkipReason::Unfinished);
+            Token::Call(call) => self.call(line, call),
+            Token::Exit { pid } => {
+                self.directories.remove(&pid);
+                if let Some(calls) = self.waiting.remove(&pid) {
+                    self.report_stranded(calls);
+                }
             }
-            return;
+            Token::Skip(reason) => self.skip(line, reason),
         }
-        if rest.starts_with("--- ") || rest.starts_with("strace: ") {
-            return;
-        }
-
-        if let Some(after) = rest.strip_prefix("<... ") {
-            let Some((name, tail)) = after.split_once(" resumed>") else {
-                return self.skip(line, SkipReason::NotStrace);
-            };
-            let Some(start) = self.unfinished.remove(&pid) else {
-                return self.skip(line, SkipReason::Unreadable(format!("{name} resumed without a start")));
-            };
-            let joined = format!("{}{}", start.text, tail);
-            return self.call(pid, start.line, &joined);
-        }
-
-        if call_name(rest).is_none() {
-            return self.skip(line, SkipReason::NotStrace);
-        }
-        if let Some(head) = rest.trim_end().strip_suffix("<unfinished ...>") {
-            let previous =
-                self.unfinished.insert(pid, Unfinished { line, text: head.trim_end().to_string() });
-            if let Some(lost) = previous
-                && is_exec(call_name(&lost.text).unwrap_or(""))
-            {
-                self.skip(lost.line, SkipReason::Unfinished);
-            }
-            return;
-        }
-        self.call(pid, line, rest);
     }
 
     /// Handles one whole call. `line` is where the call began.
-    fn call(&mut self, pid: Pid, line: usize, text: &str) {
-        let Some(name) = call_name(text) else {
-            return self.skip(line, SkipReason::NotStrace);
-        };
+    fn call(&mut self, line: usize, call: Call) {
+        let pid = call.pid;
         let tracked = matches!(
-            name,
+            call.name(),
             "execve" | "execveat" | "chdir" | "fchdir" | "clone" | "clone3" | "fork" | "vfork"
         );
         if tracked && !self.directories.contains_key(&pid) {
-            let call = Unfinished { line, text: text.to_string() };
             let calls = self.waiting.entry(pid).or_default();
             if calls.len() < MAX_WAITING_CALLS {
-                calls.push(call);
+                calls.push((line, call));
             } else {
-                self.report_stranded(vec![call]);
+                self.report_stranded(vec![(line, call)]);
             }
             return;
         }
-        let arguments = &text[name.len() + 1..];
-        let (arguments, result) = match arguments.rfind(" = ") {
-            Some(at) => (&arguments[..at], Some(arguments[at + 3..].trim())),
-            None => (arguments, None),
-        };
-        match name {
-            "execve" | "execveat" => self.exec(pid, line, name == "execveat", arguments, result),
+        let (arguments, result) = (call.arguments(), call.result());
+        match call.name() {
+            "execve" | "execveat" => self.exec(pid, line, call.name() == "execveat", arguments, result),
             "chdir" => {
                 if succeeded(result)
                     && let Some(Ok((path, cut))) = Cursor::new(arguments).string()
@@ -288,8 +222,8 @@ impl<R> Parser<R> {
                 {
                     let directory = self.directories.get(&pid).cloned().flatten();
                     self.directories.insert(child, directory);
-                    for waiting in self.waiting.remove(&child).unwrap_or_default() {
-                        self.call(child, waiting.line, &waiting.text);
+                    for (line, waiting) in self.waiting.remove(&child).unwrap_or_default() {
+                        self.call(line, waiting);
                     }
                 }
             }
@@ -343,38 +277,8 @@ impl<R> Parser<R> {
     }
 }
 
-fn is_exec(name: &str) -> bool {
-    name == "execve" || name == "execveat"
-}
-
 fn succeeded(result: Option<&str>) -> bool {
     result.and_then(|result| result.split_whitespace().next()) == Some("0")
-}
-
-/// The pid prefix of a line, and the rest. Without `-f` a line has no prefix.
-fn split_pid(text: &str) -> (Option<Pid>, &str) {
-    if let Some(after) = text.strip_prefix("[pid")
-        && let Some((number, rest)) = after.trim_start().split_once(']')
-        && let Ok(pid) = number.trim().parse()
-    {
-        return (Some(pid), rest.trim_start());
-    }
-    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-    let rest = &text[digits..];
-    if digits > 0
-        && rest.starts_with(char::is_whitespace)
-        && let Ok(pid) = text[..digits].parse()
-    {
-        return (Some(pid), rest.trim_start());
-    }
-    (None, text)
-}
-
-/// The name of the system call a line starts with.
-fn call_name(text: &str) -> Option<&str> {
-    let length = text.bytes().take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_').count();
-    (length > 0 && text[length..].starts_with('(') && !text.as_bytes()[0].is_ascii_digit())
-        .then(|| &text[..length])
 }
 
 /// The path behind a descriptor that `-y` decoded: `3</opt/dir>`.
@@ -1063,5 +967,47 @@ strace: Process 101 attached
 
         let expected = execution("/usr/bin/gcc", &["gcc", "-c", "a\u{fffd}.c"], "/work", &[("A", "b")]);
         assert_eq!(result, vec![Event::Execution(expected)]);
+    }
+
+    // Requirements: input-strace-log
+    #[test]
+    fn a_strace_line_gives_the_first_pid_the_initial_directory() {
+        let text = format!("strace: Process 100 attached\n{}", gcc(100, "[]"));
+
+        let result = skips(&text);
+
+        assert_eq!(result, vec![(2, SkipReason::UnknownDirectory)]);
+    }
+
+    // Requirements: input-strace-log
+    #[test]
+    fn an_unfinished_first_line_gives_its_pid_the_initial_directory() {
+        let text = "100  execve(\"/usr/bin/gcc\", [\"gcc\", \"-c\", \"a.c\"], [] <unfinished ...>\n\
+                    100  <... execve resumed>) = 0\n";
+
+        let result = executions(text);
+
+        assert_eq!(result, vec![gcc_execution("/work")]);
+    }
+
+    // Requirements: input-strace-log
+    #[test]
+    fn content_is_any_line_that_is_not_blank() {
+        let cases = [
+            ("", false),
+            ("\n\n", false),
+            ("   \n\t\n", false),
+            ("strace: Process 100 attached\n", true),
+            ("garbage\n", true),
+        ];
+
+        for (text, expected) in cases {
+            let mut sut = parse(text.as_bytes(), &context());
+            for event in sut.by_ref() {
+                event.unwrap();
+            }
+
+            assert_eq!(sut.has_content(), expected, "input: {text:?}");
+        }
     }
 }
