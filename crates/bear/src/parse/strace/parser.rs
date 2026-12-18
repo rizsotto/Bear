@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Folds the tokens of an `strace -f` log (see [`super::tokenizer`]) into
+//! Folds the ordered tokens of an `strace -f` log (see [`super::ordering`]) into
 //! [`intercept::Execution`] values, as a streaming iterator. The parser
 //! tracks, per process, the working directory: a child starts where its
 //! parent was at the fork, and `chdir` and `fchdir` move it. The tokenizer
@@ -14,7 +14,8 @@
 //! No ambient I/O: the parser reads only the supplied reader, through
 //! `NumberedLines` and the tokenizer.
 
-use super::tokenizer::{Call, Pid, SkipReason, Token, Tokenizer, is_exec};
+use super::ordering::Ordering;
+use super::tokenizer::{Call, Pid, SkipReason, Token, Tokenizer};
 use crate::parse::NumberedLines;
 use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
@@ -52,23 +53,17 @@ pub struct SkippedLine {
 
 /// Parses the `strace` log in `input`. A read failure surfaces as an `Err`
 /// item and ends the stream.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<Tokenizer<NumberedLines<R>>> {
+pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<Ordering<Tokenizer<NumberedLines<R>>>> {
     Parser {
-        tokens: Tokenizer::new(NumberedLines::new(input)),
+        tokens: Ordering::new(Tokenizer::new(NumberedLines::new(input))),
         initial_dir: context.working_dir.clone(),
         first_pid: None,
         directories: HashMap::new(),
-        waiting: HashMap::new(),
         ready: VecDeque::new(),
         warned_no_environment: false,
         finished: false,
     }
 }
-
-/// The most calls held for one process while its parent's `clone` has not
-/// returned. A child normally logs a few lines before that, so the limit only
-/// stops a log of a process that never gets a parent from growing the buffer.
-const MAX_WAITING_CALLS: usize = 4096;
 
 /// Folds the tokens (see [`super::tokenizer`]) into events. It tracks the
 /// working directory of each process; the lexical work is done below it.
@@ -78,10 +73,6 @@ pub struct Parser<I> {
     first_pid: Option<Pid>,
     /// `None` for a process whose directory is not known.
     directories: HashMap<Pid, Option<PathBuf>>,
-    /// Calls of a process not seen as a child yet, with their lines. With `-f`
-    /// the child can log before the parent's `clone` returns, so its calls
-    /// wait for that return.
-    waiting: HashMap<Pid, Vec<(usize, Call)>>,
     ready: VecDeque<Event>,
     warned_no_environment: bool,
     finished: bool,
@@ -110,10 +101,7 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<I> {
                     self.finished = true;
                     return Some(Err(error));
                 }
-                None => {
-                    self.finished = true;
-                    self.end_of_input();
-                }
+                None => self.finished = true,
                 Some(Ok((line, token))) => self.accept(line, token),
             }
         }
@@ -125,21 +113,6 @@ impl<I> Parser<I> {
         self.ready.push_back(Event::Skipped(SkippedLine { line, reason }));
     }
 
-    fn end_of_input(&mut self) {
-        let mut stranded: Vec<_> = self.waiting.drain().flat_map(|(_, calls)| calls).collect();
-        stranded.sort_by_key(|(line, _)| *line);
-        self.report_stranded(stranded);
-    }
-
-    /// Calls of a process whose directory never became known: a successful exec is skipped.
-    fn report_stranded(&mut self, calls: Vec<(usize, Call)>) {
-        for (line, call) in calls {
-            if is_exec(call.name()) && succeeded(call.result()) {
-                self.skip(line, SkipReason::UnknownDirectory);
-            }
-        }
-    }
-
     fn accept(&mut self, line: usize, token: Token) {
         match token {
             Token::FirstPid(pid) => {
@@ -149,9 +122,6 @@ impl<I> Parser<I> {
             Token::Call(call) => self.call(line, call),
             Token::Exit { pid } => {
                 self.directories.remove(&pid);
-                if let Some(calls) = self.waiting.remove(&pid) {
-                    self.report_stranded(calls);
-                }
             }
             Token::Skip(reason) => self.skip(line, reason),
         }
@@ -160,24 +130,11 @@ impl<I> Parser<I> {
     /// Handles one whole call. `line` is where the call began.
     fn call(&mut self, line: usize, call: Call) {
         let pid = call.pid;
-        let tracked = matches!(
-            call.name(),
-            "execve" | "execveat" | "chdir" | "fchdir" | "clone" | "clone3" | "fork" | "vfork"
-        );
-        if tracked && !self.directories.contains_key(&pid) {
-            let calls = self.waiting.entry(pid).or_default();
-            if calls.len() < MAX_WAITING_CALLS {
-                calls.push((line, call));
-            } else {
-                self.report_stranded(vec![(line, call)]);
-            }
-            return;
-        }
         let (arguments, result) = (call.arguments(), call.result());
         match call.name() {
             "execve" | "execveat" => self.exec(pid, line, call.name() == "execveat", arguments, result),
             "chdir" => {
-                if succeeded(result)
+                if call.succeeded()
                     && let Some(Ok((path, cut))) = Cursor::new(arguments).string()
                 {
                     // A shortened path names no directory: the process is lost.
@@ -185,22 +142,14 @@ impl<I> Parser<I> {
                 }
             }
             "fchdir" => {
-                if succeeded(result) {
+                if call.succeeded() {
                     self.change_directory(pid, descriptor_path(arguments));
                 }
             }
             "clone" | "clone3" | "fork" | "vfork" => {
-                let child = result
-                    .and_then(|result| result.split_whitespace().next())
-                    .and_then(|token| token.parse::<Pid>().ok());
-                if let Some(child) = child
-                    && child > 0
-                {
+                if let Some(child) = call.child_pid() {
                     let directory = self.directories.get(&pid).cloned().flatten();
                     self.directories.insert(child, directory);
-                    for (line, waiting) in self.waiting.remove(&child).unwrap_or_default() {
-                        self.call(line, waiting);
-                    }
                 }
             }
             _ => {}
@@ -251,10 +200,6 @@ impl<I> Parser<I> {
             environment: record.environment.unwrap_or_default(),
         }));
     }
-}
-
-fn succeeded(result: Option<&str>) -> bool {
-    result.and_then(|result| result.split_whitespace().next()) == Some("0")
 }
 
 /// The path behind a descriptor that `-y` decoded: `3</opt/dir>`.

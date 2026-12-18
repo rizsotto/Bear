@@ -83,6 +83,22 @@ impl Call {
     pub fn result(&self) -> Option<&str> {
         self.result_at.map(|at| self.text[at + 3..].trim())
     }
+
+    /// Whether the call returned `0`.
+    pub fn succeeded(&self) -> bool {
+        self.result().and_then(|result| result.split_whitespace().next()) == Some("0")
+    }
+
+    /// The pid of the child that a `clone`, `clone3`, `fork` or `vfork` returned.
+    pub fn child_pid(&self) -> Option<Pid> {
+        if !matches!(self.name(), "clone" | "clone3" | "fork" | "vfork") {
+            return None;
+        }
+        self.result()
+            .and_then(|result| result.split_whitespace().next())
+            .and_then(|token| token.parse::<Pid>().ok())
+            .filter(|child| *child > 0)
+    }
 }
 
 /// The start of a call that strace printed as unfinished.
