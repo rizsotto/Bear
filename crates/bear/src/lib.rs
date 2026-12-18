@@ -5,6 +5,5 @@ pub(crate) mod config;
 pub(crate) mod environment;
 pub mod modes;
 pub(crate) mod output;
-pub(crate) mod parse_sh;
-pub(crate) mod parse_strace;
+pub(crate) mod parse;
 pub(crate) mod path;

@@ -4,7 +4,7 @@
 //! compilation database out.
 //!
 //! See `specs/requirements/input-strace-log.md` for the contract. The
-//! parsing rules have unit tests in `crates/bear/src/parse_strace/parser.rs`;
+//! parsing rules have unit tests in `crates/bear/src/parse/strace/parser.rs`;
 //! these tests cover the mode's observable behavior. Logs hold Linux paths
 //! for the programs. Paths that name where the build ran are relative to the
 //! initial directory, so the tests hold on every host.

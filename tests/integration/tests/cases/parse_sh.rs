@@ -8,7 +8,7 @@
 //!
 //! See `specs/requirements/input-shell-text.md` for the
 //! contract; the crate-level unit tests in
-//! `crates/bear/src/parse_sh/interpreter.rs` cover the parsing rules
+//! `crates/bear/src/parse/sh/parser.rs` cover the parsing rules
 //! themselves, so these tests focus on the mode's observable behavior.
 
 use crate::fixtures::infrastructure::{CompilationEntryMatcher, compilation_entry};

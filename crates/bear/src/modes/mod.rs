@@ -670,7 +670,8 @@ mod impls {
     use crate::output::{
         AtomicFile, ExecutionEventDatabase, SerializationFormat, WriterCreationError, WriterError,
     };
-    use crate::{args, config, output, parse_sh, parse_strace};
+    use crate::parse::{sh as parse_sh, strace as parse_strace};
+    use crate::{args, config, output};
     use intercept_supervisor::Collector;
     use intercept_supervisor::{Outcome, SuperviseError};
     use semantic::{CompilerHints, ProgramMatcher};
