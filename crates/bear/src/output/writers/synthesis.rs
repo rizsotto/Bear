@@ -22,10 +22,10 @@
 //! [`HeaderCollector`].
 
 use crate::config::HeaderStrategy;
-use crate::lexical::lexical_normalize;
 use crate::output::SerializationError;
 use crate::output::clang::Entry;
 use crate::output::statistics::OutputStatistics;
+use crate::path::lexical_normalize;
 use semantic::{is_c_family_source, is_header_file, looks_like_a_source_file};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

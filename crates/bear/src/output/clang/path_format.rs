@@ -37,16 +37,15 @@
 //! path rewriter for every compiler, which is fragile and out of scope.
 
 use crate::config::PathResolver;
+use crate::path::{absolute_to, relative_to};
 use std::io;
-use std::path::{Path, PathBuf, absolute};
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum FormatError {
-    #[error("Path canonicalize failed: {0}")]
-    PathCanonicalize(#[from] io::Error),
-    #[error("Path {0} can't be relative to {1}")]
-    PathsCannotBeRelative(PathBuf, PathBuf),
+    #[error("Path resolution failed: {0}")]
+    Io(#[from] io::Error),
 }
 
 /// Function pointer for resolving a path. Parameters are `(base, path)`.
@@ -58,7 +57,7 @@ pub fn resolver_for(strategy: PathResolver) -> ResolveFn {
         PathResolver::AsIs => resolve_as_is,
         PathResolver::Canonical => resolve_canonical,
         PathResolver::Relative => resolve_relative,
-        PathResolver::Absolute => absolute_to,
+        PathResolver::Absolute => resolve_absolute,
     }
 }
 
@@ -66,13 +65,16 @@ fn resolve_as_is(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
     Ok(path.to_path_buf())
 }
 
+fn resolve_absolute(base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
+    Ok(absolute_to(base_for(base, path), path)?)
+}
+
 fn resolve_canonical(base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
-    Ok(strip_windows_extended_length_prefix(join_to_base(base, path).canonicalize()?))
+    Ok(strip_windows_extended_length_prefix(base_for(base, path).join(path).canonicalize()?))
 }
 
 fn resolve_relative(base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
-    let absolute = absolute_to(base, path)?;
-    relative_to(base, &absolute)
+    Ok(relative_to(base, &base_for(base, path).join(path))?)
 }
 
 /// Strip the Windows extended-length path prefix (`\\?\`) if present.
@@ -84,88 +86,11 @@ fn strip_windows_extended_length_prefix(path: PathBuf) -> PathBuf {
     if let Some(stripped) = s.strip_prefix(r"\\?\") { PathBuf::from(stripped) } else { path }
 }
 
-/// Compute the absolute path from the root directory if the path is relative.
-fn absolute_to(root: &Path, path: &Path) -> Result<PathBuf, FormatError> {
-    Ok(absolute(join_to_base(root, path))?)
-}
-
-/// Join a relative path to its base. The `directory` field is resolved with
-/// itself as the base; a relative working directory is relative to the
-/// directory Bear runs in, so joining it to itself would double it.
-fn join_to_base(base: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() || path == base { path.to_path_buf() } else { base.join(path) }
-}
-
-/// Compute the relative path from the root directory.
-fn relative_to(root: &Path, path: &Path) -> Result<PathBuf, FormatError> {
-    // Ensure both paths are absolute for consistent behavior
-    let abs_root = absolute(root)?;
-    let abs_path = absolute(path)?;
-
-    let mut root_components = abs_root.components();
-    let mut path_components = abs_path.components();
-
-    let mut remaining_root_components = Vec::new();
-    let mut remaining_path_components = Vec::new();
-
-    // Find the common prefix
-    loop {
-        let root_comp = root_components.next();
-        let path_comp = path_components.next();
-        match (root_comp, path_comp) {
-            (Some(root), Some(path)) if root != path => {
-                remaining_root_components.push(root);
-                remaining_root_components.extend(root_components);
-                remaining_path_components.push(path);
-                remaining_path_components.extend(path_components);
-                break;
-            }
-            (Some(root), None) => {
-                remaining_root_components.push(root);
-                remaining_root_components.extend(root_components);
-                break;
-            }
-            (None, Some(path)) => {
-                remaining_path_components.push(path);
-                remaining_path_components.extend(path_components);
-                break;
-            }
-            (None, None) => break,
-            _ => continue,
-        }
-    }
-
-    // Count remaining components in the root to determine how many `..` are needed
-    let mut result = PathBuf::new();
-    for _ in remaining_root_components {
-        result.push(std::path::Component::ParentDir);
-    }
-
-    // Add the remaining components of the path
-    for comp in remaining_path_components {
-        // if comp is a Prefix or RootDir, signal error
-        match comp {
-            std::path::Component::Normal(_) | std::path::Component::ParentDir => {
-                result.push(comp);
-            }
-            std::path::Component::CurDir => {
-                // Ignore this (should not happen since we are working with absolute paths)
-            }
-            _ => {
-                return Err(FormatError::PathsCannotBeRelative(abs_path, abs_root));
-            }
-        }
-    }
-
-    // When root and path are identical, the component walk leaves `result`
-    // empty. An empty path is not a valid JSON compilation database value
-    // (it fails entry validation downstream), so emit the POSIX "same
-    // directory" form instead.
-    if result.as_os_str().is_empty() {
-        result.push(std::path::Component::CurDir);
-    }
-
-    Ok(result)
+/// The base a path joins to. The `directory` field is resolved with itself
+/// as the base; a relative working directory is relative to the directory
+/// Bear runs in, so joining it to itself would double it.
+fn base_for<'a>(base: &'a Path, path: &Path) -> &'a Path {
+    if path == base { Path::new("") } else { base }
 }
 
 #[cfg(test)]
@@ -176,17 +101,6 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn test_relative_to_with_relative_paths() {
-        // Test that relative_to works correctly with relative input paths
-        let root = Path::new("./some/root");
-        let path = Path::new("./some/path/file.txt");
-
-        let result = relative_to(root, path);
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), PathBuf::from("../path/file.txt"));
-    }
-
-    #[test]
     fn test_path_resolver_as_is() {
         let resolve = resolver_for(PathResolver::AsIs);
         let base = PathBuf::from("/base");
@@ -194,53 +108,6 @@ mod tests {
 
         let result = resolve(&base, &path).unwrap();
         assert_eq!(result, path);
-    }
-
-    #[test]
-    fn test_absolute_to() {
-        // The test creates a temporary directory and a file in it.
-        // Then it verifies that the absolute path of the file is correct.
-        //
-        // E.g., `/tmp/tmpdir/file.txt` is the absolute path of the file,
-        // if `/tmp/tmpdir` is the root directory and `file.txt` is the file.
-        let root_dir = tempdir().unwrap();
-        let root_dir_path = root_dir.path().canonicalize().unwrap();
-
-        let file_path = root_dir_path.join("file.txt");
-        fs::write(&file_path, "content").unwrap();
-
-        let file_relative_path = PathBuf::from("file.txt");
-
-        let result = absolute_to(&root_dir_path, &file_relative_path).unwrap();
-        assert_eq!(result, file_path);
-
-        let result = absolute_to(&root_dir_path, &file_path).unwrap();
-        assert_eq!(result, file_path);
-    }
-
-    #[test]
-    fn test_relative_to() {
-        // The test creates two temporary directories and a file in the first one.
-        // Then it verifies that the relative path from the second directory to the file
-        // in the first directory is correct.
-        //
-        // E.g., `../tmpdir/file.txt` is the relative path to the file,
-        // if `/tmp/tmpdir2` is the root directory and `/tmp/tmpdir/file.txt` is the file.
-        let a_dir = tempdir().unwrap();
-        let a_dir_path = a_dir.path().canonicalize().unwrap();
-        let a_dir_name = a_dir_path.file_name().unwrap();
-
-        let file_path = a_dir_path.join("file.txt");
-        fs::write(&file_path, "content").unwrap();
-
-        let b_dir = tempdir().unwrap();
-        let b_dir_path = b_dir.path().canonicalize().unwrap();
-
-        let result = relative_to(&b_dir_path, &file_path).unwrap();
-        assert_eq!(result, PathBuf::from("..").join(a_dir_name).join("file.txt"));
-
-        let result = relative_to(&a_dir_path, &file_path).unwrap();
-        assert_eq!(result, PathBuf::from("file.txt"));
     }
 
     #[test]
@@ -282,9 +149,6 @@ mod tests {
         // rather than an empty path (an empty field fails Entry::validate).
         let temp_dir = tempdir().unwrap();
         let temp_path = temp_dir.path().canonicalize().unwrap();
-
-        let result = relative_to(&temp_path, &temp_path).unwrap();
-        assert_eq!(result, PathBuf::from("."));
 
         let resolve = resolver_for(PathResolver::Relative);
         let via_resolver = resolve(&temp_path, &temp_path).unwrap();
@@ -332,7 +196,7 @@ mod tests {
         // in, which for unit tests is the crate root, where `src` exists.
         let directory = Path::new("src");
         let cases = [
-            (PathResolver::Absolute, absolute(directory).unwrap()),
+            (PathResolver::Absolute, std::path::absolute(directory).unwrap()),
             (
                 PathResolver::Canonical,
                 strip_windows_extended_length_prefix(directory.canonicalize().unwrap()),

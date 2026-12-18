@@ -206,12 +206,12 @@ mod tests {
     }
 
     fn resolver_always_fails(_base: &Path, _path: &Path) -> Result<PathBuf, FormatError> {
-        Err(FormatError::PathCanonicalize(io::Error::other("test injected")))
+        Err(FormatError::Io(io::Error::other("test injected")))
     }
 
     fn resolver_fail_for_object_files(_base: &Path, path: &Path) -> Result<PathBuf, FormatError> {
         if path.extension() == Some(OsStr::new("o")) {
-            Err(FormatError::PathCanonicalize(io::Error::other("test injected")))
+            Err(FormatError::Io(io::Error::other("test injected")))
         } else {
             Ok(path.to_path_buf())
         }

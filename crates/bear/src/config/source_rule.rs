@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::lexical::lexical_normalize;
+use crate::path::lexical_normalize;
 use std::path::{Path, PathBuf};
 
 /// One item of `filter.sources.include` or `filter.sources.exclude`.

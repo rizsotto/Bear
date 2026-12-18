@@ -402,7 +402,7 @@ mod tests {
 
         let result = effective(&main, &origins);
 
-        let start = crate::lexical::lexical_normalize(dir.path());
+        let start = crate::path::lexical_normalize(dir.path());
         assert!(result.contains(&format!("    include: [{}]", start.join("src").display())), "{result}");
         assert!(result.contains(&format!("# relative paths start from: {}\n", start.display())), "{result}");
     }

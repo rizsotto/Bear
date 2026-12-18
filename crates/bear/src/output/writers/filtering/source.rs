@@ -22,9 +22,9 @@
 
 use super::Dropped;
 use crate::config::{MissingSources, SourceFilter, SourceRule};
-use crate::lexical::lexical_normalize;
 use crate::output::clang::Entry;
 use crate::output::statistics::OutputStatistics;
+use crate::path::lexical_normalize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

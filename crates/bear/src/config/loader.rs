@@ -3,7 +3,7 @@
 use super::source_rule::anchor;
 use super::validation::{Starts, ValidationError, validate_loaded};
 use super::{Main, Remap, SUPPORTED_SCHEMA_VERSION, SourceFilter, keys};
-use crate::lexical::lexical_normalize;
+use crate::path::lexical_normalize;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 

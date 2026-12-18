@@ -12,7 +12,7 @@
 //!
 //! No ambient I/O: the parser reads only the supplied reader.
 
-use crate::lexical::lexical_normalize;
+use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;

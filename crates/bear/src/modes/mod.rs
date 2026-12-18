@@ -1032,7 +1032,7 @@ mod impls {
             working_dir: if entry.directory.is_absolute() {
                 entry.directory.clone()
             } else {
-                crate::lexical::lexical_normalize(&base.join(&entry.directory))
+                crate::path::lexical_normalize(&base.join(&entry.directory))
             },
             environment: HashMap::new(),
         })

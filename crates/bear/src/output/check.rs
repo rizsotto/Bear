@@ -15,7 +15,7 @@ use super::writers::{
 };
 use super::{OutputStatistics, SerializationError, WriterCreationError};
 use crate::config;
-use crate::lexical::lexical_normalize;
+use crate::path::lexical_normalize;
 use semantic::{ProgramMatcher, Recognized, Role};
 use std::sync::{Arc, Mutex};
 
