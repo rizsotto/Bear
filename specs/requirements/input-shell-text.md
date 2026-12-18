@@ -1,6 +1,6 @@
 ---
 title: Compilation database from shell command text
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -161,10 +161,12 @@ environment: that may belong to another machine than the build.
 - A command's words use the names as they were before its own leading
   `VAR=value` words apply. Those words are read left to right, and each
   can use the ones before it. They apply to that command only.
-- `unset NAME`, `read NAME` and `export`, `readonly` or `local` with
-  `NAME=value` make the name unknown, also when the command is skipped.
-  `.`, `source` and `eval` make every name unknown, and so does a name
-  list that does not resolve (`unset $X`).
+- `unset NAME`, `read NAME` and `export`, `readonly`, `local`, `declare`
+  or `typeset` with `NAME=value` make the name unknown, also when the
+  command is skipped. `.`, `source` and `eval` make every name unknown,
+  and so does a name list that does not resolve (`unset $X`). So does a
+  command that starts with `printf -v`, `getopts`, `let`, `mapfile`,
+  `readarray`, `command` or `builtin`, also when the command is skipped.
 - Every name becomes unknown on a skipped line, on a make marker, on
   `pushd` and `popd`, and after a function definition. After a function
   definition, no name resolves for the rest of the input.
@@ -315,6 +317,13 @@ environment: that may belong to another machine than the build.
   **when** the mode parses them, **then** the last line is skipped. The
   same holds after `. ./env.sh`, `source env.sh`, `eval "..."` and
   `unset $X`, for any name.
+- **Given** `CC=gcc`, then `declare CC=clang` (or `typeset CC=clang`),
+  then `$CC -c a.c`, **when** the mode parses them, **then** the last
+  line is skipped.
+- **Given** `CC=gcc`, then `command export CC=x`, then `$CC -c a.c`,
+  **when** the mode parses them, **then** the last line is skipped. The
+  same holds after a line that starts with `printf -v`, `getopts`,
+  `let`, `mapfile`, `readarray` or `builtin`.
 - **Given** `CC=gcc`, then a skipped line such as
   `for CC in a b; do :; done`, then `$CC -c a.c`, **when** the mode
   parses them, **then** the last line is skipped. The same holds after a
