@@ -9,6 +9,13 @@
 //! `clone3`, `fork` and `vfork` make a pid known. A held call is released
 //! right after the `clone` that names its pid.
 //!
+//! The held calls of all processes together are capped. Over the cap, the
+//! process with the most held calls is marked lost: its held calls are
+//! reported at once and freed, and its later calls are reported the same way.
+//! A lost process is never released, not even by a `clone` that names it:
+//! replaying calls with some of them dropped gives a wrong directory. It
+//! leaves the lost set on its exit.
+//!
 //! A process that exits with held calls, or a log that ends with them, never
 //! got a parent: a held exec that succeeded is reported as an
 //! [`SkipReason::UnknownDirectory`] skip. On an exit the skips come before the
@@ -22,9 +29,9 @@ use super::tokenizer::{Call, Pid, SkipReason, Token, is_exec};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 
-/// The most calls held for one process while its parent's `clone` has not
+/// The most calls held for all processes while their parents' `clone` has not
 /// returned. A child normally logs a few lines before that, so the limit only
-/// stops a log of a process that never gets a parent from growing the buffer.
+/// stops the logs of processes that never get a parent from growing the buffer.
 const MAX_WAITING_CALLS: usize = 4096;
 
 pub struct Ordering<I> {
@@ -32,16 +39,28 @@ pub struct Ordering<I> {
     known: HashSet<Pid>,
     /// Calls of a process not seen as a child yet, with their lines.
     waiting: HashMap<Pid, Vec<(usize, Call)>>,
+    /// The number of calls in `waiting`, over all processes.
+    held: usize,
+    max_held: usize,
+    /// Processes that overflowed the cap: their calls are reported, never held.
+    lost: HashSet<Pid>,
     ready: VecDeque<(usize, Token)>,
     finished: bool,
 }
 
 impl<I> Ordering<I> {
     pub fn new(tokens: I) -> Self {
+        Self::with_limit(tokens, MAX_WAITING_CALLS)
+    }
+
+    fn with_limit(tokens: I, max_held: usize) -> Self {
         Self {
             tokens,
             known: HashSet::new(),
             waiting: HashMap::new(),
+            held: 0,
+            max_held,
+            lost: HashSet::new(),
             ready: VecDeque::new(),
             finished: false,
         }
@@ -99,7 +118,9 @@ impl<I> Ordering<I> {
             Token::Call(call) => self.call(line, call),
             Token::Exit { pid } => {
                 self.known.remove(&pid);
+                self.lost.remove(&pid);
                 if let Some(calls) = self.waiting.remove(&pid) {
+                    self.held -= calls.len();
                     self.report_stranded(calls);
                 }
                 self.ready.push_back((line, Token::Exit { pid }));
@@ -114,16 +135,33 @@ impl<I> Ordering<I> {
             call.name(),
             "execve" | "execveat" | "chdir" | "fchdir" | "clone" | "clone3" | "fork" | "vfork"
         );
+        if tracked && self.lost.contains(&call.pid) {
+            self.report_stranded(vec![(line, call)]);
+            return;
+        }
         if tracked && !self.known.contains(&call.pid) {
-            let calls = self.waiting.entry(call.pid).or_default();
-            if calls.len() < MAX_WAITING_CALLS {
-                calls.push((line, call));
-            } else {
-                self.report_stranded(vec![(line, call)]);
+            self.waiting.entry(call.pid).or_default().push((line, call));
+            self.held += 1;
+            if self.held > self.max_held {
+                self.lose_the_largest();
             }
             return;
         }
         self.pass(line, call);
+    }
+
+    /// Marks the process with the most held calls as lost and reports its calls.
+    fn lose_the_largest(&mut self) {
+        let Some((&pid, _)) =
+            self.waiting.iter().max_by_key(|(pid, calls)| (calls.len(), std::cmp::Reverse(**pid)))
+        else {
+            return;
+        };
+        let mut calls = self.waiting.remove(&pid).unwrap_or_default();
+        self.held -= calls.len();
+        self.lost.insert(pid);
+        calls.sort_by_key(|(line, _)| *line);
+        self.report_stranded(calls);
     }
 
     /// Sends a call of a known process on, then releases the calls of the child it names.
@@ -131,8 +169,13 @@ impl<I> Ordering<I> {
         let child = call.child_pid();
         self.ready.push_back((line, Token::Call(call)));
         if let Some(child) = child {
+            if self.lost.contains(&child) {
+                return;
+            }
             self.known.insert(child);
-            for (line, held) in self.waiting.remove(&child).unwrap_or_default() {
+            let released = self.waiting.remove(&child).unwrap_or_default();
+            self.held -= released.len();
+            for (line, held) in released {
                 self.pass(line, held);
             }
         }
@@ -265,17 +308,85 @@ mod tests {
         assert_eq!(result, expected);
     }
 
+    fn order_with_limit(tokens: Vec<(usize, Token)>, limit: usize) -> Vec<(usize, Token)> {
+        Ordering::with_limit(tokens.into_iter().map(Ok), limit).map(|item| item.unwrap()).collect()
+    }
+
     #[test]
-    fn a_call_over_the_cap_of_a_process_is_reported_at_once() {
+    fn many_processes_holding_a_few_calls_stay_under_the_cap() {
+        let mut tokens = vec![(0, Token::FirstPid(1))];
+        tokens.extend((0..100).map(|i| (i * 2 + 1, exec(1000 + i as Pid))));
+        tokens.extend((0..100).map(|i| (i * 2 + 2, exec(1000 + i as Pid))));
+        tokens.push((300, clone(1, 1000)));
+
+        let result = order_with_limit(tokens, 200);
+
+        assert_eq!(result.len(), 4 + 198);
+        assert_eq!(result[1], (300, clone(1, 1000)));
+        assert!(result[..4].iter().all(|(_, token)| *token != unknown_directory()));
+        assert!(result[4..].iter().all(|(_, token)| *token == unknown_directory()));
+    }
+
+    #[test]
+    fn a_flooding_process_is_lost_and_others_are_still_released() {
+        let mut tokens = vec![(0, Token::FirstPid(100)), (1, exec(300))];
+        tokens.extend((2..=5).map(|line| (line, exec(200))));
+        tokens.push((6, clone(100, 300)));
+
+        let result = order_with_limit(tokens, 4);
+
+        let expected = vec![
+            (0, Token::FirstPid(100)),
+            (2, unknown_directory()),
+            (3, unknown_directory()),
+            (4, unknown_directory()),
+            (5, unknown_directory()),
+            (6, clone(100, 300)),
+            (1, exec(300)),
+        ];
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn a_lost_process_is_not_released_by_a_clone() {
         let mut tokens = vec![(0, Token::FirstPid(100))];
-        tokens.extend((1..=MAX_WAITING_CALLS + 1).map(|line| (line, exec(200))));
+        tokens.extend((1..=3).map(|line| (line, exec(200))));
+        tokens.push((4, clone(100, 200)));
+        tokens.push((5, exec(200)));
 
-        let result = order(tokens);
+        let result = order_with_limit(tokens, 2);
 
-        assert_eq!(result.len(), MAX_WAITING_CALLS + 2);
-        assert_eq!(result[1], (MAX_WAITING_CALLS + 1, unknown_directory()));
-        let lines: Vec<usize> = result[2..].iter().map(|(line, _)| *line).collect();
-        assert_eq!(lines, (1..=MAX_WAITING_CALLS).collect::<Vec<_>>());
+        let expected = vec![
+            (0, Token::FirstPid(100)),
+            (1, unknown_directory()),
+            (2, unknown_directory()),
+            (3, unknown_directory()),
+            (4, clone(100, 200)),
+            (5, unknown_directory()),
+        ];
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn a_lost_process_is_forgotten_on_its_exit() {
+        let mut tokens = vec![(0, Token::FirstPid(100))];
+        tokens.extend((1..=3).map(|line| (line, exec(200))));
+        tokens.push((4, Token::Exit { pid: 200 }));
+        tokens.push((5, clone(100, 200)));
+        tokens.push((6, exec(200)));
+
+        let result = order_with_limit(tokens, 2);
+
+        let expected = vec![
+            (0, Token::FirstPid(100)),
+            (1, unknown_directory()),
+            (2, unknown_directory()),
+            (3, unknown_directory()),
+            (4, Token::Exit { pid: 200 }),
+            (5, clone(100, 200)),
+            (6, exec(200)),
+        ];
+        assert_eq!(result, expected);
     }
 
     #[test]
