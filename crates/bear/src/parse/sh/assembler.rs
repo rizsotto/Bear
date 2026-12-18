@@ -88,6 +88,10 @@ pub struct Assembler<'a, I> {
     base_environment: &'a HashMap<String, String>,
     /// The line of the last skip reported: a line is reported once.
     last_reported: Option<usize>,
+    /// The line the outermost open `{` is on, and whether a skip was
+    /// reported on it. An open group at end of input reports that line
+    /// only when it was not reported already.
+    open_brace: Option<(usize, bool)>,
     /// Names with a fully known value, set earlier in the input.
     variables: HashMap<String, String>,
     /// Set by an assignment to `IFS`: from then on word splitting is
@@ -110,6 +114,7 @@ impl<'a, I> Assembler<'a, I> {
             initial_working_dir: context.working_dir.clone(),
             base_environment: &context.environment,
             last_reported: None,
+            open_brace: None,
             variables: HashMap::new(),
             splitting_unknown: false,
             resolving_stopped: false,
@@ -149,6 +154,10 @@ impl<I> Assembler<'_, I> {
                 self.report(line, reason)
             }
             Unit::Command { assignments, words } => self.command(line, assignments, words),
+            Unit::OpenBrace => {
+                self.open_brace = Some((line, false));
+                None
+            }
             Unit::Assignment(name, value) => {
                 self.assign(name, &value);
                 None
@@ -278,6 +287,12 @@ impl<I> Assembler<'_, I> {
         if self.last_reported == Some(line) {
             return None;
         }
+        if reason == SkipReason::UnbalancedBrace && self.open_brace == Some((line, true)) {
+            return None;
+        }
+        if let Some((open_line, reported)) = &mut self.open_brace {
+            *reported |= *open_line == line;
+        }
         self.last_reported = Some(line);
         Some(Event::Skipped(SkippedLine { line, reason }))
     }
@@ -358,6 +373,10 @@ impl<I> Assembler<'_, I> {
                 std::mem::swap(&mut self.current, &mut self.previous);
                 (self.current == Directory::Unknown).then_some(SkipReason::UnsupportedCd)
             }
+            Ok(text) if text.starts_with(['-', '~']) => {
+                self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
+                Some(SkipReason::UnsupportedCd)
+            }
             Ok(text) => {
                 let next = self.current.go(&text);
                 self.previous = std::mem::replace(&mut self.current, next);
@@ -379,7 +398,7 @@ impl<I> Assembler<'_, I> {
             return Some(SkipReason::UnsupportedCd);
         };
         match self.directory_word(target) {
-            Ok(text) if text.starts_with(['-', '+']) => {
+            Ok(text) if text.starts_with(['-', '+', '~']) => {
                 self.current = Directory::Unknown;
                 Some(SkipReason::UnsupportedCd)
             }
@@ -981,11 +1000,16 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn a_skipped_builtin_still_updates_the_table() {
-        let units = vec![assign("CC", "gcc"), command_of(vec![literal("unset"), param("X", false)])];
+        let units = vec![
+            assign("CC", "gcc"),
+            command_of(vec![literal("unset"), param("X", false), literal("CC")]),
+            command_of(vec![param("CC", false), literal("a.c")]),
+        ];
 
         let result = run(units);
 
         assert_eq!(skipped(&result[0]), (2, SkipReason::ParameterExpansion));
+        assert_eq!(skipped(&result[1]), (3, SkipReason::ParameterExpansion));
     }
 
     // Requirements: input-shell-text

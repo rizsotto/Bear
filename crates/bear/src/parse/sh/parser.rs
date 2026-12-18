@@ -56,6 +56,10 @@ pub enum Unit {
     /// process (after `&&`, `||` or `|`, before `|` or `&`, or inside a
     /// group): the name is no longer known.
     Unset(String),
+    /// A `{` opened a group while none was open. The assembler uses it to
+    /// tell whether the line was already reported when the group is still
+    /// open at end of input.
+    OpenBrace,
     /// A line skip: the rest of the line is drained, so no further skip or
     /// command follows on it.
     Skip(SkipReason),
@@ -80,13 +84,13 @@ pub struct ShellParser<I> {
     /// blank lines came since. It survives a newline: `a &&` then a
     /// line break goes on in `sh`.
     before: Option<Separator>,
-    /// Opening physical lines of `{` groups currently open, innermost
-    /// last. A `{ ...; }` group runs in the current shell, so it needs no
-    /// state snapshot. The stack only tracks nesting depth so a `}`
-    /// with no matching `{`, and a `{` still open at end of input, are
-    /// caught as unbalanced braces. Persists across lines: groups may
-    /// span newlines.
-    open_braces: Vec<usize>,
+    /// How many `{` groups are open, and the line the outermost opened
+    /// on. A `{ ...; }` group runs in the current shell, so it needs no
+    /// state snapshot. They only catch a `}` with no matching `{`, and a
+    /// `{` still open at end of input, as unbalanced braces. Persists
+    /// across lines: groups may span newlines.
+    open_braces: usize,
+    first_open_line: usize,
     /// Set when the token stream ended or a read error was yielded.
     finished: bool,
 }
@@ -101,7 +105,8 @@ impl<I> ShellParser<I> {
             words: Vec::new(),
             command_line: 0,
             before: None,
-            open_braces: Vec::new(),
+            open_braces: 0,
+            first_open_line: 0,
             finished: false,
         }
     }
@@ -129,7 +134,8 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for ShellParser<I>
                     // already emitted (best-effort), so flag the imbalance
                     // loudly against the earliest still-open `{` rather
                     // than retract them.
-                    if let Some(&line) = self.open_braces.first() {
+                    if self.open_braces > 0 {
+                        let line = self.first_open_line;
                         self.ready.push_back((line, Unit::Skip(SkipReason::UnbalancedBrace)));
                     }
                 }
@@ -195,10 +201,16 @@ impl<I> ShellParser<I> {
         self.assignments.clear();
         if text == "{" {
             if !self.draining {
-                self.open_braces.push(line);
+                if self.open_braces == 0 {
+                    self.first_open_line = line;
+                    self.ready.push_back((line, Unit::OpenBrace));
+                }
+                self.open_braces += 1;
             }
-        } else if self.open_braces.pop().is_none() {
+        } else if self.open_braces == 0 {
             self.skip_line(line, SkipReason::UnbalancedBrace);
+        } else {
+            self.open_braces -= 1;
         }
     }
 
@@ -227,6 +239,10 @@ impl<I> ShellParser<I> {
                 self.assignments.push(assignment);
                 return;
             }
+            if let Some(name) = unreadable_assignment_name(&word) {
+                self.ready.push_back((line, Unit::Unset(name)));
+                return;
+            }
             if let Some(text) = word.literal() {
                 if KEYWORDS.contains(&text.as_str()) {
                     self.skip_line(line, SkipReason::Keyword);
@@ -237,6 +253,10 @@ impl<I> ShellParser<I> {
                     return;
                 }
             }
+        }
+        let after_prefix_keyword = matches!(self.words.as_slice(), [first] if matches!(first.literal().as_deref(), Some("!" | "time")));
+        if after_prefix_keyword && let Some((name, _)) = split_assignment(&word) {
+            self.ready.push_back((line, Unit::Unset(name)));
         }
         self.words.push(word);
     }
@@ -260,7 +280,7 @@ impl<I> ShellParser<I> {
         }
         let conditional = matches!(before, Some(Separator::And | Separator::Or | Separator::Pipe))
             || matches!(after, Some(Separator::Pipe | Separator::Background))
-            || !self.open_braces.is_empty();
+            || self.open_braces > 0;
         for (name, value) in assignments {
             let unit = if conditional { Unit::Unset(name) } else { Unit::Assignment(name, value) };
             self.ready.push_back((line, unit));
@@ -272,6 +292,26 @@ impl<I> ShellParser<I> {
 /// definition (`f() {`).
 fn is_function_head(text: &str) -> bool {
     text.strip_suffix("()").is_some_and(|name| !name.is_empty())
+}
+
+/// The name of a `NAME+=value` or `NAME[index]=value` word. Bear does not
+/// track what these store, so the name becomes unknown.
+fn unreadable_assignment_name(word: &Word) -> Option<String> {
+    use super::tokenizer::Part;
+    let mut text = String::new();
+    for part in &word.0 {
+        match part {
+            Part::Literal(piece) | Part::Glob(piece) => text.push_str(piece),
+            _ => break,
+        }
+    }
+    let head = &text[..text.find('=')?];
+    let name = head.strip_suffix('+').or_else(|| head.split_once('[').map(|(name, _)| name))?;
+    let mut chars = name.chars();
+    let start = chars.next()?;
+    let valid =
+        (start.is_ascii_alphabetic() || start == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    valid.then(|| name.to_string())
 }
 
 /// Splits a word into a `(name, value)` assignment pair when it looks like
@@ -456,7 +496,7 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, assignment("CC", "x"))]);
+        assert_eq!(result, vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (2, assignment("CC", "x"))]);
     }
 
     // Requirements: input-shell-text
@@ -519,7 +559,10 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Subshell))]);
+        assert_eq!(
+            result,
+            vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Subshell))]
+        );
     }
 
     // Requirements: input-shell-text
@@ -570,7 +613,7 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
+        assert_eq!(result, vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
     }
 
     // Requirements: input-shell-text
@@ -580,7 +623,7 @@ mod layer_tests {
         let left_open = units(vec![(2, word("{")), (2, Token::Newline)]);
 
         assert_eq!(stray_close, vec![(3, Unit::Skip(SkipReason::UnbalancedBrace))]);
-        assert_eq!(left_open, vec![(2, Unit::Skip(SkipReason::UnbalancedBrace))]);
+        assert_eq!(left_open, vec![(2, Unit::OpenBrace), (2, Unit::Skip(SkipReason::UnbalancedBrace))]);
     }
 }
 
@@ -1852,5 +1895,79 @@ mod tests {
         let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/abs", &[])]);
+    }
+
+    fn lines_of(result: &Interpretation) -> Vec<usize> {
+        result.skipped.iter().map(|s| s.line).collect()
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_the_table_never_sees_makes_the_name_unknown() {
+        let cases = [
+            "F=-O2\nF+=-g\ngcc $F -c a.c",
+            "CC=cc\nCC[0]=gcc\n$CC -c a.c",
+            "CC=gcc\ntrue |& CC=clang\n$CC -c a.c",
+            "CC=gcc\n! CC=clang\n$CC -c a.c",
+            "CC=gcc\ntime CC=clang\n$CC -c a.c",
+        ];
+
+        for input in cases {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert!(
+                result.executions.iter().all(|e| !e.arguments.contains(&"a.c".to_string())),
+                "{input:?}: {:?}",
+                result.executions
+            );
+            assert_eq!(
+                result.skipped.last().map(|s| s.reason),
+                Some(SkipReason::ParameterExpansion),
+                "{input:?}"
+            );
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_open_group_is_reported_once_when_other_lines_were_reported_after_it() {
+        let input = "{ echo $X\necho $Y\ngcc -c a.c";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(lines_of(&result), vec![1, 2]);
+        assert_eq!(result.executions.len(), 1);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_cd_form_that_needs_the_shell_makes_the_directory_unknown() {
+        for cd in ["cd -P /x", "cd ~/src", "pushd ~/x"] {
+            let input = format!("{cd}\ngcc -c a.c");
+
+            let result = interpret(&input, &context("/build", &[]));
+
+            assert!(result.executions.is_empty(), "{input:?}");
+            let reasons: Vec<_> = result.skipped.iter().map(|s| s.reason).collect();
+            assert_eq!(reasons, vec![SkipReason::UnsupportedCd, SkipReason::UnknownDirectory], "{input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_subshell_line_gives_nothing_even_before_the_subshell() {
+        let result = interpret("gcc -c a.c; (cd x; gcc -c b.c)", &context("/build", &[]));
+
+        assert!(result.executions.is_empty());
+        assert_eq!(lines_of(&result), vec![1]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn pushd_leaves_the_previous_directory_for_cd_dash() {
+        let result = interpret("cd /a\npushd /b\ncd -\ngcc -c x.c", &context("/build", &[]));
+
+        assert!(result.skipped.is_empty());
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "x.c"], "/build", &[])]);
     }
 }

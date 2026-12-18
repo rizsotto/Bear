@@ -372,6 +372,12 @@ impl LineScanner<'_> {
                 }
                 '&' | '|' => {
                     self.advance();
+                    // `|&` is bash's pipe of both streams: one pipe.
+                    if c == '|' && self.peek() == Some('&') {
+                        self.advance();
+                        self.separator(Separator::Pipe);
+                        continue;
+                    }
                     let doubled = self.peek() == Some(c);
                     if doubled {
                         self.advance();
