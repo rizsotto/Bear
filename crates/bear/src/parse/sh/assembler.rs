@@ -9,8 +9,9 @@
 //!
 //! A command becomes an event the moment it arrives; nothing is held back.
 //! A command Bear cannot read in full is skipped alone: one with a
-//! parameter expansion or a substitution (no variable is known yet), or a
-//! glob in the executable. A directory Bear cannot follow is `Unknown`, and
+//! parameter expansion whose name is not known, a substitution, or a
+//! glob in the executable. The variable table holds only names whose
+//! value is fully known, and anything doubtful makes a name unknown. A directory Bear cannot follow is `Unknown`, and
 //! every command that would give an execution is skipped until a `cd`,
 //! `pushd` or `popd` makes it known again.
 
@@ -42,6 +43,10 @@ pub struct SkippedLine {
     pub line: usize,
     pub reason: SkipReason,
 }
+
+/// The most names the variable table keeps. A name over the cap becomes
+/// unknown instead.
+const MAX_VARIABLES: usize = 1024;
 
 /// A working directory, or the fact that Bear cannot tell which.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +87,14 @@ pub struct Assembler<'a, I> {
     base_environment: &'a HashMap<String, String>,
     /// The line of the last skip reported: a line is reported once.
     last_reported: Option<usize>,
+    /// Names with a fully known value, set earlier in the input.
+    variables: HashMap<String, String>,
+    /// Set by an assignment to `IFS`: from then on word splitting is
+    /// unknown, and an unquoted expansion skips its command.
+    splitting_unknown: bool,
+    /// Set after a function definition: a call can change any name, so
+    /// nothing resolves for the rest of the input.
+    resolving_stopped: bool,
     /// Set when the unit stream ended or a read error was yielded.
     finished: bool,
 }
@@ -96,6 +109,9 @@ impl<'a, I> Assembler<'a, I> {
             initial_working_dir: context.working_dir.clone(),
             base_environment: &context.environment,
             last_reported: None,
+            variables: HashMap::new(),
+            splitting_unknown: false,
+            resolving_stopped: false,
             finished: false,
         }
     }
@@ -126,8 +142,128 @@ impl<I: Iterator<Item = io::Result<(usize, Unit)>>> Iterator for Assembler<'_, I
 impl<I> Assembler<'_, I> {
     fn accept(&mut self, line: usize, unit: Unit) -> Option<Event> {
         match unit {
-            Unit::Skip(reason) => self.report(line, reason),
+            Unit::Skip(reason) => {
+                self.variables.clear();
+                self.resolving_stopped |= reason == SkipReason::FunctionDefinition;
+                self.report(line, reason)
+            }
             Unit::Command { assignments, words } => self.command(line, assignments, words),
+            Unit::Assignment(name, value) => {
+                self.assign(name, &value);
+                None
+            }
+            Unit::Unset(name) => {
+                self.forget(&name);
+                None
+            }
+        }
+    }
+
+    /// Stores the value when every part of it is known, else forgets the
+    /// name. Over the cap, a new name is forgotten too.
+    fn assign(&mut self, name: String, value: &Word) {
+        match self.value(value, &HashMap::new()) {
+            Ok(text) if self.variables.contains_key(&name) || self.variables.len() < MAX_VARIABLES => {
+                self.splitting_unknown |= name == "IFS";
+                self.variables.insert(name, text);
+            }
+            _ => self.forget(&name),
+        }
+    }
+
+    fn forget(&mut self, name: &str) {
+        self.splitting_unknown |= name == "IFS";
+        self.variables.remove(name);
+    }
+
+    fn lookup<'s>(&'s self, name: &str, overlay: &'s HashMap<String, String>) -> Option<&'s str> {
+        if self.resolving_stopped {
+            return None;
+        }
+        overlay.get(name).or_else(|| self.variables.get(name)).map(String::as_str)
+    }
+
+    /// The text of an assignment value: no splitting happens, and a glob
+    /// is plain text. `overlay` holds the names set earlier in the same
+    /// command.
+    fn value(&self, word: &Word, overlay: &HashMap<String, String>) -> Result<String, SkipReason> {
+        let mut text = String::new();
+        for part in &word.0 {
+            match part {
+                Part::Literal(literal) | Part::Glob(literal) => text.push_str(literal),
+                Part::Parameter { name, .. } => {
+                    text.push_str(self.lookup(name, overlay).ok_or(SkipReason::ParameterExpansion)?)
+                }
+                Part::Substitution => return Err(SkipReason::CommandSubstitution),
+            }
+        }
+        Ok(text)
+    }
+
+    /// The words one command word becomes. An unquoted expansion that is
+    /// the whole word splits on whitespace, so it can give several words,
+    /// or none. Next to other text it must not have whitespace to split
+    /// on. An unquoted value with a glob character is refused, and so is
+    /// any unquoted expansion once `IFS` was assigned.
+    fn expand(&self, word: &Word, executable: bool) -> Result<Vec<String>, SkipReason> {
+        let no_overlay = HashMap::new();
+        let whole = word.0.len() == 1;
+        let mut text = String::new();
+        for part in &word.0 {
+            match part {
+                Part::Literal(literal) => text.push_str(literal),
+                Part::Glob(_) if executable => return Err(SkipReason::GlobInExecutable),
+                Part::Glob(literal) => text.push_str(literal),
+                Part::Substitution => return Err(SkipReason::CommandSubstitution),
+                Part::Parameter { name, quoted } => {
+                    let value = self.lookup(name, &no_overlay).ok_or(SkipReason::ParameterExpansion)?;
+                    if *quoted {
+                        text.push_str(value);
+                        continue;
+                    }
+                    let refused = self.splitting_unknown
+                        || value.contains(['*', '?', '['])
+                        || (!whole && value.contains(char::is_whitespace));
+                    if refused {
+                        return Err(SkipReason::ParameterExpansion);
+                    }
+                    if whole {
+                        return Ok(value.split_whitespace().map(str::to_string).collect());
+                    }
+                    text.push_str(value);
+                }
+            }
+        }
+        Ok(vec![text])
+    }
+
+    /// Acts on the builtins that change what Bear knows. It runs before
+    /// any skip rule, so a command that is skipped still counts.
+    fn apply_builtin(&mut self, words: &[Word]) {
+        let Some(first) = words[0].literal() else { return };
+        let arguments = &words[1..];
+        match first.as_str() {
+            "." | "source" | "eval" => self.variables.clear(),
+            "unset" | "read" => {
+                for argument in arguments {
+                    match argument.literal() {
+                        Some(name) => self.forget(&name),
+                        None => self.variables.clear(),
+                    }
+                }
+            }
+            "export" | "readonly" | "local" => {
+                for argument in arguments {
+                    match argument.0.first() {
+                        Some(Part::Literal(head)) if head.contains('=') => {
+                            self.forget(head.split('=').next().unwrap_or_default());
+                        }
+                        _ if argument.literal().is_some() => {}
+                        _ => self.variables.clear(),
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -144,10 +280,17 @@ impl<I> Assembler<'_, I> {
     /// unless they leave it unknown (they are shell builtins that never
     /// reach `exec()`); everything else becomes an execution, or a skip.
     fn command(&mut self, line: usize, assignments: Vec<(String, Word)>, words: Vec<Word>) -> Option<Event> {
+        self.apply_builtin(&words);
         let reason = match words[0].literal().as_deref() {
             Some("cd") => self.apply_cd(&words),
-            Some("pushd") => self.apply_pushd(&words),
-            Some("popd") => self.apply_popd(&words),
+            Some("pushd") => {
+                self.variables.clear();
+                self.apply_pushd(&words)
+            }
+            Some("popd") => {
+                self.variables.clear();
+                self.apply_popd(&words)
+            }
             _ => return self.execution(line, assignments, words),
         };
         match (reason, &self.current) {
@@ -163,17 +306,28 @@ impl<I> Assembler<'_, I> {
         assignments: Vec<(String, Word)>,
         words: Vec<Word>,
     ) -> Option<Event> {
-        let in_assignments = assignments.iter().find_map(|(_, value)| unresolved(value, false));
-        let in_words = || words.iter().enumerate().find_map(|(i, word)| unresolved(word, i == 0));
-        if let Some(reason) = in_assignments.or_else(in_words) {
-            return self.report(line, reason);
+        let mut overlay = HashMap::new();
+        for (name, value) in assignments {
+            match self.value(&value, &overlay) {
+                Ok(text) => overlay.insert(name, text),
+                Err(reason) => return self.report(line, reason),
+            };
+        }
+        let mut arguments = Vec::new();
+        for (index, word) in words.iter().enumerate() {
+            match self.expand(word, index == 0) {
+                Ok(expanded) => arguments.extend(expanded),
+                Err(reason) => return self.report(line, reason),
+            }
         }
         let Directory::Known(working_dir) = &self.current else {
             return self.report(line, SkipReason::UnknownDirectory);
         };
+        if arguments.is_empty() {
+            return None;
+        }
         let mut environment = self.base_environment.clone();
-        environment.extend(assignments.into_iter().map(|(name, value)| (name, value.text())));
-        let arguments: Vec<String> = words.iter().map(Word::text).collect();
+        environment.extend(overlay);
         Some(Event::Execution(intercept::Execution {
             executable: PathBuf::from(&arguments[0]),
             arguments,
@@ -193,19 +347,19 @@ impl<I> Assembler<'_, I> {
             self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
             return Some(SkipReason::UnsupportedCd);
         };
-        match target.literal().as_deref() {
-            Some("-") => {
+        match self.directory_word(target) {
+            Ok(text) if text == "-" => {
                 std::mem::swap(&mut self.current, &mut self.previous);
                 (self.current == Directory::Unknown).then_some(SkipReason::UnsupportedCd)
             }
-            Some(text) => {
-                let next = self.current.go(text);
+            Ok(text) => {
+                let next = self.current.go(&text);
                 self.previous = std::mem::replace(&mut self.current, next);
                 None
             }
-            None => {
+            Err(reason) => {
                 self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
-                Some(unresolved(target, false).unwrap_or(SkipReason::UnsupportedCd))
+                Some(reason)
             }
         }
     }
@@ -218,20 +372,30 @@ impl<I> Assembler<'_, I> {
             self.current = Directory::Unknown;
             return Some(SkipReason::UnsupportedCd);
         };
-        match target.literal().as_deref() {
-            Some(text) if text.starts_with(['-', '+']) => {
+        match self.directory_word(target) {
+            Ok(text) if text.starts_with(['-', '+']) => {
                 self.current = Directory::Unknown;
                 Some(SkipReason::UnsupportedCd)
             }
-            Some(text) => {
-                let next = self.current.go(text);
+            Ok(text) => {
+                let next = self.current.go(&text);
                 self.stack.push(std::mem::replace(&mut self.current, next));
                 None
             }
-            None => {
+            Err(reason) => {
                 self.stack.push(std::mem::replace(&mut self.current, Directory::Unknown));
-                Some(unresolved(target, false).unwrap_or(SkipReason::UnsupportedCd))
+                Some(reason)
             }
+        }
+    }
+
+    /// The directory a word names: one fully known text with no glob.
+    /// Otherwise the reason it cannot be followed.
+    fn directory_word(&self, word: &Word) -> Result<String, SkipReason> {
+        let has_glob = word.0.iter().any(|part| matches!(part, Part::Glob(_)));
+        match self.expand(word, false)?.as_slice() {
+            [text] if !has_glob => Ok(text.clone()),
+            _ => Err(SkipReason::UnsupportedCd),
         }
     }
 
@@ -246,17 +410,6 @@ impl<I> Assembler<'_, I> {
         self.current = self.stack.pop().unwrap_or_else(|| Directory::Known(self.initial_working_dir.clone()));
         None
     }
-}
-
-/// Why a command cannot be read in full because of this word: an
-/// expansion, or a glob in the executable. A glob in an argument is text.
-fn unresolved(word: &Word, executable: bool) -> Option<SkipReason> {
-    word.0.iter().find_map(|part| match part {
-        Part::Parameter { .. } => Some(SkipReason::ParameterExpansion),
-        Part::Substitution => Some(SkipReason::CommandSubstitution),
-        Part::Glob(_) if executable => Some(SkipReason::GlobInExecutable),
-        Part::Glob(_) | Part::Literal(_) => None,
-    })
 }
 
 /// Lexically resolves `target` against `base`: an absolute target replaces
@@ -515,6 +668,360 @@ mod tests {
         assert_eq!(skipped(&result[1]), (2, SkipReason::UnknownDirectory));
         assert_eq!(skipped(&result[2]), (3, SkipReason::UnknownDirectory));
         assert_eq!(executed(&result[3]), (&["b".to_string()][..], &PathBuf::from("/abs")));
+    }
+
+    fn assign(name: &str, value: &str) -> Unit {
+        Unit::Assignment(name.to_string(), literal(value))
+    }
+
+    fn param(name: &str, quoted: bool) -> Word {
+        Word(vec![Part::Parameter { name: name.to_string(), quoted }])
+    }
+
+    fn mixed(parts: Vec<Part>) -> Word {
+        Word(parts)
+    }
+
+    fn lit(text: &str) -> Part {
+        Part::Literal(text.to_string())
+    }
+
+    fn var(name: &str) -> Part {
+        Part::Parameter { name: name.to_string(), quoted: false }
+    }
+
+    fn arguments_of(event: &Event) -> Vec<String> {
+        executed(event).0.to_vec()
+    }
+
+    fn run(units: Vec<Unit>) -> Vec<Event> {
+        let context = context("/build", &[("OUT", "/env")]);
+        let numbered = units.into_iter().enumerate().map(|(i, unit)| (i + 1, unit)).collect();
+        events(&context, numbered)
+    }
+
+    fn last_arguments(units: Vec<Unit>) -> Option<Vec<String>> {
+        match run(units).last().unwrap() {
+            Event::Execution(e) => Some(e.arguments.clone()),
+            Event::Skipped(_) => None,
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_known_name_resolves_in_the_executable_and_in_an_argument() {
+        let units = vec![
+            assign("CC", "gcc"),
+            assign("OUT", "/o"),
+            command_of(vec![param("CC", false), literal("-o"), mixed(vec![var("OUT"), lit("/a.o")])]),
+        ];
+
+        let result = last_arguments(units);
+
+        assert_eq!(result, Some(vec!["gcc".into(), "-o".into(), "/o/a.o".into()]));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unknown_name_skips_the_command_and_the_base_environment_is_not_used() {
+        let units = vec![command_of(vec![literal("gcc"), param("OUT", false)])];
+
+        let result = run(units);
+
+        assert_eq!(skipped(&result[0]), (1, SkipReason::ParameterExpansion));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_with_an_unknown_value_forgets_the_old_value() {
+        let cases = [
+            Word(vec![var("UNSET")]),
+            Word(vec![Part::Substitution]),
+            Word(vec![lit("a"), Part::Substitution]),
+        ];
+
+        for value in cases {
+            let units = vec![
+                assign("B", "old"),
+                Unit::Assignment("B".to_string(), value.clone()),
+                command_of(vec![literal("gcc"), param("B", false)]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result, None, "{value:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_value_built_from_an_unknown_name_is_unknown_too() {
+        let units = vec![
+            Unit::Assignment("A".to_string(), param("UNSET", false)),
+            Unit::Assignment("B".to_string(), param("A", false)),
+            command_of(vec![literal("gcc"), mixed(vec![var("B"), lit(".c")])]),
+        ];
+
+        assert_eq!(last_arguments(units), None);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unset_makes_the_name_unknown() {
+        let units = vec![
+            assign("CC", "gcc"),
+            Unit::Unset("CC".to_string()),
+            command_of(vec![param("CC", false), literal("a.c")]),
+        ];
+
+        assert_eq!(last_arguments(units), None);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_whole_word_unquoted_name_splits_and_a_quoted_one_does_not() {
+        let cases = [(false, vec!["gcc", "-O2", "-g", "a.c"]), (true, vec!["gcc", "-O2 -g", "a.c"])];
+
+        for (quoted, expected) in cases {
+            let units = vec![
+                assign("FLAGS", "-O2 -g"),
+                command_of(vec![literal("gcc"), param("FLAGS", quoted), literal("a.c")]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result, Some(expected.iter().map(|s| s.to_string()).collect()), "quoted: {quoted}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unquoted_name_next_to_text_skips_when_the_value_has_whitespace() {
+        let units = vec![
+            assign("D", "a b"),
+            command_of(vec![literal("gcc"), mixed(vec![lit("-I"), var("D"), lit("/inc")])]),
+        ];
+        let fine = vec![
+            assign("D", "ab"),
+            command_of(vec![literal("gcc"), mixed(vec![lit("-I"), var("D"), lit("/inc")])]),
+        ];
+
+        assert_eq!(last_arguments(units), None);
+        assert_eq!(last_arguments(fine), Some(vec!["gcc".into(), "-Iab/inc".into()]));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unquoted_value_with_a_glob_character_skips_and_a_quoted_one_does_not() {
+        let cases = [(false, false), (true, true)];
+
+        for (quoted, gives_entry) in cases {
+            let units = vec![assign("G", "*.c"), command_of(vec![literal("gcc"), param("G", quoted)])];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result.is_some(), gives_entry, "quoted: {quoted}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_part_in_an_assignment_value_is_literal_text() {
+        let units = vec![
+            Unit::Assignment("G".to_string(), Word(vec![Part::Glob("*.c".to_string())])),
+            command_of(vec![literal("gcc"), param("G", true)]),
+        ];
+
+        assert_eq!(last_arguments(units), Some(vec!["gcc".into(), "*.c".into()]));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn after_an_ifs_assignment_an_unquoted_name_skips() {
+        let cases = [(false, false), (true, true)];
+
+        for (quoted, gives_entry) in cases {
+            let units = vec![
+                assign("IFS", ":"),
+                assign("FLAGS", "-O2"),
+                command_of(vec![literal("gcc"), param("FLAGS", quoted)]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result.is_some(), gives_entry, "quoted: {quoted}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_command_words_use_the_names_from_before_its_own_assignments() {
+        let units = vec![
+            assign("CC", "gcc"),
+            Unit::Command {
+                assignments: vec![("CC".to_string(), literal("clang"))],
+                words: vec![param("CC", false), literal("a.c")],
+            },
+            command_of(vec![param("CC", false), literal("b.c")]),
+        ];
+
+        let result = run(units);
+
+        assert_eq!(arguments_of(&result[0]), ["gcc", "a.c"]);
+        assert_eq!(arguments_of(&result[1]), ["gcc", "b.c"]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn prefix_assignments_read_left_to_right_and_reach_the_environment() {
+        let units = vec![Unit::Command {
+            assignments: vec![("a".to_string(), literal("1")), ("b".to_string(), param("a", false))],
+            words: vec![literal("gcc")],
+        }];
+
+        let result = run(units);
+
+        let Event::Execution(execution) = &result[0] else { panic!("expected an execution") };
+        assert_eq!(execution.environment.get("a").map(String::as_str), Some("1"));
+        assert_eq!(execution.environment.get("b").map(String::as_str), Some("1"));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_builtin_that_may_change_a_name_makes_it_unknown() {
+        let builtins: Vec<Vec<Word>> = vec![
+            vec![literal("unset"), literal("CC")],
+            vec![literal("read"), literal("CC")],
+            vec![literal("read"), literal("-r"), literal("CC")],
+            vec![literal("export"), literal("CC=cc")],
+            vec![literal("readonly"), literal("CC=cc")],
+            vec![literal("local"), literal("CC=cc")],
+            vec![literal("export"), mixed(vec![lit("CC="), Part::Substitution])],
+        ];
+
+        for words in builtins {
+            let units = vec![
+                assign("CC", "gcc"),
+                command_of(words.clone()),
+                command_of(vec![param("CC", false), literal("a.c")]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result, None, "{words:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn export_of_a_name_alone_changes_nothing() {
+        let units = vec![
+            assign("CC", "gcc"),
+            command_of(vec![literal("export"), literal("CC")]),
+            command_of(vec![param("CC", false), literal("a.c")]),
+        ];
+
+        assert_eq!(last_arguments(units), Some(vec!["gcc".into(), "a.c".into()]));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_builtin_that_may_change_anything_clears_the_table() {
+        let builtins: Vec<Vec<Word>> = vec![
+            vec![literal("."), literal("./env.sh")],
+            vec![literal("source"), literal("env.sh")],
+            vec![literal("eval"), literal("CC=cc")],
+            vec![literal("unset"), param("X", false)],
+            vec![literal("export"), param("X", false)],
+        ];
+
+        for words in builtins {
+            let units = vec![
+                assign("CC", "gcc"),
+                command_of(words.clone()),
+                command_of(vec![param("CC", false), literal("a.c")]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result, None, "{words:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_skipped_builtin_still_updates_the_table() {
+        let units = vec![assign("CC", "gcc"), command_of(vec![literal("unset"), param("X", false)])];
+
+        let result = run(units);
+
+        assert_eq!(skipped(&result[0]), (2, SkipReason::ParameterExpansion));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_line_skip_and_a_directory_change_clear_the_table() {
+        let clearing: Vec<Unit> = vec![
+            Unit::Skip(SkipReason::Keyword),
+            Unit::Skip(SkipReason::Subshell),
+            command(&[], &["pushd", "/x"]),
+            command(&[], &["popd"]),
+        ];
+
+        for unit in clearing {
+            let label = format!("{unit:?}");
+            let units = vec![
+                assign("CC", "gcc"),
+                unit,
+                command(&[], &["cd", "/build"]),
+                command_of(vec![param("CC", false), literal("a.c")]),
+            ];
+
+            let result = last_arguments(units);
+
+            assert_eq!(result, None, "{label}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn after_a_function_definition_no_name_resolves() {
+        let units = vec![
+            Unit::Skip(SkipReason::FunctionDefinition),
+            assign("CC", "gcc"),
+            command_of(vec![param("CC", false), literal("a.c")]),
+        ];
+
+        assert_eq!(last_arguments(units), None);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_known_name_in_a_cd_target_is_followed() {
+        let units = vec![
+            assign("D", "/abs"),
+            command_of(vec![literal("cd"), param("D", false)]),
+            command(&[], &["gcc"]),
+        ];
+
+        let result = run(units);
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(executed(&result[0]).1, &PathBuf::from("/abs"));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn the_table_keeps_at_most_1024_names() {
+        let mut units: Vec<Unit> = (0..=1024).map(|i| assign(&format!("V{i}"), "x")).collect();
+        units.push(assign("V0", "y"));
+        units.push(command_of(vec![literal("a"), param("V1024", false)]));
+        units.push(command_of(vec![literal("b"), param("V0", false)]));
+
+        let result = run(units);
+
+        assert_eq!(skipped(&result[0]), (1027, SkipReason::ParameterExpansion));
+        assert_eq!(arguments_of(&result[1]), ["b", "y"]);
     }
 
     // Requirements: input-shell-text

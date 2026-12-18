@@ -93,18 +93,6 @@ impl Word {
         }
         Some(text)
     }
-
-    /// The text of the literal and glob parts. Expansions contribute
-    /// nothing: callers refuse a word that has one before they ask.
-    pub fn text(&self) -> String {
-        self.0
-            .iter()
-            .filter_map(|part| match part {
-                Part::Literal(text) | Part::Glob(text) => Some(text.as_str()),
-                Part::Parameter { .. } | Part::Substitution => None,
-            })
-            .collect()
-    }
 }
 
 /// Why a line was skipped instead of parsed.

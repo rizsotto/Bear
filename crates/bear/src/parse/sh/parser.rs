@@ -21,7 +21,7 @@
 use super::assembler::Assembler;
 pub use super::assembler::Context;
 use super::make::MakePrintDirectoryFilter;
-use super::tokenizer::{SkipReason, Token, Tokenizer, Word};
+use super::tokenizer::{Separator, SkipReason, Token, Tokenizer, Word};
 use crate::parse::NumberedLines;
 use std::collections::VecDeque;
 use std::io;
@@ -49,6 +49,13 @@ const KEYWORDS: &[&str] =
 pub enum Unit {
     /// A simple command: its leading assignments and its words.
     Command { assignments: Vec<(String, Word)>, words: Vec<Word> },
+    /// An assignment-only command: one per name. The name has this value
+    /// from here on.
+    Assignment(String, Word),
+    /// An assignment-only command that may not have run, or ran in a child
+    /// process (after `&&`, `||` or `|`, before `|` or `&`, or inside a
+    /// group): the name is no longer known.
+    Unset(String),
     /// A line skip: the rest of the line is drained, so no further skip or
     /// command follows on it.
     Skip(SkipReason),
@@ -69,6 +76,10 @@ pub struct ShellParser<I> {
     words: Vec<Word>,
     /// Line of the current command's first word.
     command_line: usize,
+    /// The separator that ended the previous command, while nothing but
+    /// blank lines came since. It survives a newline: `a &&` then a
+    /// line break goes on in `sh`.
+    before: Option<Separator>,
     /// Opening physical lines of `{` groups currently open, innermost
     /// last. A `{ ...; }` group runs in the current shell, so it needs no
     /// state snapshot. The stack only tracks nesting depth so a `}`
@@ -89,6 +100,7 @@ impl<I> ShellParser<I> {
             assignments: Vec::new(),
             words: Vec::new(),
             command_line: 0,
+            before: None,
             open_braces: Vec::new(),
             finished: false,
         }
@@ -111,7 +123,7 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for ShellParser<I>
                     self.finished = true;
                     // The tokenizer ends every line with a Newline token,
                     // so nothing is pending; flush defensively.
-                    self.finish_command();
+                    self.finish_command(None);
                     // A group left open at end of input is a syntax error
                     // `sh` would have rejected; its inner commands were
                     // already emitted (best-effort), so flag the imbalance
@@ -135,12 +147,13 @@ impl<I> ShellParser<I> {
     fn accept(&mut self, line: usize, token: Token) {
         match token {
             Token::Newline => {
-                self.finish_command();
+                self.finish_command(None);
                 self.draining = false;
             }
-            Token::Separator(_) => {
+            Token::Separator(separator) => {
                 if !self.draining {
-                    self.finish_command();
+                    self.finish_command(Some(separator));
+                    self.before = Some(separator);
                 }
             }
             Token::Skip(reason) => self.skip_line(line, reason),
@@ -196,6 +209,7 @@ impl<I> ShellParser<I> {
             self.ready.push_back((line, Unit::Skip(reason)));
             self.draining = true;
         }
+        self.before = None;
         self.clear_command();
     }
 
@@ -227,18 +241,30 @@ impl<I> ShellParser<I> {
         self.words.push(word);
     }
 
-    /// Completes the current command: an assignment-only or empty segment
-    /// produces nothing, everything else becomes a [`Unit::Command`].
-    fn finish_command(&mut self) {
-        if self.words.is_empty() {
-            self.assignments.clear();
+    /// Completes the current command, ended by `after` (none at a
+    /// newline). An empty segment produces nothing. An assignment-only
+    /// command gives one [`Unit::Assignment`] per name, or a
+    /// [`Unit::Unset`] when it may not have run in this shell: after
+    /// `&&`, `||` or `|`, before `|` or `&`, or inside a group.
+    fn finish_command(&mut self, after: Option<Separator>) {
+        if self.words.is_empty() && self.assignments.is_empty() {
             return;
         }
-        let unit = Unit::Command {
-            assignments: std::mem::take(&mut self.assignments),
-            words: std::mem::take(&mut self.words),
-        };
-        self.ready.push_back((self.command_line, unit));
+        let before = self.before.take();
+        let line = self.command_line;
+        let assignments = std::mem::take(&mut self.assignments);
+        if !self.words.is_empty() {
+            let words = std::mem::take(&mut self.words);
+            self.ready.push_back((line, Unit::Command { assignments, words }));
+            return;
+        }
+        let conditional = matches!(before, Some(Separator::And | Separator::Or | Separator::Pipe))
+            || matches!(after, Some(Separator::Pipe | Separator::Background))
+            || !self.open_braces.is_empty();
+        for (name, value) in assignments {
+            let unit = if conditional { Unit::Unset(name) } else { Unit::Assignment(name, value) };
+            self.ready.push_back((line, unit));
+        }
     }
 }
 
@@ -335,6 +361,102 @@ mod layer_tests {
         let expected =
             Unit::Command { assignments: vec![("CC".to_string(), value)], words: vec![literal("gcc")] };
         assert_eq!(result, vec![(1, expected)]);
+    }
+
+    fn assignment(name: &str, value: &str) -> Unit {
+        Unit::Assignment(name.to_string(), literal(value))
+    }
+
+    fn unset(name: &str) -> Unit {
+        Unit::Unset(name.to_string())
+    }
+
+    fn sep_of(separator: Separator) -> Token {
+        Token::Separator(separator)
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_only_command_gives_one_assignment_per_name() {
+        let tokens = vec![(1, word("A=1")), (1, word("B=2")), (1, Token::Newline)];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, assignment("A", "1")), (1, assignment("B", "2"))]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_that_may_not_have_run_gives_unset() {
+        let cases: Vec<(&str, Vec<(usize, Token)>)> = vec![
+            ("a && CC=x", vec![(1, word("a")), (1, sep_of(Separator::And)), (1, word("CC=x"))]),
+            ("a || CC=x", vec![(1, word("a")), (1, sep_of(Separator::Or)), (1, word("CC=x"))]),
+            ("a | CC=x", vec![(1, word("a")), (1, sep_of(Separator::Pipe)), (1, word("CC=x"))]),
+            ("CC=x | cat", vec![(1, word("CC=x")), (1, sep_of(Separator::Pipe)), (1, word("cat"))]),
+            ("CC=x &", vec![(1, word("CC=x")), (1, sep_of(Separator::Background))]),
+            ("{ CC=x; }", vec![(1, word("{")), (1, word("CC=x")), (1, sep()), (1, word("}"))]),
+            (
+                "a &&<newline>CC=x",
+                vec![(1, word("a")), (1, sep_of(Separator::And)), (1, Token::Newline), (2, word("CC=x"))],
+            ),
+        ];
+
+        for (input, mut tokens) in cases {
+            tokens.push((2, Token::Newline));
+
+            let result = units(tokens);
+
+            assert!(result.iter().any(|(_, unit)| *unit == unset("CC")), "{input}: {result:?}");
+            assert!(!result.iter().any(|(_, unit)| matches!(unit, Unit::Assignment(..))), "{input}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_plain_assignment_after_a_sequence_or_a_finished_line_stays_an_assignment() {
+        let tokens = vec![
+            (1, word("a")),
+            (1, sep_of(Separator::And)),
+            (1, word("b")),
+            (1, Token::Newline),
+            (2, word("CC=x")),
+            (2, Token::Newline),
+            (3, word("a")),
+            (3, sep()),
+            (3, word("D=y")),
+            (3, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(
+            result,
+            vec![
+                (1, command(&[], &["a"])),
+                (1, command(&[], &["b"])),
+                (2, assignment("CC", "x")),
+                (3, command(&[], &["a"])),
+                (3, assignment("D", "y")),
+            ]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_after_the_group_closed_is_plain_again() {
+        let tokens = vec![
+            (1, word("{")),
+            (1, word("a")),
+            (1, sep()),
+            (1, word("}")),
+            (1, Token::Newline),
+            (2, word("CC=x")),
+            (2, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, assignment("CC", "x"))]);
     }
 
     // Requirements: input-shell-text
@@ -1669,5 +1791,66 @@ mod tests {
 
             assert_eq!(result, vec![args(&["gcc", "-c", "a.c"])], "case: {input:?}");
         }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_name_set_earlier_in_the_text_resolves_and_the_base_environment_does_not() {
+        let input = "OUT=/o\ngcc -c a.c -o $OUT/a.o\ngcc -c b.c -o ${OUT}/b.o\ngcc -c c.c -o $HOME/c.o\n";
+
+        let result = interpret(input, &context("/build", &[("HOME", "/h")]));
+
+        let compiled: Vec<_> = result.executions.iter().map(|e| e.arguments[4].clone()).collect();
+        assert_eq!(compiled, ["/o/a.o", "/o/b.o"]);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].line, 4);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_that_may_not_have_run_leaves_the_name_unknown() {
+        let cases = [
+            "false && CC=gcc\n$CC -c a.c\n",
+            "false || CC=gcc\n$CC -c a.c\n",
+            "true | CC=gcc\n$CC -c a.c\n",
+            "CC=gcc | cat\n$CC -c a.c\n",
+            "CC=gcc &\n$CC -c a.c\n",
+            "{ CC=gcc; }\n$CC -c a.c\n",
+            "true &&\nCC=gcc\n$CC -c a.c\n",
+        ];
+
+        for input in cases {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert!(result.executions.iter().all(|e| e.arguments[0] != "gcc"), "case: {input:?}");
+            assert_eq!(result.skipped.last().map(|s| s.line), Some(input.lines().count()), "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_skipped_line_a_marker_and_a_function_definition_clear_the_names() {
+        let cases = [
+            "CC=gcc\nfor CC in a b; do :; done\n$CC -c a.c\n",
+            "CC=gcc\nmake: Entering directory '/sub'\n$CC -c a.c\n",
+            "CC=gcc\nmake: Leaving directory '/sub'\n$CC -c a.c\n",
+            "CC=gcc\nf() {\n}\nCC=gcc\n$CC -c a.c\n",
+        ];
+
+        for input in cases {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert!(result.executions.is_empty(), "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn cd_to_a_known_name_is_followed() {
+        let input = "D=/abs\ncd $D\ngcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/abs", &[])]);
     }
 }

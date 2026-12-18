@@ -1020,3 +1020,28 @@ fn parse_sh_format_fails_when_every_line_is_skipped() -> Result<()> {
     assert!(result.stderr().contains("skipped"), "{}", result.stderr());
     Ok(())
 }
+
+// Requirements: input-shell-text
+//
+// A name set earlier in the text resolves in a later command. A name that
+// was never set would skip the command.
+#[test]
+#[cfg(has_executable_compiler_c)]
+fn parse_sh_resolves_a_variable_set_earlier() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_variable")?;
+    env.create_source_files(&[("a.c", "")])?;
+    let temp_dir = env.test_dir().to_str().unwrap();
+
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"CC=gcc\n$CC -c a.c\n")?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&compilation_entry!(
+        file: "a.c".to_string(),
+        directory: temp_dir.to_string(),
+        arguments: vec!["gcc".to_string(), "-c".to_string(), "a.c".to_string()]
+    ))?;
+
+    Ok(())
+}
