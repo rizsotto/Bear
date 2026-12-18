@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Gives each [`Unit`] of the shell text a meaning, as a streaming
-//! iterator of [`Event`]s. The assembler owns all interpreter state: the
-//! working directory (driven by `cd`, `pushd` and `popd`, the last two
-//! also standing for the recursive-make `Entering/Leaving directory`
-//! lines) and the per-command environment overlay. It builds the
-//! [`intercept::Execution`] values.
+//! iterator of [`Event`]s. The assembler routes each unit and builds the
+//! [`intercept::Execution`] values. It expands words and hands the
+//! result to a [`WorkingDirectory`] (driven by `cd`, `pushd` and `popd`,
+//! the last two also standing for the recursive-make `Entering/Leaving
+//! directory` lines), and it owns the per-command environment overlay.
 //!
 //! A command becomes an event the moment it arrives; nothing is held back.
 //! A command Bear cannot read in full is skipped alone: one with a
@@ -16,11 +16,12 @@
 //! give an execution is skipped until a `cd`, `pushd` or `popd` makes it
 //! known again.
 
+use super::directory::{Directory, Target, WorkingDirectory};
 use super::parser::Unit;
 use super::tokenizer::{Part, SkipReason, Word};
 use std::collections::HashMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Inputs the caller controls: the working directory in effect at the
 /// start of the input, and the base environment to overlay per-command
@@ -54,42 +55,12 @@ pub struct SkippedLine {
 /// unknown instead.
 const MAX_VARIABLES: usize = 1024;
 
-/// A working directory, or the fact that Bear cannot tell which.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Directory {
-    Known(PathBuf),
-    Unknown,
-}
-
-impl Directory {
-    /// Where `target` leads from here. A relative target from an unknown
-    /// directory leads nowhere known.
-    fn go(&self, target: &str) -> Directory {
-        match self {
-            Directory::Known(base) => Directory::Known(resolve_path(base, target)),
-            Directory::Unknown if Path::new(target).has_root() => {
-                Directory::Known(resolve_path(Path::new("/"), target))
-            }
-            Directory::Unknown => Directory::Unknown,
-        }
-    }
-}
-
 /// The streaming assembler: an [`Iterator`] of [`Event`]s over the
 /// parser's units. It holds no commands, only the directory state and the
 /// last line it reported.
 pub struct Assembler<'a, I> {
     units: I,
-    current: Directory,
-    /// The directory before the last `cd`, so `cd -` can restore it; the
-    /// parse-time model of the shell's OLDPWD. Unknown until a `cd`.
-    previous: Directory,
-    /// Directories pushed by `pushd` (make's `Entering directory` lines
-    /// arrive as `pushd`), popped by `popd`; the best-effort
-    /// recursive-make model.
-    stack: Vec<Directory>,
-    /// Fallback for a `popd` on an empty stack.
-    initial_working_dir: PathBuf,
+    directory: WorkingDirectory,
     base_environment: &'a HashMap<String, String>,
     /// The line of the last skip reported: a line is reported once.
     last_reported: Option<usize>,
@@ -109,10 +80,7 @@ impl<'a, I> Assembler<'a, I> {
     pub fn new(units: I, context: &'a Context) -> Self {
         Assembler {
             units,
-            current: Directory::Known(context.working_dir.clone()),
-            previous: Directory::Unknown,
-            stack: Vec::new(),
-            initial_working_dir: context.working_dir.clone(),
+            directory: WorkingDirectory::new(context.working_dir.clone()),
             base_environment: &context.environment,
             last_reported: None,
             variables: HashMap::new(),
@@ -309,7 +277,7 @@ impl<I> Assembler<'_, I> {
             }
             _ => return self.execution(line, assignments, words),
         };
-        match (reason, &self.current) {
+        match (reason, self.directory.current()) {
             (Some(reason), _) => self.report(line, reason),
             (None, Directory::Unknown) => self.report(line, SkipReason::UnknownDirectory),
             (None, Directory::Known(_)) => None,
@@ -336,7 +304,7 @@ impl<I> Assembler<'_, I> {
                 Err(reason) => return self.report(line, reason),
             }
         }
-        let Directory::Known(working_dir) = &self.current else {
+        let Directory::Known(working_dir) = self.directory.current() else {
             return self.report(line, SkipReason::UnknownDirectory);
         };
         if arguments.is_empty() {
@@ -352,66 +320,28 @@ impl<I> Assembler<'_, I> {
         }))
     }
 
-    /// `cd <dir>` goes to a directory that is fully known. A bare `cd`
-    /// (the real target is `$HOME`) and a target with an expansion or a
-    /// glob leave the directory unknown. `cd -` swaps with the previous
-    /// directory, unknown included. The `-` is an OLDPWD reference, never
-    /// a directory name to join. Returns the reason to report, when the
-    /// form itself is the problem.
+    /// `cd`: a bare `cd` has no target to follow.
     fn apply_cd(&mut self, words: &[Word]) -> Option<SkipReason> {
-        let Some(target) = words.get(1) else {
-            self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
-            return Some(SkipReason::UnsupportedCd);
+        let target = match words.get(1) {
+            Some(word) => self.directory_word(word),
+            None => Err(SkipReason::UnsupportedCd),
         };
-        match self.directory_word(target) {
-            Ok(text) if text == "-" => {
-                std::mem::swap(&mut self.current, &mut self.previous);
-                (self.current == Directory::Unknown).then_some(SkipReason::UnsupportedCd)
-            }
-            Ok(text) if text.starts_with(['-', '~']) => {
-                self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
-                Some(SkipReason::UnsupportedCd)
-            }
-            Ok(text) => {
-                let next = self.current.go(&text);
-                self.previous = std::mem::replace(&mut self.current, next);
-                None
-            }
-            Err(reason) => {
-                self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
-                Some(reason)
-            }
-        }
+        self.directory.cd(target)
     }
 
-    /// `pushd <dir>` saves the current directory and goes to `dir`. It
-    /// leaves the previous directory (`cd -`) alone. Other forms (bare,
-    /// `+N`, `-n`, several words) leave the directory unknown.
+    /// `pushd` follows one target only; other forms lose the directory.
     fn apply_pushd(&mut self, words: &[Word]) -> Option<SkipReason> {
         let [_, target] = words else {
-            self.current = Directory::Unknown;
+            self.directory.lose();
             return Some(SkipReason::UnsupportedCd);
         };
-        match self.directory_word(target) {
-            Ok(text) if text.starts_with(['-', '+', '~']) => {
-                self.current = Directory::Unknown;
-                Some(SkipReason::UnsupportedCd)
-            }
-            Ok(text) => {
-                let next = self.current.go(&text);
-                self.stack.push(std::mem::replace(&mut self.current, next));
-                None
-            }
-            Err(reason) => {
-                self.stack.push(std::mem::replace(&mut self.current, Directory::Unknown));
-                Some(reason)
-            }
-        }
+        let target = self.directory_word(target);
+        self.directory.pushd(target)
     }
 
     /// The directory a word names: one fully known text with no glob.
     /// Otherwise the reason it cannot be followed.
-    fn directory_word(&self, word: &Word) -> Result<String, SkipReason> {
+    fn directory_word(&self, word: &Word) -> Target {
         let has_glob = word.0.iter().any(|part| matches!(part, Part::Glob(_)));
         match self.expand(word, false)?.as_slice() {
             [text] if !has_glob => Ok(text.clone()),
@@ -419,67 +349,14 @@ impl<I> Assembler<'_, I> {
         }
     }
 
-    /// A bare `popd` restores the saved directory, unknown included, or
-    /// the start directory on an empty stack. It leaves the previous
-    /// directory alone.
+    /// Only a bare `popd` is followed.
     fn apply_popd(&mut self, words: &[Word]) -> Option<SkipReason> {
         if words.len() != 1 {
-            self.current = Directory::Unknown;
+            self.directory.lose();
             return Some(SkipReason::UnsupportedCd);
         }
-        self.current = self.stack.pop().unwrap_or_else(|| Directory::Known(self.initial_working_dir.clone()));
+        self.directory.popd();
         None
-    }
-}
-
-/// Lexically resolves `target` against `base`: an absolute target replaces
-/// `base` outright, a relative one is joined onto it; `.` components are
-/// dropped and `..` pops the previous normal component. The work is purely
-/// textual. It does no filesystem access, so symlinks are not resolved.
-///
-/// The result is only ever built from a stack of "normal" (real) path
-/// segments; root-ness is tracked separately as a flag rather than as a
-/// poppable stack entry. That is what pins `..` at the filesystem root:
-/// popping an empty stack is a no-op, so an absolute base can never be
-/// popped past its root (real `cd /..` stays at `/`, it does not become a
-/// relative or empty path) while `cd /abs/x` still replaces the base
-/// outright.
-fn resolve_path(base: &Path, target: &str) -> PathBuf {
-    let target_path = Path::new(target);
-    let target_is_absolute = target_path.has_root();
-    let result_is_absolute = target_is_absolute || base.has_root();
-
-    let mut stack: Vec<std::ffi::OsString> = Vec::new();
-    if !target_is_absolute {
-        push_components(base, &mut stack);
-    }
-    push_components(target_path, &mut stack);
-
-    let mut resolved = if result_is_absolute {
-        PathBuf::from(std::path::MAIN_SEPARATOR.to_string())
-    } else {
-        PathBuf::new()
-    };
-    for part in &stack {
-        resolved.push(part);
-    }
-    resolved
-}
-
-/// Folds `path`'s components onto `stack`: `.` is dropped, `..` pops the
-/// previous normal segment (a no-op on an empty stack), and root/prefix
-/// markers contribute nothing (root-ness is tracked separately by the
-/// caller).
-fn push_components(path: &Path, stack: &mut Vec<std::ffi::OsString>) {
-    for comp in path.components() {
-        match comp {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                stack.pop();
-            }
-            std::path::Component::Normal(part) => stack.push(part.to_os_string()),
-            std::path::Component::RootDir | std::path::Component::Prefix(_) => {}
-        }
     }
 }
 

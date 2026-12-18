@@ -22,6 +22,7 @@
 //! (`std::env`, `std::fs`); the CLI wiring lives in the modes.
 
 pub mod assembler;
+mod directory;
 pub mod make;
 pub mod parser;
 pub mod tokenizer;
