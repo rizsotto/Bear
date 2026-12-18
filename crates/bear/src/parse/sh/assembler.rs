@@ -11,9 +11,10 @@
 //! A command Bear cannot read in full is skipped alone: one with a
 //! parameter expansion whose name is not known, a substitution, or a
 //! glob in the executable. The variable table holds only names whose
-//! value is fully known, and anything doubtful makes a name unknown. A directory Bear cannot follow is `Unknown`, and
-//! every command that would give an execution is skipped until a `cd`,
-//! `pushd` or `popd` makes it known again.
+//! value is fully known, and anything doubtful makes a name unknown. A
+//! directory Bear cannot follow is `Unknown`, and every command that would
+//! give an execution is skipped until a `cd`, `pushd` or `popd` makes it
+//! known again.
 
 use super::parser::Unit;
 use super::tokenizer::{Part, SkipReason, Word};
@@ -243,7 +244,12 @@ impl<I> Assembler<'_, I> {
         let Some(first) = words[0].literal() else { return };
         let arguments = &words[1..];
         match first.as_str() {
-            "." | "source" | "eval" => self.variables.clear(),
+            "." | "source" | "eval" | "getopts" | "let" | "mapfile" | "readarray" | "command" | "builtin" => {
+                self.variables.clear()
+            }
+            "printf" if arguments.first().and_then(Word::literal).as_deref() == Some("-v") => {
+                self.variables.clear()
+            }
             "unset" | "read" => {
                 for argument in arguments {
                     match argument.literal() {
@@ -252,7 +258,7 @@ impl<I> Assembler<'_, I> {
                     }
                 }
             }
-            "export" | "readonly" | "local" => {
+            "export" | "readonly" | "local" | "declare" | "typeset" => {
                 for argument in arguments {
                     match argument.0.first() {
                         Some(Part::Literal(head)) if head.contains('=') => {
@@ -414,8 +420,8 @@ impl<I> Assembler<'_, I> {
 
 /// Lexically resolves `target` against `base`: an absolute target replaces
 /// `base` outright, a relative one is joined onto it; `.` components are
-/// dropped and `..` pops the previous normal component. Purely textual --
-/// no filesystem access, so symlinks are not resolved.
+/// dropped and `..` pops the previous normal component. The work is purely
+/// textual. It does no filesystem access, so symlinks are not resolved.
 ///
 /// The result is only ever built from a stack of "normal" (real) path
 /// segments; root-ness is tracked separately as a flag rather than as a
@@ -896,6 +902,8 @@ mod tests {
             vec![literal("export"), literal("CC=cc")],
             vec![literal("readonly"), literal("CC=cc")],
             vec![literal("local"), literal("CC=cc")],
+            vec![literal("declare"), literal("CC=clang")],
+            vec![literal("typeset"), literal("CC=clang")],
             vec![literal("export"), mixed(vec![lit("CC="), Part::Substitution])],
         ];
 
@@ -933,6 +941,13 @@ mod tests {
             vec![literal("eval"), literal("CC=cc")],
             vec![literal("unset"), param("X", false)],
             vec![literal("export"), param("X", false)],
+            vec![literal("printf"), literal("-v"), literal("CC"), literal("x")],
+            vec![literal("getopts"), literal("o"), literal("CC")],
+            vec![literal("let"), literal("CC=1")],
+            vec![literal("mapfile"), literal("CC")],
+            vec![literal("readarray"), literal("CC")],
+            vec![literal("command"), literal("export"), literal("CC=x")],
+            vec![literal("builtin"), literal("unset"), literal("CC")],
         ];
 
         for words in builtins {
@@ -946,6 +961,21 @@ mod tests {
 
             assert_eq!(result, None, "{words:?}");
         }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_skipped_clearing_builtin_still_clears_the_table() {
+        let units = vec![
+            assign("CC", "gcc"),
+            command_of(vec![literal("let"), mixed(vec![lit("CC="), Part::Substitution])]),
+            command_of(vec![param("CC", false), literal("a.c")]),
+        ];
+
+        let result = run(units);
+
+        assert_eq!(skipped(&result[0]), (2, SkipReason::CommandSubstitution));
+        assert_eq!(skipped(&result[1]), (3, SkipReason::ParameterExpansion));
     }
 
     // Requirements: input-shell-text
