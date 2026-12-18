@@ -36,7 +36,7 @@ pub fn parse<R: io::BufRead>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse::strace::assembler::{Event, SkippedLine};
+    use crate::parse::strace::assembler::Event;
     use crate::parse::strace::tokenizer::SkipReason;
     use std::collections::HashMap;
     use std::path::Path;
@@ -63,7 +63,7 @@ mod tests {
         events(text)
             .into_iter()
             .filter_map(|event| match event {
-                Event::Skipped(skipped) => Some((skipped.line, skipped.reason)),
+                Event::Skipped { line, reason } => Some((line, reason)),
                 _ => None,
             })
             .collect()
@@ -170,7 +170,7 @@ mod tests {
 
         let result = events(text);
 
-        assert_eq!(result, vec![Event::Skipped(SkippedLine { line: 1, reason: SkipReason::Unfinished })]);
+        assert_eq!(result, vec![Event::Skipped { line: 1, reason: SkipReason::Unfinished }]);
     }
 
     // Requirements: input-strace-log
@@ -255,10 +255,7 @@ strace: Process 101 attached
 
         let result = events(&text);
 
-        assert_eq!(
-            result,
-            vec![Event::Skipped(SkippedLine { line: 2, reason: SkipReason::UnknownDirectory })]
-        );
+        assert_eq!(result, vec![Event::Skipped { line: 2, reason: SkipReason::UnknownDirectory }]);
     }
 
     // Requirements: input-strace-log
@@ -268,10 +265,7 @@ strace: Process 101 attached
 
         let result = events(&text);
 
-        assert_eq!(
-            result,
-            vec![Event::Skipped(SkippedLine { line: 2, reason: SkipReason::UnknownDirectory })]
-        );
+        assert_eq!(result, vec![Event::Skipped { line: 2, reason: SkipReason::UnknownDirectory }]);
     }
 
     // Requirements: input-strace-log
@@ -292,10 +286,7 @@ strace: Process 101 attached
 
         let result = events(&text);
 
-        assert_eq!(
-            result,
-            vec![Event::Skipped(SkippedLine { line: 2, reason: SkipReason::UnknownDirectory })]
-        );
+        assert_eq!(result, vec![Event::Skipped { line: 2, reason: SkipReason::UnknownDirectory }]);
     }
 
     // Requirements: input-strace-log
@@ -403,7 +394,7 @@ strace: Process 101 attached
 
             assert_eq!(
                 result,
-                vec![Event::Skipped(SkippedLine { line: 1, reason: SkipReason::Shortened })],
+                vec![Event::Skipped { line: 1, reason: SkipReason::Shortened }],
                 "case {text}"
             );
         }

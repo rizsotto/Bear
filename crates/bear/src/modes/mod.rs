@@ -1366,8 +1366,8 @@ mod impls {
                             ShellScriptReadError::ReadFile(self.path.clone(), error).into()
                         });
                     }
-                    Ok(parse_sh::Event::Skipped(line)) => {
-                        log::warn!("line {}: skipped ({})", line.line, line.reason);
+                    Ok(parse_sh::Event::Skipped { line, reason }) => {
+                        log::warn!("line {line}: skipped ({reason})");
                         skipped += 1;
                     }
                     Ok(parse_sh::Event::UnclosedGroup { line }) => {
@@ -1466,9 +1466,9 @@ mod impls {
                             StraceLogReadError::ReadFile(self.path.clone(), error).into()
                         });
                     }
-                    Ok(parse_strace::Event::Skipped(skipped)) => {
-                        log::warn!("{name}: line {}: skipped ({})", skipped.line, skipped.reason);
-                        if skipped.reason == parse_strace::SkipReason::Shortened {
+                    Ok(parse_strace::Event::Skipped { line, reason }) => {
+                        log::warn!("{name}: line {line}: skipped ({reason})");
+                        if reason == parse_strace::SkipReason::Shortened {
                             shortened += 1;
                         }
                     }

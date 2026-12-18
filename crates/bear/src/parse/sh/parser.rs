@@ -663,12 +663,18 @@ mod layer_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::super::assembler::{Event, SkippedLine};
+    use super::super::assembler::Event;
     use super::*;
     use std::path::PathBuf;
 
     /// The collected form of a whole parse, for assertion convenience;
     /// production callers consume [`parse`] incrementally instead.
+    #[derive(Debug, PartialEq)]
+    struct SkippedLine {
+        line: usize,
+        reason: SkipReason,
+    }
+
     struct Interpretation {
         executions: Vec<intercept::Execution>,
         skipped: Vec<SkippedLine>,
@@ -682,7 +688,7 @@ mod tests {
         for event in parse(input.as_bytes(), context) {
             match event.expect("an in-memory reader cannot fail") {
                 Event::Execution(execution) => executions.push(execution),
-                Event::Skipped(line) => skipped.push(line),
+                Event::Skipped { line, reason } => skipped.push(SkippedLine { line, reason }),
                 Event::UnclosedGroup { line } => unclosed.push(line),
             }
         }
@@ -733,7 +739,7 @@ mod tests {
 
         assert_eq!(result.len(), 3);
         assert!(matches!(&result[0], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "a.c"])));
-        assert!(matches!(&result[1], Event::Skipped(s) if s.line == 2));
+        assert!(matches!(&result[1], Event::Skipped { line: 2, .. }));
         assert!(matches!(&result[2], Event::Execution(e) if e.arguments == args(&["gcc", "-c", "c.c"])));
     }
 

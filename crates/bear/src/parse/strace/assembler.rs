@@ -23,8 +23,8 @@ use std::path::PathBuf;
 pub enum Event {
     /// A call to `execve` or `execveat` that succeeded.
     Execution(intercept::Execution),
-    /// A line that gave nothing, and the reason.
-    Skipped(SkippedLine),
+    /// A line that gave nothing, with its physical line number and the reason.
+    Skipped { line: usize, reason: SkipReason },
     /// A call to `execve` or `execveat` that failed. It is read, and gives nothing.
     FailedExec,
     /// An exec whose environment strace cut. The cut variable is dropped. This
@@ -33,13 +33,6 @@ pub enum Event {
     EnvironmentCut { line: usize, name: Option<String> },
     /// An exec without an environment in the log. Sent once, before the first such exec.
     NoEnvironment,
-}
-
-/// A line that was not turned into an execution, with its physical line number.
-#[derive(Debug, PartialEq)]
-pub struct SkippedLine {
-    pub line: usize,
-    pub reason: SkipReason,
 }
 
 pub struct Assembler<I> {
@@ -92,7 +85,7 @@ impl<I: Iterator<Item = io::Result<(usize, Located)>>> Iterator for Assembler<I>
 
 impl<I> Assembler<I> {
     fn skip(&mut self, line: usize, reason: SkipReason) {
-        self.ready.push_back(Event::Skipped(SkippedLine { line, reason }));
+        self.ready.push_back(Event::Skipped { line, reason });
     }
 
     fn accept(&mut self, line: usize, located: Located) {
@@ -246,10 +239,7 @@ mod tests {
     fn an_exec_in_an_unknown_directory_is_skipped() {
         let result = assemble(vec![(2, gcc(None))]);
 
-        assert_eq!(
-            result,
-            vec![Event::Skipped(SkippedLine { line: 2, reason: SkipReason::UnknownDirectory })]
-        );
+        assert_eq!(result, vec![Event::Skipped { line: 2, reason: SkipReason::UnknownDirectory }]);
     }
 
     #[test]
@@ -267,14 +257,14 @@ mod tests {
 
         let result = assemble(vec![(2, exec(cut, None))]);
 
-        assert_eq!(result, vec![Event::Skipped(SkippedLine { line: 2, reason: SkipReason::Shortened })]);
+        assert_eq!(result, vec![Event::Skipped { line: 2, reason: SkipReason::Shortened }]);
     }
 
     #[test]
     fn a_skip_passes_on_with_its_line() {
         let result = assemble(vec![(7, Located::Skip(SkipReason::Unfinished))]);
 
-        assert_eq!(result, vec![Event::Skipped(SkippedLine { line: 7, reason: SkipReason::Unfinished })]);
+        assert_eq!(result, vec![Event::Skipped { line: 7, reason: SkipReason::Unfinished }]);
     }
 
     #[test]

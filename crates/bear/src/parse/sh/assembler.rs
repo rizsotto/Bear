@@ -38,19 +38,17 @@ pub struct Context {
 /// executions and report skips in input order without buffering either.
 pub enum Event {
     Execution(intercept::Execution),
-    Skipped(SkippedLine),
+    /// A line that was not turned into an execution event, with the
+    /// reason and the absolute physical line it started on.
+    Skipped {
+        line: usize,
+        reason: SkipReason,
+    },
     /// A `{` group still open at end of input, opened on `line`. It is
     /// not a skipped line.
     UnclosedGroup {
         line: usize,
     },
-}
-
-/// One line that was not turned into an execution event, with the reason
-/// and the absolute physical line it started on.
-pub struct SkippedLine {
-    pub line: usize,
-    pub reason: SkipReason,
 }
 
 /// The streaming assembler: an [`Iterator`] of [`Event`]s over the
@@ -132,7 +130,7 @@ impl<I> Assembler<'_, I> {
             return None;
         }
         self.last_reported = Some(line);
-        Some(Event::Skipped(SkippedLine { line, reason }))
+        Some(Event::Skipped { line, reason })
     }
 
     /// `cd`, `pushd` and `popd` mutate the directory and give no event
@@ -272,13 +270,13 @@ mod tests {
     fn executed(event: &Event) -> (&[String], &PathBuf) {
         match event {
             Event::Execution(e) => (&e.arguments, &e.working_dir),
-            Event::Skipped(_) | Event::UnclosedGroup { .. } => panic!("expected an execution"),
+            Event::Skipped { .. } | Event::UnclosedGroup { .. } => panic!("expected an execution"),
         }
     }
 
     fn skipped(event: &Event) -> (usize, SkipReason) {
         match event {
-            Event::Skipped(s) => (s.line, s.reason),
+            Event::Skipped { line, reason } => (*line, *reason),
             Event::Execution(_) | Event::UnclosedGroup { .. } => panic!("expected a skip"),
         }
     }
@@ -475,7 +473,7 @@ mod tests {
     fn last_arguments(units: Vec<Unit>) -> Option<Vec<String>> {
         match run(units).last().unwrap() {
             Event::Execution(e) => Some(e.arguments.clone()),
-            Event::Skipped(_) | Event::UnclosedGroup { .. } => None,
+            Event::Skipped { .. } | Event::UnclosedGroup { .. } => None,
         }
     }
 
