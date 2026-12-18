@@ -9,6 +9,7 @@ use std::net::{SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::time::Duration;
 use thiserror::Error;
 
 /// The wire format of an execution report. Pure byte work, no I/O.
@@ -173,40 +174,50 @@ pub enum ReporterError {
 
 /// Connects to the address and writes the bytes in one `write_all`.
 ///
-/// A UNIX connect retries while the collector's queue is full, see
-/// `connect_unix`.
+/// The connect retries while the collector or the host is busy, see
+/// `connect_with_retry`.
 pub fn send(address: &Address, bytes: &[u8]) -> io::Result<()> {
     match address {
-        Address::Tcp(address) => TcpStream::connect(address)?.write_all(bytes),
+        Address::Tcp(address) => connect_with_retry(|| TcpStream::connect(address))?.write_all(bytes),
         #[cfg(unix)]
-        Address::Unix(path) => connect_unix(path)?.write_all(bytes),
+        Address::Unix(path) => {
+            connect_with_retry(|| std::os::unix::net::UnixStream::connect(path))?.write_all(bytes)
+        }
     }
 }
 
-/// Connects to a UNIX socket, retrying while the collector's queue is full.
+/// Calls `connect` until it succeeds, fails with an error that is not
+/// `is_busy`, or the wait runs out.
 ///
-/// macOS and the BSDs refuse a connect with `ECONNREFUSED` when the listen
-/// queue is full, where TCP would have resent the SYN. A short backoff
-/// (1, 2, 4 ... 256 ms) rides out a burst. A stale socket file gives the same
-/// error, so the wait is bounded at 511 ms. Any other error returns at once.
-/// The collector's UNIX read timeout (200 ms) must stay below this budget, so a
-/// stuck peer cannot outlast the reporters waiting behind it. 511 ms covers two
-/// stuck peers in a row.
-#[cfg(unix)]
-fn connect_unix(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixStream> {
-    use std::io::ErrorKind;
-    use std::os::unix::net::UnixStream;
-    use std::time::Duration;
-
+/// macOS and the BSDs refuse a UNIX connect with `ECONNREFUSED` when the
+/// listen queue is full, where TCP would have resent the SYN. Windows refuses
+/// a TCP connect when the accept queue is full, and fails it with
+/// `WSAENOBUFS` or `WSAEADDRINUSE` when a burst of short connections uses up
+/// the local ports. A short backoff (1, 2, 4 ... 256 ms) rides out a burst.
+/// On UNIX, a stale socket file gives `ECONNREFUSED` too, so the wait is
+/// bounded at 511 ms. Any other error returns at once. The collector's UNIX read timeout
+/// (200 ms) must stay below this budget, so a stuck peer cannot outlast the
+/// reporters waiting behind it. 511 ms covers two stuck peers in a row.
+fn connect_with_retry<T>(mut connect: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delay = Duration::from_millis(1);
     loop {
-        match UnixStream::connect(path) {
-            Err(err) if err.kind() == ErrorKind::ConnectionRefused && delay <= Duration::from_millis(256) => {
+        match connect() {
+            Err(err) if is_busy(&err) && delay <= Duration::from_millis(256) => {
                 std::thread::sleep(delay);
                 delay *= 2;
             }
             result => return result,
         }
+    }
+}
+
+/// Whether a connect error means the collector or the host is busy for now.
+fn is_busy(err: &io::Error) -> bool {
+    /// `WSAENOBUFS`: no buffer space or queue full, as Windows says it.
+    const WSAENOBUFS: i32 = 10055;
+    match err.kind() {
+        io::ErrorKind::ConnectionRefused | io::ErrorKind::AddrInUse | io::ErrorKind::AddrNotAvailable => true,
+        _ => cfg!(windows) && err.raw_os_error() == Some(WSAENOBUFS),
     }
 }
 
@@ -411,6 +422,41 @@ mod tests {
         }
     }
 
+    mod retry {
+        use super::*;
+
+        fn fails_then_connects(err: fn() -> io::Error) -> (io::Result<()>, usize) {
+            let mut calls = 0;
+            let result = connect_with_retry(|| {
+                calls += 1;
+                if calls < 3 { Err(err()) } else { Ok(()) }
+            });
+            (result, calls)
+        }
+
+        // Windows fails a connect this way when a burst uses up the local ports.
+        // Requirements: interception-report-channel
+        #[test]
+        fn retries_while_the_host_is_out_of_ports() {
+            let (result, calls) = fails_then_connects(|| io::Error::from(io::ErrorKind::AddrInUse));
+            assert!(result.is_ok() && calls == 3, "{result:?} after {calls} calls");
+        }
+
+        #[cfg(windows)]
+        #[test]
+        fn retries_on_no_buffer_space() {
+            let (result, calls) = fails_then_connects(|| io::Error::from_raw_os_error(10055));
+            assert!(result.is_ok() && calls == 3, "{result:?} after {calls} calls");
+        }
+
+        #[test]
+        fn fails_fast_on_other_errors() {
+            let (result, calls) = fails_then_connects(|| io::Error::from(io::ErrorKind::PermissionDenied));
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(calls, 1);
+        }
+    }
+
     #[cfg(unix)]
     mod connect {
         use super::*;
@@ -437,7 +483,7 @@ mod tests {
                 std::fs::rename(&replacement, &target).unwrap();
             });
 
-            let result = connect_unix(&path);
+            let result = connect_with_retry(|| std::os::unix::net::UnixStream::connect(&path));
 
             swapper.join().unwrap();
             assert!(result.is_ok(), "{result:?}");
@@ -449,7 +495,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let path = stale_socket(directory.path());
 
-            let result = connect_unix(&path);
+            let result = connect_with_retry(|| std::os::unix::net::UnixStream::connect(&path));
 
             assert_eq!(result.unwrap_err().kind(), ErrorKind::ConnectionRefused);
         }
@@ -460,7 +506,7 @@ mod tests {
             let path = directory.path().join("missing");
             let started = Instant::now();
 
-            let result = connect_unix(&path);
+            let result = connect_with_retry(|| std::os::unix::net::UnixStream::connect(&path));
 
             assert_eq!(result.unwrap_err().kind(), ErrorKind::NotFound);
             assert!(started.elapsed() < Duration::from_millis(100));

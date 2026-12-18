@@ -32,7 +32,8 @@ use std::time::{Duration, Instant};
 const UNIX_READ_TIMEOUT: Duration = Duration::from_millis(200);
 /// When the accept queue is full, Linux drops the client's last handshake
 /// packet, and the record comes on a resend 200 ms or more later. A shorter
-/// wait lost reports in a burst. TCP has no reporter retry budget to stay under.
+/// wait lost reports in a burst. This is above the reporter's connect
+/// budget, so a stuck TCP peer can still outlast a reporter that waits.
 const TCP_READ_TIMEOUT: Duration = Duration::from_secs(1);
 /// The pause after an `accept` error, so a lasting one does not spin.
 const ACCEPT_PAUSE: Duration = Duration::from_millis(10);
