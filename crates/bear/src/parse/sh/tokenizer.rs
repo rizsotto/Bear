@@ -9,16 +9,17 @@
 //! `specs/rationale/parse-sh-single-tokenizer.md` for why every lexical rule
 //! lives here and nowhere else.
 //!
-//! The iterator yields `Result<Token, TokenError>`: a [`TokenError::Skip`]
-//! marks an unsupported construct and is a recoverable item, not stream
-//! termination. The tokenizer keeps scanning the rest of the line after
-//! yielding one. Stopping would blind it to a later `<<` on the same
-//! line, and the here-document body would then be lexed as commands.
-//! Deciding what to discard after a skip is the parser's job (it drains to
-//! the next [`Token::Newline`]). A [`TokenError::Io`] read failure is
-//! fatal: it is the stream's last item.
+//! The tokenizer is an iterator adapter over physical lines (see
+//! [`crate::parse::Lines`]) and yields `io::Result<(usize, Token)>`: each
+//! token comes with the 1-based physical line its logical line starts on.
+//! A [`Token::Skip`] marks an unsupported construct and is an ordinary
+//! item, not stream termination. The tokenizer keeps scanning the rest of
+//! the line after yielding one. Stopping would blind it to a later `<<`
+//! on the same line, and the here-document body would then be lexed as
+//! commands. Deciding what to discard after a skip is the parser's job (it
+//! drains to the next [`Token::Newline`]). An `Err` from the line iterator
+//! is passed up unchanged and is the stream's last item.
 
-use crate::parse::Lines;
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
@@ -35,6 +36,9 @@ pub enum Token {
     Newline,
     /// A recursive-make `Entering directory` / `Leaving directory` line.
     Marker(Marker),
+    /// An unsupported construct, reported loudly per the contract. It
+    /// poisons the rest of its line.
+    Skip(SkipReason),
 }
 
 /// A fully assembled word: quotes resolved, escapes applied, and adjacent
@@ -46,8 +50,6 @@ pub struct Word {
     /// the parser knows whether this word ends up in executable position,
     /// where an unexpanded glob would fabricate a wrong event.
     pub has_unquoted_glob: bool,
-    /// 1-based physical line the word's logical line starts on.
-    pub line: usize,
 }
 
 /// A recursive-make directory marker, recognized on its own line.
@@ -57,24 +59,6 @@ pub enum Marker {
     /// The printed path is not carried: leaving pops back to whatever
     /// directory was in effect on entry.
     Leaving,
-}
-
-/// The error half of a tokenizer item. Only `Io` ends the stream.
-#[derive(Debug)]
-pub enum TokenError {
-    /// An unsupported construct: recoverable, scanning continues on the
-    /// same line.
-    Skip(Skip),
-    /// The reader failed; no further items follow.
-    Io(io::Error),
-}
-
-/// A construct outside the supported subset, reported loudly per the
-/// contract: the physical line it starts on and the reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Skip {
-    pub line: usize,
-    pub reason: SkipReason,
 }
 
 /// Why a line was skipped instead of parsed.
@@ -121,16 +105,16 @@ impl fmt::Display for SkipReason {
     }
 }
 
-/// Streaming tokenizer over shell command text, consuming any buffered
-/// reader one logical line at a time (backslash-newline continuations
-/// joined), so memory is bounded by the longest logical line. Nothing is
+/// Streaming tokenizer over shell command text, consuming an iterator of
+/// physical lines one logical line at a time (backslash-newline
+/// continuations joined), so memory is bounded by the longest logical line. Nothing is
 /// accumulated across lines but the here-doc delimiter queue. Quote state
 /// can never leak across a newline: an unclosed quote at end of line is an
 /// [`SkipReason::UnterminatedQuote`] skip, per the line-oriented contract.
-pub struct Tokenizer<R> {
-    input: Lines<R>,
-    /// Tokens and skips already produced for the current logical line.
-    pending: VecDeque<Result<Token, Skip>>,
+pub struct Tokenizer<I> {
+    lines: I,
+    /// Tokens already produced for the current logical line.
+    pending: VecDeque<(usize, Token)>,
     /// Delimiters of here-documents whose bodies start after the current
     /// line, in redirect order. While non-empty, incoming lines are body
     /// data: consumed, matched against the front delimiter, never tokens.
@@ -139,14 +123,9 @@ pub struct Tokenizer<R> {
     finished: bool,
 }
 
-impl<R: io::BufRead> Tokenizer<R> {
-    pub fn new(input: R) -> Self {
-        Self {
-            input: Lines::new(input),
-            pending: VecDeque::new(),
-            heredocs: VecDeque::new(),
-            finished: false,
-        }
+impl<I: Iterator<Item = io::Result<(usize, String)>>> Tokenizer<I> {
+    pub fn new(lines: I) -> Self {
+        Self { lines, pending: VecDeque::new(), heredocs: VecDeque::new(), finished: false }
     }
 
     /// Reads the next logical line: physical lines joined over
@@ -160,7 +139,7 @@ impl<R: io::BufRead> Tokenizer<R> {
         let mut start = None;
         let mut text = String::new();
         loop {
-            match self.input.next().transpose()? {
+            match self.lines.next().transpose()? {
                 None => return Ok(start.map(|start| (text, start))),
                 Some((number, line)) => {
                     start.get_or_insert(number);
@@ -191,8 +170,8 @@ impl<R: io::BufRead> Tokenizer<R> {
         }
 
         if let Some(marker) = parse_make_marker(text) {
-            self.pending.push_back(Ok(Token::Marker(marker)));
-            self.pending.push_back(Ok(Token::Newline));
+            self.pending.push_back((start_line, Token::Marker(marker)));
+            self.pending.push_back((start_line, Token::Newline));
             return;
         }
 
@@ -204,17 +183,17 @@ impl<R: io::BufRead> Tokenizer<R> {
             heredocs: &mut self.heredocs,
         }
         .run();
-        self.pending.push_back(Ok(Token::Newline));
+        self.pending.push_back((start_line, Token::Newline));
     }
 }
 
-impl<R: io::BufRead> Iterator for Tokenizer<R> {
-    type Item = Result<Token, TokenError>;
+impl<I: Iterator<Item = io::Result<(usize, String)>>> Iterator for Tokenizer<I> {
+    type Item = io::Result<(usize, Token)>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if let Some(item) = self.pending.pop_front() {
-                return Some(item.map_err(TokenError::Skip));
+                return Some(Ok(item));
             }
             if self.finished {
                 return None;
@@ -222,7 +201,7 @@ impl<R: io::BufRead> Iterator for Tokenizer<R> {
             match self.next_logical_line() {
                 Err(error) => {
                     self.finished = true;
-                    return Some(Err(TokenError::Io(error)));
+                    return Some(Err(error));
                 }
                 Ok(None) => {
                     self.finished = true;
@@ -255,7 +234,7 @@ struct LineScanner<'a> {
     chars: Vec<char>,
     pos: usize,
     line: usize,
-    out: &'a mut VecDeque<Result<Token, Skip>>,
+    out: &'a mut VecDeque<(usize, Token)>,
     heredocs: &'a mut VecDeque<String>,
 }
 
@@ -277,11 +256,11 @@ impl LineScanner<'_> {
     }
 
     fn skip(&mut self, reason: SkipReason) {
-        self.out.push_back(Err(Skip { line: self.line, reason }));
+        self.out.push_back((self.line, Token::Skip(reason)));
     }
 
     fn word(&mut self, text: String, has_unquoted_glob: bool) {
-        self.out.push_back(Ok(Token::Word(Word { text, has_unquoted_glob, line: self.line })));
+        self.out.push_back((self.line, Token::Word(Word { text, has_unquoted_glob })));
     }
 
     fn at_separator(&self) -> bool {
@@ -303,14 +282,14 @@ impl LineScanner<'_> {
                 '#' => break,
                 ';' => {
                     self.advance();
-                    self.out.push_back(Ok(Token::Separator));
+                    self.out.push_back((self.line, Token::Separator));
                 }
                 '&' | '|' => {
                     self.advance();
                     if self.peek() == Some(c) {
                         self.advance();
                     }
-                    self.out.push_back(Ok(Token::Separator));
+                    self.out.push_back((self.line, Token::Separator));
                 }
                 // An unquoted parenthesis at word start is subshell
                 // grouping (in `sh` it is an operator; a command like
@@ -712,43 +691,47 @@ fn extract_quoted_path(rest: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parse::Lines;
 
-    fn tokens(input: &str) -> Vec<Result<Token, Skip>> {
-        Tokenizer::new(input.as_bytes())
+    type Item = (usize, Token);
+
+    fn tokens(input: &str) -> Vec<Item> {
+        let lines = Lines::new(input.as_bytes());
+        Tokenizer::new(lines)
             .map(|item| {
-                item.map_err(|error| match error {
-                    TokenError::Skip(skip) => skip,
-                    // An in-memory reader cannot fail.
-                    TokenError::Io(error) => panic!("unexpected read error: {error}"),
-                })
+                let (line, token) = item.expect("an in-memory reader cannot fail");
+                match token {
+                    Token::Separator | Token::Newline => (0, token),
+                    _ => (line, token),
+                }
             })
             .collect()
     }
 
-    fn word(text: &str, line: usize) -> Result<Token, Skip> {
-        Ok(Token::Word(Word { text: text.to_string(), has_unquoted_glob: false, line }))
+    fn word(text: &str, line: usize) -> Item {
+        (line, Token::Word(Word { text: text.to_string(), has_unquoted_glob: false }))
     }
 
-    fn glob_word(text: &str, line: usize) -> Result<Token, Skip> {
-        Ok(Token::Word(Word { text: text.to_string(), has_unquoted_glob: true, line }))
+    fn glob_word(text: &str, line: usize) -> Item {
+        (line, Token::Word(Word { text: text.to_string(), has_unquoted_glob: true }))
     }
 
-    fn sep() -> Result<Token, Skip> {
-        Ok(Token::Separator)
+    fn sep() -> Item {
+        (0, Token::Separator)
     }
 
-    fn nl() -> Result<Token, Skip> {
-        Ok(Token::Newline)
+    fn nl() -> Item {
+        (0, Token::Newline)
     }
 
-    fn skipped(line: usize, reason: SkipReason) -> Result<Token, Skip> {
-        Err(Skip { line, reason })
+    fn skipped(line: usize, reason: SkipReason) -> Item {
+        (line, Token::Skip(reason))
     }
 
     // Requirements: input-shell-text
     #[test]
     fn assembles_words_across_quotes_and_escapes() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("gcc -c foo.c", vec![word("gcc", 1), word("-c", 1), word("foo.c", 1), nl()]),
             ("gcc -DNAME='a b' foo.c", vec![word("gcc", 1), word("-DNAME=a b", 1), word("foo.c", 1), nl()]),
             ("gcc \"-DX=y z\" foo.c", vec![word("gcc", 1), word("-DX=y z", 1), word("foo.c", 1), nl()]),
@@ -768,7 +751,7 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn joins_line_continuations_and_numbers_physical_lines() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("gcc -c \\\n foo.c", vec![word("gcc", 1), word("-c", 1), word("foo.c", 1), nl()]),
             ("gcc a\ngcc b", vec![word("gcc", 1), word("a", 1), nl(), word("gcc", 2), word("b", 2), nl()]),
             ("a \\\n b\ngcc c", vec![word("a", 1), word("b", 1), nl(), word("gcc", 3), word("c", 3), nl()]),
@@ -787,7 +770,7 @@ mod tests {
     // survive into the last word of the line.
     #[test]
     fn crlf_line_endings_leave_no_carriage_return_in_words() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("gcc -c foo.c\r\n", vec![word("gcc", 1), word("-c", 1), word("foo.c", 1), nl()]),
             (
                 "gcc a\r\ngcc b\r\n",
@@ -818,7 +801,7 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn emits_separators_for_the_command_operators() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("a; b", vec![word("a", 1), sep(), word("b", 1), nl()]),
             ("a && b", vec![word("a", 1), sep(), word("b", 1), nl()]),
             ("a || b", vec![word("a", 1), sep(), word("b", 1), nl()]),
@@ -835,7 +818,7 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn comments_and_blank_lines_produce_only_newlines() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("# comment", vec![nl()]),
             ("", vec![]),
             ("   \n  \n", vec![nl(), nl()]),
@@ -851,7 +834,7 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn consumes_redirections_without_emitting_tokens() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             ("cmd < input.txt", vec![word("cmd", 1), nl()]),
             ("cmd >> log.txt", vec![word("cmd", 1), nl()]),
             ("cmd 1>out 2>err", vec![word("cmd", 1), nl()]),
@@ -913,7 +896,7 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn skips_unsupported_constructs_but_keeps_scanning_the_line() {
-        let cases: Vec<(&str, Vec<Result<Token, Skip>>)> = vec![
+        let cases: Vec<(&str, Vec<Item>)> = vec![
             (
                 "gcc $CFLAGS foo.c",
                 vec![word("gcc", 1), skipped(1, SkipReason::ParameterExpansion), word("foo.c", 1), nl()],
@@ -1018,27 +1001,36 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
+    fn tokenizes_any_iterator_of_numbered_lines() {
+        let lines = vec![(7, "gcc a \\".to_string()), (8, "b".to_string()), (9, "cc c".to_string())];
+        let sut = Tokenizer::new(lines.into_iter().map(Ok));
+
+        let result: Vec<_> = sut.map(|item| item.expect("the lines cannot fail")).collect();
+
+        assert_eq!(
+            result,
+            vec![
+                word("gcc", 7),
+                word("a", 7),
+                word("b", 7),
+                (7, Token::Newline),
+                word("cc", 9),
+                word("c", 9),
+                (9, Token::Newline),
+            ]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[test]
     fn a_read_failure_is_the_last_item_of_the_stream() {
-        struct FailingReader<'a>(&'a [u8]);
+        let lines = vec![Ok((1, "gcc a.c".to_string())), Err(io::Error::other("read failure"))];
+        let mut sut = Tokenizer::new(lines.into_iter());
 
-        impl io::Read for FailingReader<'_> {
-            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                if self.0.is_empty() {
-                    return Err(io::Error::other("read failure"));
-                }
-                let n = self.0.len().min(buf.len());
-                buf[..n].copy_from_slice(&self.0[..n]);
-                self.0 = &self.0[n..];
-                Ok(n)
-            }
-        }
-
-        let mut sut = Tokenizer::new(io::BufReader::new(FailingReader(b"gcc a.c\n")));
-
-        assert!(matches!(sut.next(), Some(Ok(Token::Word(_)))));
-        assert!(matches!(sut.next(), Some(Ok(Token::Word(_)))));
-        assert!(matches!(sut.next(), Some(Ok(Token::Newline))));
-        assert!(matches!(sut.next(), Some(Err(TokenError::Io(_)))));
+        assert!(matches!(sut.next(), Some(Ok((1, Token::Word(_))))));
+        assert!(matches!(sut.next(), Some(Ok((1, Token::Word(_))))));
+        assert!(matches!(sut.next(), Some(Ok((1, Token::Newline)))));
+        assert!(matches!(sut.next(), Some(Err(_))));
         assert!(sut.next().is_none(), "the stream must be over after a read error");
     }
 
@@ -1051,9 +1043,9 @@ mod tests {
         assert_eq!(
             result,
             vec![
-                Ok(Token::Marker(Marker::Entering("/build/lib".to_string()))),
+                (1, Token::Marker(Marker::Entering("/build/lib".to_string()))),
                 nl(),
-                Ok(Token::Marker(Marker::Leaving)),
+                (2, Token::Marker(Marker::Leaving)),
                 nl(),
             ]
         );

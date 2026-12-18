@@ -15,7 +15,8 @@
 //! environment are inputs supplied by the caller through [`Context`]; the
 //! mode layer is responsible for reading them from the real process.
 
-use super::tokenizer::{Marker, SkipReason, Token, TokenError, Tokenizer, Word};
+use super::tokenizer::{Marker, SkipReason, Token, Tokenizer, Word};
+use crate::parse::Lines;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,9 +48,9 @@ pub struct SkippedLine {
 /// `context.working_dir` and `context.environment`. Returns an iterator
 /// of [`Event`]s; a read failure surfaces as an `Err` item and ends the
 /// stream. Memory is bounded by the longest logical line.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<'_, R> {
+pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<'_, Tokenizer<Lines<R>>> {
     Parser {
-        tokens: Tokenizer::new(input),
+        tokens: Tokenizer::new(Lines::new(input)),
         working_dir: context.working_dir.clone(),
         previous_working_dir: None,
         directory_stack: Vec::new(),
@@ -76,8 +77,8 @@ const KEYWORDS: &[&str] =
 /// the current command's words, the current line's not-yet-committed
 /// executions (a skip must still be able to poison the line), and the
 /// `ready` handover queue, all bounded by one logical line.
-pub struct Parser<'a, R> {
-    tokens: Tokenizer<R>,
+pub struct Parser<'a, I> {
+    tokens: I,
     working_dir: PathBuf,
     /// The directory before the last `cd`, so `cd -` can restore it; the
     /// parse-time model of the shell's OLDPWD.
@@ -112,7 +113,7 @@ pub struct Parser<'a, R> {
     finished: bool,
 }
 
-impl<R: io::BufRead> Iterator for Parser<'_, R> {
+impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<'_, I> {
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -143,19 +144,18 @@ impl<R: io::BufRead> Iterator for Parser<'_, R> {
                         }));
                     }
                 }
-                Some(Err(TokenError::Io(error))) => {
+                Some(Err(error)) => {
                     self.finished = true;
                     return Some(Err(error));
                 }
-                Some(Err(TokenError::Skip(skip))) => self.skip_line(skip.line, skip.reason),
-                Some(Ok(token)) => self.accept(token),
+                Some(Ok((line, token))) => self.accept(line, token),
             }
         }
     }
 }
 
-impl<R> Parser<'_, R> {
-    fn accept(&mut self, token: Token) {
+impl<I> Parser<'_, I> {
+    fn accept(&mut self, line: usize, token: Token) {
         match token {
             Token::Newline => {
                 self.finish_command();
@@ -168,6 +168,7 @@ impl<R> Parser<'_, R> {
                 }
             }
             Token::Marker(marker) => self.apply_marker(marker),
+            Token::Skip(reason) => self.skip_line(line, reason),
             Token::Word(word) => {
                 // Group braces are reserved words only in command position
                 // (no words pending on the current command). They must be
@@ -175,9 +176,9 @@ impl<R> Parser<'_, R> {
                 // brace handling runs before the drain gate; everything
                 // else on a drained line is discarded.
                 if self.words.is_empty() && (word.text == "{" || word.text == "}") {
-                    self.accept_brace(&word.text, word.line);
+                    self.accept_brace(&word.text, line);
                 } else if !self.draining {
-                    self.accept_word(word);
+                    self.accept_word(word, line);
                 }
             }
         }
@@ -234,7 +235,7 @@ impl<R> Parser<'_, R> {
         self.words.clear();
     }
 
-    fn accept_word(&mut self, word: Word) {
+    fn accept_word(&mut self, word: Word, line: usize) {
         if self.words.is_empty() {
             if let Some((name, value)) = split_assignment(&word.text) {
                 self.assignments.push((name, value));
@@ -244,17 +245,17 @@ impl<R> Parser<'_, R> {
             // glob or a shell control word means the line is not a simple
             // command.
             if word.has_unquoted_glob {
-                self.skip_line(word.line, SkipReason::GlobInExecutable);
+                self.skip_line(line, SkipReason::GlobInExecutable);
                 return;
             }
             if KEYWORDS.contains(&word.text.as_str()) {
-                self.skip_line(word.line, SkipReason::Keyword);
+                self.skip_line(line, SkipReason::Keyword);
                 return;
             }
             // Group braces in command position are intercepted before the
             // drain gate in `accept`, so they never reach here; a `{`/`}`
             // that does arrive is a plain argument in a later position.
-            self.command_line = word.line;
+            self.command_line = line;
         }
         self.words.push(word.text);
     }

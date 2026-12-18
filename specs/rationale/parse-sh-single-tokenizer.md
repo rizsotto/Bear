@@ -57,8 +57,9 @@ resets at every newline, to match the line-oriented contract.
 
 - The drift bugs cannot happen, because there is no second scanner.
   Comment, quote and word-break rules live in one place.
-- A skip cannot be dropped silently. Tokens come as a `Result`, so every
-  consumer must handle it. This is the loud-skip contract in the type.
+- A skip cannot be dropped silently. Skips are a `Token::Skip` variant
+  and the parser's `match` on `Token` has no wildcard arm, so a skip
+  cannot be ignored. This is the loud-skip contract in the match.
 - Both stages are streaming state machines that hold at most one
   logical line. A gigabyte build log streams through, and events reach
   the consumer as each line completes.
