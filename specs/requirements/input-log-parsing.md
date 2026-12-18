@@ -1,6 +1,6 @@
 ---
 title: Compilation database from a build log
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -51,6 +51,20 @@ Each format has its own requirement for which lines become executions:
 - The mode offers no view of the executions it rebuilt. A command that
   is not a compiler call gives no entry and no diagnostic.
 
+### Reading lines
+
+- Every format reads the log line by line. Bytes that are not valid
+  UTF-8 are replaced with U+FFFD and the line is still read. They are
+  not an error.
+- A trailing carriage return is not part of the line, so CRLF logs read
+  as LF logs.
+- A line number in a warning counts physical lines, from 1.
+- **Given** a log line with a byte that is not valid UTF-8, **when**
+  parse mode runs, **then** the line is read with U+FFFD in place of the
+  byte, and the run does not fail for it.
+- **Given** a log whose lines end in CRLF, **when** parse mode runs,
+  **then** it gives the same result as the same log with LF line ends.
+
 ### Best effort
 
 - Per run: a line Bear cannot use is skipped with a warning on standard
@@ -68,4 +82,5 @@ Each format has its own requirement for which lines become executions:
 ## Rationale
 
 - [Read a tracer's log instead of adding ptrace](../rationale/log-parsers-instead-of-ptrace.md)
+- [Read log lines lossily and drop the carriage return](../rationale/log-lines-read-lossily.md)
 - [parse-sh produces a database, not events](../rationale/parse-sh-producer.md)
