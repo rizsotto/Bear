@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Integration tests for the `bear parse-sh` subcommand: dry-run shell text
+//! Integration tests for the `bear parse sh` subcommand: dry-run shell text
 //! in, compilation database out. The wiring of the pure lex/interpret stages
 //! to the semantic analysis and output pipeline (stdin/file input, the
 //! default and named database destinations, stdout streaming, config,
@@ -41,7 +41,7 @@ fn parse_sh_stdin_default_writes_default_database() -> Result<()> {
     env.create_source_files(&[("foo.c", "")])?;
     let temp_dir = env.test_dir().to_str().unwrap();
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c foo.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c foo.c\n")?;
     result.assert_success()?;
     assert!(
         result.stdout().trim().is_empty(),
@@ -68,7 +68,7 @@ fn parse_sh_file_input_and_output() -> Result<()> {
 
     env.create_source_files(&[("build.sh", "gcc -c foo.c\n"), ("foo.c", "")])?;
 
-    let result = env.run_bear(&["parse-sh", "-i", "build.sh", "-o", "db.json"])?;
+    let result = env.run_bear(&["parse", "sh", "-i", "build.sh", "-o", "db.json"])?;
     result.assert_success()?;
     assert!(!env.file_exists("compile_commands.json"), "a named output must not also write the default");
 
@@ -81,7 +81,7 @@ fn parse_sh_file_input_and_output() -> Result<()> {
 
 // Requirements: input-shell-text, output-json-compilation-database
 //
-// The database itself may stream to standard output: parse-sh runs no
+// The database itself may stream to standard output: parse sh runs no
 // build, so stdout is free. Diagnostics stay on stderr, and no file is
 // created anywhere.
 #[test]
@@ -90,7 +90,7 @@ fn parse_sh_stdout_streaming_emits_database() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_stdout_streaming")?;
     env.create_source_files(&[("foo.c", "")])?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh", "--output", "-"], b"gcc -c foo.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh", "--output", "-"], b"gcc -c foo.c\n")?;
     result.assert_success()?;
 
     let entries: Vec<Value> =
@@ -113,7 +113,7 @@ fn parse_sh_stdout_streaming_emits_database() -> Result<()> {
 fn parse_sh_stdout_streaming_rejects_append() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_stdout_append")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh", "--output", "-", "--append"], b"gcc -c foo.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh", "--output", "-", "--append"], b"gcc -c foo.c\n")?;
 
     result.assert_failure()?;
     assert!(
@@ -139,8 +139,8 @@ fn parse_sh_appends_by_default_and_overwrites_on_request() -> Result<()> {
     for (case, flags, expected) in cases {
         let env = TestEnvironment::new(case)?;
         env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
-        env.run_bear_with_stdin(&["parse-sh"], b"gcc -c a.c\n")?.assert_success()?;
-        let mut arguments = vec!["parse-sh"];
+        env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c a.c\n")?.assert_success()?;
+        let mut arguments = vec!["parse", "sh"];
         arguments.extend_from_slice(flags);
 
         let result = env.run_bear_with_stdin(&arguments, b"gcc -c b.c\n")?;
@@ -159,9 +159,9 @@ fn parse_sh_appends_by_default_and_overwrites_on_request() -> Result<()> {
 fn parse_sh_that_adds_nothing_logs_one_info_line() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_adds_nothing")?;
     env.create_source_files(&[("a.c", "")])?;
-    env.run_bear_with_stdin(&["parse-sh"], b"gcc -c a.c\n")?.assert_success()?;
+    env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c a.c\n")?.assert_success()?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"echo hi\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"echo hi\n")?;
 
     result.assert_success()?;
     let stderr = result.stderr();
@@ -174,7 +174,7 @@ fn parse_sh_that_adds_nothing_logs_one_info_line() -> Result<()> {
 
 // Requirements: input-shell-text
 //
-// Configuration applies to parse-sh exactly as to the other
+// Configuration applies to parse sh exactly as to the other
 // database-producing modes: with `arguments` added to the duplicate key,
 // the plain and `-fPIC` compiles of each zlib source no longer collapse,
 // so all 34 compile commands survive as distinct entries (the default
@@ -196,7 +196,7 @@ filter:
     let config_path = env.create_config(CONFIG)?;
     let config_path = config_path.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear_with_stdin(&["-c", config_path, "parse-sh"], ZLIB_SH.as_bytes())?;
+    let result = env.run_bear_with_stdin(&["-c", config_path, "parse", "sh"], ZLIB_SH.as_bytes())?;
     result.assert_success()?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -207,17 +207,17 @@ filter:
 
 // Requirements: input-shell-text, cli-configuration-file, cli-exit-codes
 //
-// parse-sh now consumes configuration, so a malformed config in a default
+// parse sh now consumes configuration, so a malformed config in a default
 // search location (`bear.yml` in the working directory) aborts the run
 // like it aborts every other config-consuming mode. This inverts the
-// pre-4.2.0 filter design, where parse-sh loaded no config at all.
+// pre-4.2.0 filter design, where parse sh loaded no config at all.
 #[test]
 fn parse_sh_malformed_default_location_config_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_malformed_default_config")?;
     // An unclosed flow sequence is a hard YAML parse error.
     std::fs::write(env.test_dir().join("bear.yml"), "entry:\n  paths: [unclosed\n")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c foo.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c foo.c\n")?;
 
     result.assert_failure()?;
     assert!(
@@ -235,7 +235,7 @@ fn parse_sh_all_skipped_input_exits_non_zero() -> Result<()> {
 
     // A subshell group is outside the supported shell subset: the whole
     // line must be skipped, not guessed at.
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"(ranlib libz.a || true) >/dev/null 2>&1\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"(ranlib libz.a || true) >/dev/null 2>&1\n")?;
     result.assert_failure()?;
     assert!(result.stderr().contains("skipped"), "stderr must report the skip: {}", result.stderr());
 
@@ -254,7 +254,7 @@ fn parse_sh_all_skipped_input_exits_non_zero() -> Result<()> {
 fn parse_sh_non_compiler_only_input_writes_empty_database() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_non_compiler_only")?;
 
-    let result = env.run_bear_with_stdin_default_log(&["parse-sh"], b"mv objs/a.o a.lo\n")?;
+    let result = env.run_bear_with_stdin_default_log(&["parse", "sh"], b"mv objs/a.o a.lo\n")?;
 
     result.assert_success()?;
     assert!(
@@ -279,7 +279,7 @@ fn parse_sh_default_log_level_reports_skips_without_rust_log() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_default_log_level")?;
 
     let script = b"(subshell command) >/dev/null\ngcc -c foo.c\n";
-    let result = env.run_bear_with_stdin_default_log(&["parse-sh"], script)?;
+    let result = env.run_bear_with_stdin_default_log(&["parse", "sh"], script)?;
     result.assert_success()?;
 
     let stderr = result.stderr();
@@ -301,7 +301,7 @@ fn parse_sh_user_format_prefixes_program_and_severity() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_user_format")?;
 
     let script = b"(subshell command) >/dev/null\ngcc -c foo.c\n";
-    let result = env.run_bear_with_stdin_default_log(&["parse-sh"], script)?;
+    let result = env.run_bear_with_stdin_default_log(&["parse", "sh"], script)?;
     result.assert_success()?;
 
     let stderr = result.stderr();
@@ -327,7 +327,7 @@ fn parse_sh_developer_format_tags_process_identity() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_developer_format")?;
 
     let script = b"(subshell command) >/dev/null\ngcc -c foo.c\n";
-    let result = env.run_bear_with_stdin(&["parse-sh"], script)?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], script)?;
     result.assert_success()?;
 
     let stderr = result.stderr();
@@ -356,7 +356,7 @@ fn parse_sh_skip_summary_counts_lines_not_segments() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_skip_summary")?;
 
     let script = b"gcc -c foo.c\nfor f in *.c; do gcc -c $f; done\n";
-    let result = env.run_bear_with_stdin(&["parse-sh"], script)?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], script)?;
 
     result.assert_success()?;
     let stderr = result.stderr();
@@ -382,7 +382,7 @@ fn parse_sh_leading_assignment_reaches_semantic_as_environment() -> Result<()> {
     env.create_source_files(&[("foo.c", "")])?;
 
     let script = b"CPATH=/opt/include gcc -c foo.c -o foo.o >/dev/null 2>&1\n";
-    let result = env.run_bear_with_stdin(&["parse-sh"], script)?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], script)?;
     result.assert_success()?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -417,7 +417,7 @@ fn parse_sh_leading_assignment_reaches_semantic_as_environment() -> Result<()> {
 fn parse_sh_assignment_only_input_exits_zero_as_no_commands() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_assignment_only")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"FOO=bar\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"FOO=bar\n")?;
 
     result.assert_success()?;
     assert!(
@@ -436,7 +436,7 @@ fn parse_sh_assignment_only_input_exits_zero_as_no_commands() -> Result<()> {
 fn parse_sh_non_utf8_input_is_read_lossily() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_non_utf8")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c \xff.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh", "--no-local-lookups"], b"gcc -c \xff.c\n")?;
 
     result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -452,7 +452,7 @@ fn parse_sh_crlf_input_gives_the_same_entries_as_lf() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_crlf")?;
 
     let result =
-        env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c a.c\r\ngcc -c b.c\r\n")?;
+        env.run_bear_with_stdin(&["parse", "sh", "--no-local-lookups"], b"gcc -c a.c\r\ngcc -c b.c\r\n")?;
 
     result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -468,7 +468,7 @@ fn parse_sh_crlf_input_gives_the_same_entries_as_lf() -> Result<()> {
 fn parse_sh_missing_input_file_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_missing_input")?;
 
-    let result = env.run_bear(&["parse-sh", "--input", "missing.sh"])?;
+    let result = env.run_bear(&["parse", "sh", "--input", "missing.sh"])?;
 
     result.assert_failure()?;
     assert!(
@@ -486,7 +486,7 @@ fn parse_sh_unwritable_output_file_fails() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_unwritable_output")?;
 
     let result =
-        env.run_bear_with_stdin(&["parse-sh", "--output", "no_such_dir/db.json"], b"gcc -c foo.c\n")?;
+        env.run_bear_with_stdin(&["parse", "sh", "--output", "no_such_dir/db.json"], b"gcc -c foo.c\n")?;
 
     result.assert_failure()?;
     assert!(
@@ -502,7 +502,7 @@ fn parse_sh_unwritable_output_file_fails() -> Result<()> {
 fn parse_sh_empty_input_exits_zero_with_warning() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_empty_input")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"")?;
     result.assert_success()?;
     assert!(
         result.stderr().contains("no commands found"),
@@ -527,7 +527,7 @@ fn parse_sh_directory_flag_sets_entry_directory() -> Result<()> {
     // filesystem, but the missing-source filter does look at it, so a log
     // captured elsewhere needs that filter off.
     let result = env.run_bear_with_stdin(
-        &["-c", config_path, "parse-sh", "--directory", "/custom/build"],
+        &["-c", config_path, "parse", "sh", "--directory", "/custom/build"],
         b"gcc -c foo.c\n",
     )?;
     result.assert_success()?;
@@ -549,7 +549,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_absent_sources")?;
     env.create_source_files(&[("build.log", "gcc -c a.c\n")])?;
 
-    let result = env.run_bear(&["parse-sh", "-i", "build.log", "-C", "/home/you/project"])?;
+    let result = env.run_bear(&["parse", "sh", "-i", "build.log", "-C", "/home/you/project"])?;
 
     result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
@@ -574,14 +574,15 @@ fn parse_sh_log_from_another_machine_with_filter_off() -> Result<()> {
     let config = env.create_config("schema: 5\nfilter:\n  missing_sources: keep\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
+    let result = env.run_bear(&["--config", config, "parse", "sh", "-i", "build.log"])?;
     result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
 
     let result = env.run_bear(&[
         "--config",
         config,
-        "parse-sh",
+        "parse",
+        "sh",
         "--overwrite",
         "-i",
         "build.log",
@@ -647,7 +648,7 @@ fn parse_sh_zlib_capture_writes_default_deduped_database() -> Result<()> {
     let config_path = env.create_config(KEEP_MISSING_SOURCES_CONFIG)?;
     let config_path = config_path.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear_with_stdin(&["-c", config_path, "parse-sh"], ZLIB_SH.as_bytes())?;
+    let result = env.run_bear_with_stdin(&["-c", config_path, "parse", "sh"], ZLIB_SH.as_bytes())?;
     result.assert_success()?;
     let stderr = result.stderr();
     assert!(stderr.contains("skipped"), "stderr must report the skip: {stderr}");
@@ -680,7 +681,7 @@ fn parse_sh_zlib_make_n_w_capture_records_marker_directory() -> Result<()> {
     let config_path = env.create_config(KEEP_MISSING_SOURCES_CONFIG)?;
     let config_path = config_path.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear_with_stdin(&["-c", config_path, "parse-sh"], ZLIB_SH_W.as_bytes())?;
+    let result = env.run_bear_with_stdin(&["-c", config_path, "parse", "sh"], ZLIB_SH_W.as_bytes())?;
     result.assert_success()?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -702,7 +703,7 @@ fn parse_sh_zlib_make_n_w_capture_records_marker_directory() -> Result<()> {
 // Entering directory` / `Leaving directory` markers must drive the working
 // directory, and that working directory must reach each entry's recorded
 // `directory`. `a.c` is compiled inside the announced subdirectory; `b.c`
-// is compiled after the matching `Leaving directory`, back in parse-sh's
+// is compiled after the matching `Leaving directory`, back in parse sh's
 // own cwd (the test dir).
 #[test]
 #[cfg(has_executable_compiler_c)]
@@ -718,7 +719,7 @@ gcc -c b.c
     let config_path = env.create_config(KEEP_MISSING_SOURCES_CONFIG)?;
     let config_path = config_path.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear_with_stdin(&["-c", config_path, "parse-sh"], SCRIPT.as_bytes())?;
+    let result = env.run_bear_with_stdin(&["-c", config_path, "parse", "sh"], SCRIPT.as_bytes())?;
     result.assert_success()?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -732,7 +733,7 @@ gcc -c b.c
         db.entries().iter().find(|entry| entry["file"] == "b.c").context("expected an entry for b.c")?;
     assert_ne!(
         b_entry["directory"], "/build/sub",
-        "b.c must be recorded in parse-sh's own cwd, not the entered subdirectory"
+        "b.c must be recorded in parse sh's own cwd, not the entered subdirectory"
     );
 
     Ok(())
@@ -757,9 +758,9 @@ fn parse_sh_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups")?;
     env.create_source_files(&[("build.log", OTHER_MACHINE_LOG)])?;
 
-    let without = env.run_bear(&["parse-sh", "-i", "build.log", "-o", "without.json"])?;
+    let without = env.run_bear(&["parse", "sh", "-i", "build.log", "-o", "without.json"])?;
     without.assert_success()?;
-    let result = env.run_bear(&["parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+    let result = env.run_bear(&["parse", "sh", "--no-local-lookups", "-i", "build.log"])?;
 
     result.assert_success()?;
     env.load_compilation_database("without.json")?.assert_count(0)?;
@@ -782,7 +783,8 @@ fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
     let config = env.create_config("schema: 5\nfilter:\n  missing_sources: drop\n")?;
     let config = config.to_str().context("config path is not valid UTF-8")?;
 
-    let result = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+    let result =
+        env.run_bear(&["--config", config, "parse", "sh", "--no-local-lookups", "-i", "build.log"])?;
 
     result.assert_success()?;
     env.load_compilation_database("compile_commands.json")?.assert_count(2)?;
@@ -812,7 +814,7 @@ fn parse_sh_no_local_lookups_rejects_settings_that_need_local_files() -> Result<
         let config = config.to_str().context("config path is not valid UTF-8")?;
 
         let result =
-            env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+            env.run_bear(&["--config", config, "parse", "sh", "--no-local-lookups", "-i", "build.log"])?;
 
         result.assert_failure()?;
         let stderr = result.stderr();
@@ -835,7 +837,7 @@ fn parse_sh_no_local_lookups_ignores_bears_own_environment() -> Result<()> {
     for (no_local_lookups, expect_include) in cases {
         let env = TestEnvironment::new("parse_sh_no_local_lookups_env")?;
         env.create_source_files(&[("build.log", "gcc -c a.c\n"), ("a.c", "")])?;
-        let mut args = vec!["parse-sh", "-i", "build.log"];
+        let mut args = vec!["parse", "sh", "-i", "build.log"];
         if no_local_lookups {
             args.push("--no-local-lookups");
         }
@@ -864,7 +866,7 @@ fn parse_sh_no_local_lookups_keeps_leading_assignment() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups_assignment")?;
 
     let result = env.run_bear_with_stdin(
-        &["parse-sh", "--no-local-lookups"],
+        &["parse", "sh", "--no-local-lookups"],
         b"CPATH=/opt/include gcc -c /nowhere/a.c\n",
     )?;
 
@@ -882,10 +884,10 @@ fn parse_sh_no_local_lookups_keeps_leading_assignment() -> Result<()> {
 fn parse_sh_no_local_lookups_append_keeps_entry_with_missing_source() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_no_local_lookups_append")?;
 
-    let first = env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c /nowhere/a.c\n")?;
+    let first = env.run_bear_with_stdin(&["parse", "sh", "--no-local-lookups"], b"gcc -c /nowhere/a.c\n")?;
     first.assert_success()?;
-    let result =
-        env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups", "--append"], b"gcc -c /nowhere/b.c\n")?;
+    let result = env
+        .run_bear_with_stdin(&["parse", "sh", "--no-local-lookups", "--append"], b"gcc -c /nowhere/b.c\n")?;
 
     result.assert_success()?;
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -954,68 +956,5 @@ fn parse_sh_format_fails_when_every_line_is_skipped() -> Result<()> {
 
     result.assert_failure()?;
     assert!(result.stderr().contains("skipped"), "{}", result.stderr());
-    Ok(())
-}
-
-// Requirements: cli-command-aliases
-#[test]
-fn parse_sh_gives_the_result_of_parse_sh_format_without_a_warning() -> Result<()> {
-    let env = TestEnvironment::new("parse_verb_alias_same_result")?;
-    env.create_source_files(&[("foo.c", "")])?;
-    let script = b"(subshell command) >/dev/null\ngcc -c foo.c\n";
-
-    let by_verb = env.run_bear_with_stdin_default_log(&["parse", "sh", "-o", "new.json"], script)?;
-    let by_alias = env.run_bear_with_stdin_default_log(&["parse-sh", "-o", "old.json"], script)?;
-
-    by_verb.assert_success()?;
-    assert_eq!(by_alias.exit_code(), by_verb.exit_code());
-    assert_eq!(
-        env.load_compilation_database("old.json")?.entries(),
-        env.load_compilation_database("new.json")?.entries()
-    );
-    assert_eq!(by_alias.stderr(), by_verb.stderr());
-    assert!(!by_alias.stderr().to_lowercase().contains("deprecated"), "{}", by_alias.stderr());
-    Ok(())
-}
-
-// Requirements: cli-command-aliases
-#[test]
-fn parse_sh_fails_as_parse_sh_format_fails() -> Result<()> {
-    let env = TestEnvironment::new("parse_verb_alias_same_failure")?;
-
-    let by_verb = env.run_bear(&["parse", "sh", "-i", "nothing.sh", "-o", "out.json"])?;
-    let by_alias = env.run_bear(&["parse-sh", "-i", "nothing.sh", "-o", "out.json"])?;
-
-    assert_ne!(by_verb.exit_code(), Some(0));
-    assert_eq!(by_alias.exit_code(), by_verb.exit_code());
-    Ok(())
-}
-
-// Requirements: cli-command-aliases, input-log-parsing
-#[test]
-fn help_lists_parse_sh_as_the_older_name_of_parse_sh_format() -> Result<()> {
-    let env = TestEnvironment::new("parse_verb_help")?;
-
-    let overview = env.run_bear(&["--help"])?;
-    let formats = env.run_bear(&["parse", "--help"])?;
-    let own = env.run_bear(&["parse-sh", "--help"])?;
-
-    overview.assert_success()?;
-    formats.assert_success()?;
-    own.assert_success()?;
-    let line = overview
-        .stdout()
-        .lines()
-        .find(|line| line.trim_start().starts_with("parse-sh"))
-        .map(str::to_string)
-        .expect("the overview lists parse-sh");
-    assert!(line.contains("parse sh"), "{line}");
-    assert!(
-        overview.stdout().lines().any(|line| line.trim_start().starts_with("parse ")),
-        "the overview lists parse: {}",
-        overview.stdout()
-    );
-    assert!(formats.stdout().lines().any(|line| line.trim_start().starts_with("sh")), "{}", formats.stdout());
-    assert!(own.stdout().contains("parse sh"), "{}", own.stdout());
     Ok(())
 }

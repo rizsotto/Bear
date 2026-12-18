@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Streaming shell-text parsing for the `parse-sh` producer mode.
+//! Streaming shell-text parsing for the `parse sh` producer mode.
 //!
 //! See `specs/requirements/input-shell-text.md` for the
 //! contract, and `specs/rationale/parse-sh-single-tokenizer.md` for the

@@ -42,8 +42,8 @@ fn simple_single_file_compilation() -> Result<()> {
     // Check if events file was created
     assert!(env.file_exists("events.json"));
 
-    // Step 2: Run semantic command to convert events to compilation database
-    let result = env.run_bear(&["semantic", "-i", "events.json", "-o", "compile_commands.json"])?;
+    // Step 2: Run rewrite command to convert events to compilation database
+    let result = env.run_bear(&["rewrite", "-i", "events.json", "-o", "compile_commands.json"])?;
     result.assert_success()?;
 
     // Verify compilation database was created
@@ -932,7 +932,7 @@ fn atomic_write_keeps_database_when_replay_fails() -> Result<()> {
         ("events.json", "this is not an event\n"),
     ])?;
 
-    env.run_bear(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?
+    env.run_bear(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?
         .assert_failure()?;
 
     assert_eq!(env.read_file("compile_commands.json")?, "previous content");

@@ -43,7 +43,7 @@ pub mod install;
 pub mod intercept;
 #[cfg(has_preload_library)]
 pub mod intercept_posix;
-// parse-sh parses POSIX `sh` dry-run output; its end-to-end tests feed shell
+// parse sh parses POSIX `sh` dry-run output; its end-to-end tests feed shell
 // commands and native compiler paths through that parser, which treats `\` as
 // an escape. On Windows those paths (e.g. `C:\mingw64\bin\gcc.exe`) mangle, so
 // the feature and its integration tests are Unix-only.

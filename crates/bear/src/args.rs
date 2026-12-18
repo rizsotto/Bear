@@ -14,16 +14,14 @@ const MODE_INTERCEPT_SUBCOMMAND: &str = "intercept";
 const MODE_REWRITE_SUBCOMMAND: &str = "rewrite";
 const MODE_EXPLAIN_SUBCOMMAND: &str = "explain";
 const MODE_CHECK_SUBCOMMAND: &str = "check";
-const MODE_SEMANTIC_SUBCOMMAND: &str = "semantic";
 const MODE_PARSE_SUBCOMMAND: &str = "parse";
-const MODE_PARSE_SH_SUBCOMMAND: &str = "parse-sh";
 const FORMAT_SH: &str = "sh";
 const FORMAT_STRACE: &str = "strace";
 const MODE_CONFIG_SUBCOMMAND: &str = "config";
 const CONFIG_INIT_SUBCOMMAND: &str = "init";
 const CONFIG_SHOW_SUBCOMMAND: &str = "show";
 pub(crate) const DEFAULT_OUTPUT_FILE: &str = "compile_commands.json";
-/// Default for `parse sh`'s, `rewrite`'s and `semantic`'s `--input`: the `-`
+/// Default for `parse sh`'s and `rewrite`'s `--input`: the `-`
 /// sentinel, meaning standard input, so these non-executing modes read a pipe with no
 /// flags. Their output defaults to the compilation database name instead
 /// (`-` names standard output explicitly). `intercept` has no event-file
@@ -59,7 +57,7 @@ pub enum Mode {
         input: BuildCommand,
         output: BuildEvents,
     },
-    /// `rewrite`, and `semantic`, its alias: the inputs are events or databases.
+    /// `rewrite`: the inputs are events or databases.
     Rewrite {
         inputs: Vec<std::path::PathBuf>,
         output: BuildSemantic,
@@ -122,7 +120,7 @@ pub struct BuildEvents {
     pub path: std::path::PathBuf,
 }
 
-/// Represents the log input for `parse sh` (and its older name `parse-sh`) and `parse strace`.
+/// Represents the log input for `parse sh` and `parse strace`.
 #[derive(Debug, PartialEq)]
 pub struct ShScript {
     /// The path of the shell text to parse (`-` reads from standard input).
@@ -280,7 +278,7 @@ fn overrides_of(matches: &ArgMatches) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The flag exists on the `rewrite`, `semantic`, `check`, `explain`, `parse sh` and `parse-sh` subcommands only.
+/// The flag exists on the `rewrite`, `check`, `explain` and `parse sh` subcommands only.
 fn local_lookups_enabled(matches: &ArgMatches) -> bool {
     levels(matches)
         .last()
@@ -301,12 +299,7 @@ impl TryFrom<ArgMatches> for Mode {
 
                 Ok(Mode::Intercept { input, output: BuildEvents { path } })
             }
-            Some((MODE_SEMANTIC_SUBCOMMAND | MODE_REWRITE_SUBCOMMAND, rewrite_matches)) => {
-                // Only `semantic` declares the flag.
-                if matches!(rewrite_matches.try_get_one::<bool>("print-compilers"), Ok(Some(true))) {
-                    return Ok(Mode::PrintCompilers);
-                }
-
+            Some((MODE_REWRITE_SUBCOMMAND, rewrite_matches)) => {
                 let inputs: Vec<std::path::PathBuf> = rewrite_matches
                     .get_many::<String>("input")
                     .expect("input is defaulted")
@@ -351,7 +344,6 @@ impl TryFrom<ArgMatches> for Mode {
                 Some((FORMAT_STRACE, strace_matches)) => parse_strace_mode(strace_matches),
                 _ => Err(ParseError::UnrecognizedSubcommand),
             },
-            Some((MODE_PARSE_SH_SUBCOMMAND, parse_sh_matches)) => parse_sh_mode(parse_sh_matches),
             Some((MODE_CONFIG_SUBCOMMAND, config_matches)) => match config_matches.subcommand() {
                 Some((CONFIG_INIT_SUBCOMMAND, _)) => Ok(Mode::ConfigInit),
                 Some((CONFIG_SHOW_SUBCOMMAND, _)) => Ok(Mode::ConfigShow),
@@ -367,7 +359,6 @@ impl TryFrom<ArgMatches> for Mode {
     }
 }
 
-/// `parse sh` and `parse-sh` take the same options and give the same mode.
 fn parse_sh_mode(matches: &ArgMatches) -> Result<Mode, ParseError> {
     let input = matches.get_one::<String>("input").map(std::path::PathBuf::from).expect("input is defaulted");
     let directory = matches.get_one::<String>("directory").map(std::path::PathBuf::from);
@@ -432,7 +423,64 @@ pub fn usage_error(error: &ParseError) -> ! {
     cli().error(clap::error::ErrorKind::ArgumentConflict, error).exit()
 }
 
-/// The arguments `rewrite` and `semantic` share.
+/// Ends the process on a clap error. A run mode that 5.0 removed gets one
+/// line that names its replacement; any other error is clap's own message.
+/// Both end with the usage exit code.
+pub fn parse_failure(error: clap::Error, arguments: &[std::ffi::OsString]) -> ! {
+    match removed_run_mode_message(&error, arguments) {
+        // FIXME: remove after 2027 (bear-icn); see specs/rationale/removed-run-mode-names.md
+        Some(message) => {
+            log::error!("{message}");
+            std::process::exit(USAGE_EXIT_CODE)
+        }
+        None => error.exit(),
+    }
+}
+
+const USAGE_EXIT_CODE: i32 = 2;
+
+// FIXME: remove after 2027 (bear-icn); see specs/rationale/removed-run-mode-names.md
+/// True when `word` is the first word that is not an option or an option
+/// value, so no known subcommand comes before it.
+fn is_verb_position(word: &str, arguments: &[std::ffi::OsString]) -> bool {
+    let mut words = arguments.iter().skip(1).filter_map(|argument| argument.to_str());
+    while let Some(argument) = words.next() {
+        match argument {
+            "-c" | "--config" | "--set" | "-o" | "--output" => {
+                words.next();
+            }
+            _ if argument.starts_with('-') => {}
+            _ => return argument == word,
+        }
+    }
+    false
+}
+
+// FIXME: remove after 2027 (bear-icn); see specs/rationale/removed-run-mode-names.md
+fn removed_run_mode_message(error: &clap::Error, arguments: &[std::ffi::OsString]) -> Option<String> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    if error.kind() != ErrorKind::UnknownArgument {
+        return None;
+    }
+    let Some(ContextValue::String(rejected)) = error.get(ContextKind::InvalidArg) else {
+        return None;
+    };
+    if !is_verb_position(rejected, arguments) {
+        return None;
+    }
+    let replacement = match rejected.as_str() {
+        "semantic" if arguments.iter().any(|argument| argument == "--print-compilers") => {
+            "bear explain --compilers"
+        }
+        "semantic" => "bear rewrite",
+        "parse-sh" => "bear parse sh",
+        _ => return None,
+    };
+    Some(format!("'{rejected}' was removed in 5.0; use '{replacement}'"))
+}
+
+/// The arguments `rewrite` takes.
 fn rewrite_args() -> Vec<Arg> {
     vec![
         arg!(-i --input <FILE> "Path of a compilation database or event file to read; repeat to merge several")
@@ -456,10 +504,6 @@ fn rewrite_args() -> Vec<Arg> {
 const PARSE_SH_HELP: &str = "Parses the text a build system prints in dry-run mode and writes the \
      compilation database, without running a build, e.g.:\n\n  \
      make -n | bear parse sh";
-
-const PARSE_SH_ALIAS_HELP: &str = "The older name of `bear parse sh`, kept for a few releases. It takes \
-     the same options and gives the same result, e.g.:\n\n  \
-     make -n | bear parse-sh";
 
 const PARSE_STRACE_HELP: &str = "Reads the log of `strace -f` and writes the compilation database, \
      without running a build. Record the build with:\n\n  \
@@ -556,23 +600,6 @@ pub fn cli() -> Command {
                 ),
         )
         .subcommand(
-            Command::new(MODE_SEMANTIC_SUBCOMMAND)
-                .about("older name of rewrite, kept as an alias")
-                .args(rewrite_args())
-                .arg(
-                    arg!(--"print-compilers" "Print the compilers Bear recognizes and exit")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("no-local-lookups"),
-                )
-                .arg_required_else_help(false)
-                .after_help(
-                    "The older name of `bear rewrite`, kept for a few releases. It takes \
-                     the same options and gives the same result. `--print-compilers` \
-                     does what `bear explain --compilers` does, e.g.:\n\n  \
-                     bear semantic --input events.json",
-                ),
-        )
-        .subcommand(
             Command::new(MODE_CHECK_SUBCOMMAND)
                 .about("report what a rewrite would change in a compilation database")
                 .args(&[
@@ -659,13 +686,6 @@ pub fn cli() -> Command {
                         .after_help(PARSE_STRACE_HELP),
                 ),
         )
-        .subcommand(
-            Command::new(MODE_PARSE_SH_SUBCOMMAND)
-                .about("older name of parse sh, kept as an alias")
-                .args(parse_log_args("Path of the shell text to parse"))
-                .arg_required_else_help(false)
-                .after_help(PARSE_SH_ALIAS_HELP),
-        )
         .args(&[
             arg!(<BUILD_COMMAND> "Build command")
                 .action(ArgAction::Append)
@@ -727,9 +747,9 @@ mod test {
     }
 
     #[test]
-    fn test_semantic_call() {
+    fn test_rewrite_call_with_config_and_append() {
         let execution =
-            vec!["bear", "-c", "~/bear.yaml", "semantic", "-i", "custom.json", "-o", "result.json", "-a"];
+            vec!["bear", "-c", "~/bear.yaml", "rewrite", "-i", "custom.json", "-o", "result.json", "-a"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -750,11 +770,11 @@ mod test {
 
     // Requirements: input-events-format
     //
-    // `bear semantic` is a filter: with no input named it reads the event
+    // `bear rewrite` is a filter: with no input named it reads the event
     // stream from standard input, so a producer pipes into it flag-free.
     #[test]
-    fn test_semantic_defaults() {
-        let execution = vec!["bear", "semantic"];
+    fn test_rewrite_defaults_with_no_input() {
+        let execution = vec!["bear", "rewrite"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -775,8 +795,8 @@ mod test {
 
     // Requirements: input-events-format
     #[test]
-    fn test_semantic_input_stdin() {
-        let execution = vec!["bear", "semantic", "-i", "-"];
+    fn test_rewrite_input_stdin() {
+        let execution = vec!["bear", "rewrite", "-i", "-"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -826,12 +846,12 @@ mod test {
 
     // Requirements: input-shell-text
     //
-    // `parse-sh` reads shell text from standard input and writes the
+    // `parse sh` reads shell text from standard input and writes the
     // compilation database under its ecosystem-contracted name, so the
-    // headline usage is flag-free: `make -n | bear parse-sh`.
+    // headline usage is flag-free: `make -n | bear parse sh`.
     #[test]
     fn test_parse_sh_defaults() {
-        let execution = vec!["bear", "parse-sh"];
+        let execution = vec!["bear", "parse", "sh"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -853,7 +873,7 @@ mod test {
     // Requirements: input-shell-text
     #[test]
     fn test_parse_sh_call() {
-        let execution = vec!["bear", "parse-sh", "-i", "in.sh", "-o", "db.json", "-a", "-C", "/build"];
+        let execution = vec!["bear", "parse", "sh", "-i", "in.sh", "-o", "db.json", "-a", "-C", "/build"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -907,20 +927,6 @@ mod test {
         }
     }
 
-    // Requirements: input-log-parsing, cli-command-aliases
-    #[test]
-    fn test_parse_sh_format_equals_the_older_name() {
-        let options = ["-i", "in.sh", "-o", "db.json", "--overwrite", "-C", "/build", "--no-local-lookups"];
-        let verb: Vec<&str> = ["bear", "parse", "sh"].into_iter().chain(options).collect();
-        let alias: Vec<&str> = ["bear", "parse-sh"].into_iter().chain(options).collect();
-
-        let by_verb = Arguments::try_from(cli().get_matches_from(verb)).unwrap();
-        let by_alias = Arguments::try_from(cli().get_matches_from(alias)).unwrap();
-
-        assert_eq!(by_verb, by_alias);
-        assert!(!by_verb.local_lookups);
-    }
-
     // Requirements: input-log-parsing
     #[test]
     fn test_parse_needs_a_known_format() {
@@ -933,11 +939,11 @@ mod test {
 
     // Requirements: input-shell-text
     //
-    // Configuration shapes the semantic analysis parse-sh runs, exactly as
+    // Configuration shapes the semantic analysis parse sh runs, exactly as
     // in the other database-producing modes, so `--config` is accepted.
     #[test]
     fn test_parse_sh_accepts_config() {
-        let execution = vec!["bear", "-c", "~/bear.yaml", "parse-sh"];
+        let execution = vec!["bear", "-c", "~/bear.yaml", "parse", "sh"];
 
         let matches = cli().get_matches_from(execution);
         let arguments = Arguments::try_from(matches).unwrap();
@@ -991,45 +997,37 @@ mod test {
     // Requirements: input-compilation-database
     //
     // `rewrite` reads standard input and writes the database under its
-    // contracted name, like `semantic`, which is its alias.
+    // contracted name.
     #[test]
-    fn test_rewrite_defaults_and_alias() {
-        for verb in ["rewrite", "semantic"] {
-            let matches = cli().get_matches_from(vec!["bear", verb]);
+    fn test_rewrite_defaults() {
+        let matches = cli().get_matches_from(vec!["bear", "rewrite"]);
 
-            let arguments = Arguments::try_from(matches).unwrap();
+        let arguments = Arguments::try_from(matches).unwrap();
 
-            assert_eq!(
-                arguments,
-                Arguments {
-                    config: None,
-                    local_lookups: true,
-                    overrides: vec![],
-                    mode: Mode::Rewrite {
-                        inputs: vec!["-".into()],
-                        output: BuildSemantic { path: "compile_commands.json".into(), append: true },
-                    },
+        assert_eq!(
+            arguments,
+            Arguments {
+                config: None,
+                local_lookups: true,
+                overrides: vec![],
+                mode: Mode::Rewrite {
+                    inputs: vec!["-".into()],
+                    output: BuildSemantic { path: "compile_commands.json".into(), append: true },
                 },
-                "verb: {verb}"
-            );
-        }
+            }
+        );
     }
 
     // Requirements: input-compilation-database
     #[test]
     fn test_rewrite_several_inputs_keep_their_order() {
-        for verb in ["rewrite", "semantic"] {
-            let matches =
-                cli().get_matches_from(vec!["bear", verb, "-i", "b.json", "-i", "-", "-i", "a.json"]);
+        let matches =
+            cli().get_matches_from(vec!["bear", "rewrite", "-i", "b.json", "-i", "-", "-i", "a.json"]);
 
-            let result = Arguments::try_from(matches).unwrap();
+        let result = Arguments::try_from(matches).unwrap();
 
-            let expected: Vec<std::path::PathBuf> = vec!["b.json".into(), "-".into(), "a.json".into()];
-            assert!(
-                matches!(result.mode, Mode::Rewrite { inputs, .. } if inputs == expected),
-                "verb: {verb}"
-            );
-        }
+        let expected: Vec<std::path::PathBuf> = vec!["b.json".into(), "-".into(), "a.json".into()];
+        assert!(matches!(result.mode, Mode::Rewrite { inputs, .. } if inputs == expected));
     }
 
     // Requirements: input-compilation-database
@@ -1076,34 +1074,6 @@ mod test {
         );
     }
 
-    // Requirements: input-compilation-database
-    //
-    // `--print-compilers` is the old spelling of a different verb, so only
-    // `semantic` keeps it.
-    #[test]
-    fn test_only_semantic_prints_the_compilers() {
-        assert!(cli().try_get_matches_from(["bear", "semantic", "--print-compilers"]).is_ok());
-
-        let result = cli().try_get_matches_from(["bear", "rewrite", "--print-compilers"]);
-
-        let error = result.expect_err("rewrite has no --print-compilers");
-        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-    }
-
-    // Requirements: recognition-compiler-names
-    #[test]
-    fn test_semantic_print_compilers() {
-        let execution = vec!["bear", "semantic", "--print-compilers"];
-
-        let matches = cli().get_matches_from(execution);
-        let arguments = Arguments::try_from(matches).unwrap();
-
-        assert_eq!(
-            arguments,
-            Arguments { config: None, local_lookups: true, overrides: vec![], mode: Mode::PrintCompilers }
-        );
-    }
-
     // Requirements: cli-explain-executions
     #[test]
     fn test_explain_compilers_lists_the_compilers() {
@@ -1143,20 +1113,6 @@ mod test {
         }
     }
 
-    // Requirements: recognition-compiler-names, cli-configuration-file
-    #[test]
-    fn test_semantic_print_compilers_rejects_config() {
-        for execution in [
-            vec!["bear", "-c", "~/bear.yaml", "semantic", "--print-compilers"],
-            vec!["bear", "semantic", "--print-compilers", "-c", "~/bear.yaml"],
-        ] {
-            let matches = cli().get_matches_from(execution.clone());
-            let result = Arguments::try_from(matches);
-
-            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "case: {execution:?}");
-        }
-    }
-
     #[test]
     fn test_all_call() {
         let execution = vec!["bear", "-c", "~/bear.yaml", "-o", "result.json", "-a", "--", "make", "all"];
@@ -1186,12 +1142,12 @@ mod test {
     #[test]
     fn test_append_is_the_default_for_a_file_and_not_for_standard_output() {
         let cases = vec![
-            (vec!["bear", "semantic"], "compile_commands.json", true),
-            (vec!["bear", "semantic", "-o", "db.json"], "db.json", true),
-            (vec!["bear", "semantic", "-o", "-"], "-", false),
+            (vec!["bear", "rewrite"], "compile_commands.json", true),
+            (vec!["bear", "rewrite", "-o", "db.json"], "db.json", true),
             (vec!["bear", "rewrite", "-o", "-"], "-", false),
-            (vec!["bear", "parse-sh", "-o", "-"], "-", false),
-            (vec!["bear", "parse-sh", "-o", "db.json"], "db.json", true),
+            (vec!["bear", "rewrite", "-o", "-"], "-", false),
+            (vec!["bear", "parse", "sh", "-o", "-"], "-", false),
+            (vec!["bear", "parse", "sh", "-o", "db.json"], "db.json", true),
             (vec!["bear", "-o", "db.json", "--", "make"], "db.json", true),
         ];
 
@@ -1216,9 +1172,9 @@ mod test {
     fn test_overwrite_is_accepted_in_every_output_mode() {
         let executions = vec![
             vec!["bear", "--overwrite", "--", "make", "all"],
-            vec!["bear", "semantic", "--overwrite"],
             vec!["bear", "rewrite", "--overwrite"],
-            vec!["bear", "parse-sh", "--overwrite"],
+            vec!["bear", "rewrite", "--overwrite"],
+            vec!["bear", "parse", "sh", "--overwrite"],
         ];
 
         for execution in executions {
@@ -1246,12 +1202,12 @@ mod test {
         let executions = vec![
             vec!["bear", "-a", "--overwrite", "--", "make", "all"],
             vec!["bear", "--overwrite", "-a", "--", "make", "all"],
-            vec!["bear", "semantic", "--append", "--overwrite"],
-            vec!["bear", "semantic", "--overwrite", "--append"],
             vec!["bear", "rewrite", "--append", "--overwrite"],
             vec!["bear", "rewrite", "--overwrite", "--append"],
-            vec!["bear", "parse-sh", "--append", "--overwrite"],
-            vec!["bear", "parse-sh", "--overwrite", "--append"],
+            vec!["bear", "rewrite", "--append", "--overwrite"],
+            vec!["bear", "rewrite", "--overwrite", "--append"],
+            vec!["bear", "parse", "sh", "--append", "--overwrite"],
+            vec!["bear", "parse", "sh", "--overwrite", "--append"],
         ];
 
         for execution in executions {
@@ -1287,11 +1243,10 @@ mod test {
 
     // Requirements: cli-input-from-another-machine
     #[test]
-    fn test_no_local_lookups_is_accepted_by_semantic_and_parse_sh() {
+    fn test_no_local_lookups_is_accepted_by_rewrite_and_parse_sh() {
         let executions = vec![
-            vec!["bear", "semantic", "--no-local-lookups"],
             vec!["bear", "rewrite", "--no-local-lookups"],
-            vec!["bear", "parse-sh", "--no-local-lookups"],
+            vec!["bear", "parse", "sh", "--no-local-lookups"],
         ];
 
         for execution in executions {
@@ -1306,8 +1261,8 @@ mod test {
     #[test]
     fn test_local_lookups_default_to_on() {
         let executions = vec![
-            vec!["bear", "semantic"],
-            vec!["bear", "parse-sh"],
+            vec!["bear", "rewrite"],
+            vec!["bear", "parse", "sh"],
             vec!["bear", "--", "make"],
             vec!["bear", "intercept", "-o", "e.json", "--", "make"],
         ];
@@ -1334,17 +1289,6 @@ mod test {
             let error = result.expect_err(&format!("case {execution:?} must be rejected"));
             assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument, "case {execution:?}");
         }
-    }
-
-    // Requirements: cli-input-from-another-machine
-    #[test]
-    fn test_no_local_lookups_conflicts_with_print_compilers() {
-        let execution = vec!["bear", "semantic", "--no-local-lookups", "--print-compilers"];
-
-        let result = cli().try_get_matches_from(execution);
-
-        let error = result.expect_err("the two options must conflict");
-        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     fn pair(key: &str, value: &str) -> (String, String) {
@@ -1398,10 +1342,10 @@ mod test {
     #[test]
     fn test_override_is_accepted_before_and_after_the_run_mode() {
         let cases = [
-            vec!["bear", "--set", "a=1", "semantic"],
-            vec!["bear", "semantic", "--set", "a=1"],
-            vec!["bear", "--set", "a=1", "parse-sh"],
-            vec!["bear", "parse-sh", "--set", "a=1"],
+            vec!["bear", "--set", "a=1", "rewrite"],
+            vec!["bear", "rewrite", "--set", "a=1"],
+            vec!["bear", "--set", "a=1", "parse", "sh"],
+            vec!["bear", "parse", "sh", "--set", "a=1"],
             vec!["bear", "--set", "a=1", "intercept", "-o", "e.json", "--", "make"],
             vec!["bear", "intercept", "-o", "e.json", "--set", "a=1", "--", "make"],
             vec!["bear", "--set", "a=1", "--", "make"],
@@ -1416,22 +1360,8 @@ mod test {
 
     // Requirements: cli-configuration-file
     #[test]
-    fn test_semantic_print_compilers_rejects_an_override() {
-        for execution in [
-            vec!["bear", "--set", "a=1", "semantic", "--print-compilers"],
-            vec!["bear", "semantic", "--print-compilers", "--set", "a=1"],
-        ] {
-            let matches = cli().get_matches_from(execution.clone());
-            let result = Arguments::try_from(matches);
-
-            assert!(matches!(result, Err(ParseError::ConfigNotApplicable { .. })), "case: {execution:?}");
-        }
-    }
-
-    // Requirements: cli-configuration-file
-    #[test]
     fn test_overrides_before_and_after_the_run_mode_are_all_kept() {
-        let execution = vec!["bear", "--set", "a=1", "parse-sh", "--set", "b=2"];
+        let execution = vec!["bear", "--set", "a=1", "parse", "sh", "--set", "b=2"];
 
         let result = overrides_of(execution);
 
@@ -1442,12 +1372,12 @@ mod test {
     #[test]
     fn test_config_is_accepted_before_and_after_the_run_mode() {
         let cases = [
-            vec!["bear", "-c", "a.yml", "semantic"],
-            vec!["bear", "semantic", "-c", "a.yml"],
-            vec!["bear", "semantic", "--config", "a.yml"],
-            vec!["bear", "-c", "a.yml", "parse-sh"],
-            vec!["bear", "parse-sh", "-c", "a.yml"],
-            vec!["bear", "parse-sh", "--config", "a.yml"],
+            vec!["bear", "-c", "a.yml", "rewrite"],
+            vec!["bear", "rewrite", "-c", "a.yml"],
+            vec!["bear", "rewrite", "--config", "a.yml"],
+            vec!["bear", "-c", "a.yml", "parse", "sh"],
+            vec!["bear", "parse", "sh", "-c", "a.yml"],
+            vec!["bear", "parse", "sh", "--config", "a.yml"],
             vec!["bear", "-c", "a.yml", "intercept", "-o", "e.json", "--", "make"],
             vec!["bear", "intercept", "-o", "e.json", "-c", "a.yml", "--", "make"],
             vec!["bear", "intercept", "-o", "e.json", "--config", "a.yml", "--", "make"],
@@ -1465,7 +1395,7 @@ mod test {
     // Requirements: cli-configuration-file, cli-exit-codes
     #[test]
     fn test_config_given_before_and_after_the_run_mode_is_rejected() {
-        let matches = cli().get_matches_from(vec!["bear", "-c", "a.yml", "semantic", "-c", "b.yml"]);
+        let matches = cli().get_matches_from(vec!["bear", "-c", "a.yml", "rewrite", "-c", "b.yml"]);
 
         let result = Arguments::try_from(matches);
 
@@ -1576,6 +1506,63 @@ mod test {
             let result = cli().try_get_matches_from(execution.clone());
 
             assert!(result.is_err(), "case: {execution:?}");
+        }
+    }
+
+    // Requirements: cli-exit-codes
+    #[test]
+    fn test_removed_run_mode_names_get_a_pointed_message() {
+        let cases = [
+            (vec!["bear", "semantic"], "'semantic' was removed in 5.0; use 'bear rewrite'"),
+            (
+                vec!["bear", "semantic", "-i", "e.json", "-o", "db.json"],
+                "'semantic' was removed in 5.0; use 'bear rewrite'",
+            ),
+            (vec!["bear", "-c", "b.yaml", "semantic"], "'semantic' was removed in 5.0; use 'bear rewrite'"),
+            (vec!["bear", "parse-sh", "-i", "in.sh"], "'parse-sh' was removed in 5.0; use 'bear parse sh'"),
+            (
+                vec!["bear", "semantic", "--print-compilers"],
+                "'semantic' was removed in 5.0; use 'bear explain --compilers'",
+            ),
+        ];
+
+        for (line, expected) in cases {
+            let error = cli().try_get_matches_from(line.clone()).expect_err("the name is not a command");
+            let arguments: Vec<std::ffi::OsString> = line.iter().map(Into::into).collect();
+
+            let result = removed_run_mode_message(&error, &arguments);
+
+            assert_eq!(result.as_deref(), Some(expected), "line: {line:?}");
+        }
+    }
+
+    // Requirements: cli-exit-codes
+    #[test]
+    fn test_other_unknown_arguments_keep_clap_message() {
+        for line in [
+            vec!["bear", "nonsense"],
+            vec!["bear", "--nonsense", "--", "make"],
+            vec!["bear", "parse", "nonsense"],
+        ] {
+            let error = cli().try_get_matches_from(line.clone()).expect_err("rejected");
+            let arguments: Vec<std::ffi::OsString> = line.iter().map(Into::into).collect();
+
+            let result = removed_run_mode_message(&error, &arguments);
+
+            assert_eq!(result, None, "line: {line:?}");
+        }
+    }
+
+    // Requirements: cli-exit-codes
+    #[test]
+    fn test_removed_name_after_a_verb_keeps_clap_message() {
+        for line in [vec!["bear", "rewrite", "semantic"], vec!["bear", "parse", "parse-sh"]] {
+            let error = cli().try_get_matches_from(line.clone()).expect_err("rejected");
+            let arguments: Vec<std::ffi::OsString> = line.iter().map(Into::into).collect();
+
+            let result = removed_run_mode_message(&error, &arguments);
+
+            assert_eq!(result, None, "line: {line:?}");
         }
     }
 }

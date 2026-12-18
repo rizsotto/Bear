@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Renders the compilers Bear recognizes as a human-readable list, for
-//! `bear semantic --print-compilers`.
+//! `bear explain --compilers`.
 //!
 //! Pure formatting over the generated [`RECOGNITION_PATTERNS`] table: no
 //! I/O, no config lookup. Rows whose `description` is `None` are internal

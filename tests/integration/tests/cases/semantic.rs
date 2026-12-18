@@ -31,9 +31,9 @@ fn basic_semantic_conversion() -> Result<()> {
 
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
-    // Run semantic to convert events to compilation database
+    // Run rewrite to convert events to compilation database
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // Verify compilation database was created
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -88,7 +88,7 @@ fn semantic_multiple_entries() -> Result<()> {
     ])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(3)?;
@@ -138,7 +138,7 @@ fn semantic_format_conversion() -> Result<()> {
     ])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -178,7 +178,7 @@ fn semantic_relative_paths() -> Result<()> {
     env.create_source_files(&[("events.json", &events_content), ("src/main.c", "int main() { return 0; }")])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -220,7 +220,7 @@ fn semantic_wrapper_flags() -> Result<()> {
     ])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -260,7 +260,7 @@ fn semantic_clang_plugins() -> Result<()> {
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -318,7 +318,7 @@ fn semantic_with_filtering() -> Result<()> {
     ])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     // Should only contain the 2 compilation commands, not the ls command
@@ -348,7 +348,7 @@ fn semantic_empty_events() -> Result<()> {
     env.create_source_files(&[("events.json", "")])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(0)?;
@@ -373,8 +373,7 @@ fn semantic_malformed_events() -> Result<()> {
 {malformed json"#,
     )])?;
 
-    let result =
-        env.run_bear(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    let result = env.run_bear(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
     result.assert_failure()?;
 
     Ok(())
@@ -415,8 +414,8 @@ fn semantic_database_entry_set_is_order_independent() -> Result<()> {
         ("c.c", ""),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "forward.json", "--output", "forward_db.json"])?;
-    env.run_bear_success(&["semantic", "--input", "reverse.json", "--output", "reverse_db.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "forward.json", "--output", "forward_db.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "reverse.json", "--output", "reverse_db.json"])?;
 
     let mut sut_forward = env.load_compilation_database("forward_db.json")?.entries().to_vec();
     let mut sut_reverse = env.load_compilation_database("reverse_db.json")?.entries().to_vec();
@@ -446,7 +445,7 @@ fn semantic_msvc_environment_words_keep_compiler_first() -> Result<()> {
     });
     env.create_source_files(&[("events.json", &format!("{event}\n")), ("foo.c", "")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let result = env.load_compilation_database("compile_commands.json")?;
     result.assert_count(1)?;
@@ -475,7 +474,7 @@ fn semantic_language_flag_makes_an_unknown_extension_a_source() -> Result<()> {
     });
     env.create_source_files(&[("events.json", &format!("{event}\n")), ("gen.inc", "")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let result = env.load_compilation_database("compile_commands.json")?;
     result.assert_count(1)?;
@@ -505,7 +504,7 @@ fn semantic_msvc_environment_words_keep_backslashes() -> Result<()> {
     });
     env.create_source_files(&[("events.json", &format!("{event}\n")), ("foo.c", "")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let result = env.load_compilation_database("compile_commands.json")?;
     result.assert_count(1)?;
@@ -545,7 +544,7 @@ fn semantic_bare_compiler_name_stays_bare_in_output() -> Result<()> {
         ("test.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -593,7 +592,7 @@ fn masquerade_cc_event_yields_entry_with_observed_path() -> Result<()> {
         ("hello.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -642,7 +641,7 @@ fn masquerade_gcc_event_yields_entry_with_observed_path() -> Result<()> {
         ("main.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -690,7 +689,7 @@ fn semantic_non_compilation_events() -> Result<()> {
     env.create_source_files(&[("events.json", &events_content)])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     // Should contain no entries since none are compilation commands
@@ -718,7 +717,7 @@ fn semantic_output_format() -> Result<()> {
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
     let _output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -749,7 +748,7 @@ fn semantic_output_format() -> Result<()> {
 /// Covers `/w1`, `/w2`, `/w3`, `/w4` (set warning level for a specific warning)
 /// and `/wd`, `/we`, `/wo` (disable / as-error / report-once).
 ///
-/// This test is platform-independent: it exercises the `semantic` subcommand on
+/// This test is platform-independent: it exercises the `rewrite` subcommand on
 /// a hand-crafted events file and does not require a real `cl.exe` to be present.
 #[test]
 fn msvc_per_warning_options_preserve_separated_value() -> Result<()> {
@@ -782,7 +781,7 @@ fn msvc_per_warning_options_preserve_separated_value() -> Result<()> {
         ("test.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -845,7 +844,7 @@ fn msvc_wv_optional_version_is_preserved() -> Result<()> {
         ("versioned.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
@@ -894,7 +893,7 @@ fn msvc_per_warning_options_preserve_glued_value() -> Result<()> {
         ("test.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -916,7 +915,7 @@ fn msvc_per_warning_options_preserve_glued_value() -> Result<()> {
 
 /// `clang_cl.yaml` inherits the per-warning rules via `extends: msvc`. The
 /// bear-codegen snapshot proves the generated flag array is correct, but does
-/// not exercise the runtime matcher. This test drives the `semantic` subcommand
+/// not exercise the runtime matcher. This test drives the `rewrite` subcommand
 /// with a clang-cl executable and a mix of glued / separated / colon forms to
 /// confirm the inheritance is effective end-to-end.
 #[test]
@@ -946,7 +945,7 @@ fn clang_cl_inherits_msvc_per_warning_options() -> Result<()> {
         ("test.c", "int main(void) { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -1033,7 +1032,7 @@ fn msvc_glued_output_flags_survive_and_set_output_field() -> Result<()> {
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1118,7 +1117,7 @@ fn msvc_bare_precompiled_header_flag_does_not_consume_the_source() -> Result<()>
     ])?;
 
     // act
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
     let result = env.load_compilation_database("compile_commands.json")?;
@@ -1175,7 +1174,7 @@ fn msvc_assembly_listing_flags_survive() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string()), ("a.cpp", "int main() { return 0; }")])?;
 
     // act
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
     let result = env.load_compilation_database("compile_commands.json")?;
@@ -1245,7 +1244,7 @@ fn msvc_output_flag_spellings_are_recorded_as_written() -> Result<()> {
         env.run_bear_success(&[
             "--config",
             config_path.to_str().unwrap(),
-            "semantic",
+            "rewrite",
             "--input",
             "events.json",
             "--output",
@@ -1299,7 +1298,7 @@ fn msvc_stack_size_option_takes_a_separate_value() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string()), ("a.cpp", "int main() { return 0; }")])?;
 
     // act
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // assert
     let result = env.load_compilation_database("compile_commands.json")?;
@@ -1355,7 +1354,7 @@ fn clang_cl_inherits_msvc_glued_output_flags() -> Result<()> {
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1437,7 +1436,7 @@ fn output_flag_keeps_the_spelling_the_build_used() -> Result<()> {
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1514,7 +1513,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1585,7 +1584,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1661,7 +1660,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1722,7 +1721,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1762,7 +1761,7 @@ entry:
 // which is how this surfaced.
 //
 // Both spellings are checked in one run, each on its own translation unit, so the
-// pair cannot drift apart. `bear semantic` runs the interpreter without executing
+// pair cannot drift apart. `bear rewrite` runs the interpreter without executing
 // clang, so no toolchain is required and the executable name can be a bare `clang`.
 #[test]
 fn clang_framework_search_path_preserves_separated_and_joined_operand() -> Result<()> {
@@ -1792,7 +1791,7 @@ fn clang_framework_search_path_preserves_separated_and_joined_operand() -> Resul
         ("joined.cpp", "int main() { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
@@ -1828,7 +1827,7 @@ fn clang_framework_search_path_preserves_separated_and_joined_operand() -> Resul
 // Because Bear classifies any bare argument as a source file, an unrecognized
 // value-consuming flag turns its value into a phantom source -- so the single
 // strongest regression guard is that exactly ONE entry (for the `.vala` source)
-// is produced. `bear semantic` runs the interpreter without executing valac, so
+// is produced. `bear rewrite` runs the interpreter without executing valac, so
 // no Vala toolchain is required and the executable name can be a bare `valac`.
 #[test]
 fn vala_transpile_mode_produces_single_entry() -> Result<()> {
@@ -1848,7 +1847,7 @@ fn vala_transpile_mode_produces_single_entry() -> Result<()> {
 
     env.create_source_files(&[("events.json", &event.to_string()), ("foo.vala", "void main() { }")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     // Exactly one entry: the separate-token values gio-2.0 and ../src did NOT
@@ -1875,7 +1874,7 @@ fn vala_transpile_mode_produces_single_entry() -> Result<()> {
 //
 // The default (non-`-C`) driver mode still yields one entry for the `.vala`
 // source. The internal C-compiler invocation that valac spawns at build time
-// is a separate process and is not part of a `semantic`-mode events file, so it
+// is a separate process and is not part of a `rewrite`-mode events file, so it
 // is out of scope here (see specs/rationale/vala-transpiler-database).
 #[test]
 fn vala_default_mode_produces_single_entry() -> Result<()> {
@@ -1892,7 +1891,7 @@ fn vala_default_mode_produces_single_entry() -> Result<()> {
 
     env.create_source_files(&[("events.json", &event.to_string()), ("foo.vala", "void main() { }")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -1916,7 +1915,7 @@ fn vala_default_mode_produces_single_entry() -> Result<()> {
 // entry per `valac` invocation, not one per source, with `file` set to the first
 // source and every source retained in the command. This is the regression that
 // proves the single-translation-unit behaviour; the single-source tests above
-// are only N=1 guards. `bear semantic` runs the interpreter without executing
+// are only N=1 guards. `bear rewrite` runs the interpreter without executing
 // valac, so no Vala toolchain is required.
 #[test]
 fn vala_multiple_sources_produce_single_entry() -> Result<()> {
@@ -1941,7 +1940,7 @@ fn vala_multiple_sources_produce_single_entry() -> Result<()> {
         ("c.vala", "void main() { }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     // Three sources, but valac is single-translation-unit: exactly one entry,
@@ -1988,7 +1987,7 @@ fn vala_single_unit_entry_is_checked_by_its_first_source() -> Result<()> {
             env.create_source_files(&[(file, "void main() { }")])?;
         }
 
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
         let result = env.load_compilation_database("compile_commands.json")?;
         let files: Vec<&str> = result.entries().iter().filter_map(|e| e["file"].as_str()).collect();
@@ -2028,7 +2027,7 @@ fn mpi_wrapper_info_flags_yield_no_entry() -> Result<()> {
 
         env.create_source_files(&[("events.json", &event.to_string()), ("mpicc", "")])?;
 
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(0).with_context(|| format!("flag {flag} must yield no entry"))?;
@@ -2219,7 +2218,7 @@ fn ti_cgt_non_compiling_invocations_yield_no_entry() -> Result<()> {
             ("hello.c", "int main() { return 0; }"),
         ])?;
 
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(0).with_context(|| format!("arguments {arguments:?} must yield no entry"))?;
@@ -2362,7 +2361,7 @@ fn nasm_dependency_only_invocation_yields_no_entry() -> Result<()> {
             ("hello.asm", "section .text\nglobal _start\n_start:\n    ret\n"),
         ])?;
 
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
         let db = env.load_compilation_database("compile_commands.json")?;
         db.assert_count(0).with_context(|| format!("flag {flag} must yield no entry"))?;
@@ -2419,7 +2418,7 @@ fn driver_compiled_assembly_yields_driver_entry() -> Result<()> {
         ("foo.s", ".text\n.globl main\nmain:\n    ret\n"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -2460,7 +2459,7 @@ fn driver_assembling_assembly_yields_no_entry() -> Result<()> {
         ("foo.s", ".text\n.globl main\nmain:\n    ret\n"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(0)?;
@@ -2495,7 +2494,7 @@ fn semantic_unread_response_file_stays_in_msvc_entry() -> Result<()> {
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -2536,7 +2535,7 @@ fn semantic_rpath_value_is_not_read_as_a_response_file() -> Result<()> {
         ("a.c", "int main() { return 0; }"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -2572,7 +2571,7 @@ fn semantic_no_local_lookups_keeps_response_file_literal() -> Result<()> {
     ])?;
 
     env.run_bear_success(&[
-        "semantic",
+        "rewrite",
         "--no-local-lookups",
         "--input",
         "events.json",
@@ -2612,7 +2611,7 @@ fn swiftc_single_file_execution_yields_single_entry() -> Result<()> {
 // emit one entry PER source (unlike valac's single combined entry), and every
 // one of those entries must carry the COMPLETE invocation -- all sources, not
 // just its own -- because each file's semantics depend on the whole module.
-// `bear semantic` runs the interpreter without executing swiftc, so no Swift
+// `bear rewrite` runs the interpreter without executing swiftc, so no Swift
 // toolchain is required.
 #[test]
 fn swiftc_whole_module_invocation_yields_one_entry_per_source_with_full_arguments() -> Result<()> {
@@ -2634,7 +2633,7 @@ fn swiftc_whole_module_invocation_yields_one_entry_per_source_with_full_argument
         ("swiftc", ""),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     // Two sources, whole-module: exactly two entries (one per source), each
@@ -2684,7 +2683,7 @@ fn swift_frontend_executable_execution_yields_no_entry() -> Result<()> {
         ("swift-frontend", ""),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(0)?;
@@ -2714,7 +2713,7 @@ fn swiftc_frontend_flag_execution_yields_no_entry() -> Result<()> {
         ("swiftc", ""),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(0)?;
@@ -2740,7 +2739,7 @@ fn swiftc_version_flag_yields_no_entry() -> Result<()> {
 
     env.create_source_files(&[("events.json", &event.to_string()), ("swiftc", "")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(0)?;
@@ -2769,7 +2768,7 @@ fn clang_precompile_module_interface_yields_single_entry_for_source() -> Result<
 
     env.create_source_files(&[("events.json", &event.to_string()), ("foo.cppm", "export module foo;\n")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -2811,7 +2810,7 @@ fn clang_module_file_flag_yields_single_entry_for_main_source() -> Result<()> {
         ("main.cpp", "import foo;\nint main() { return 0; }\n"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -2861,7 +2860,7 @@ fn clang_module_interface_and_consumer_yield_two_entries() -> Result<()> {
         ("main.cpp", "import foo;\nint main() { return 0; }\n"),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(2)?;
@@ -2894,9 +2893,9 @@ fn clang_module_interface_and_consumer_yield_two_entries() -> Result<()> {
 
 // Requirements: input-events-format
 //
-// `bear semantic --input -` must read the event stream from standard input
+// `bear rewrite --input -` must read the event stream from standard input
 // and produce the same compilation database as the equivalent file-backed
-// run, so the pipeline `<producer> | bear semantic --input -` works.
+// run, so the pipeline `<producer> | bear rewrite --input -` works.
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn semantic_input_stdin_matches_file_input() -> Result<()> {
@@ -2924,13 +2923,13 @@ fn semantic_input_stdin_matches_file_input() -> Result<()> {
     ])?;
 
     // Baseline: the same event stream read from a file.
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "from_file.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "from_file.json"])?;
     let from_file = env.load_compilation_database("from_file.json")?;
     from_file.assert_count(2)?;
 
     // Under test: the identical stream read from standard input via `-`.
     let stdin_result = env.run_bear_with_stdin(
-        &["semantic", "--input", "-", "--output", "from_stdin.json"],
+        &["rewrite", "--input", "-", "--output", "from_stdin.json"],
         events_content.as_bytes(),
     )?;
     stdin_result.assert_success()?;
@@ -2951,9 +2950,9 @@ fn semantic_input_stdin_matches_file_input() -> Result<()> {
 
 // Requirements: input-events-format
 //
-// `bear semantic` is a filter: with no input named it reads the event
+// `bear rewrite` is a filter: with no input named it reads the event
 // stream from standard input, so a producer pipes into it with no flags
-// (`<producer> | bear semantic`).
+// (`<producer> | bear rewrite`).
 #[test]
 #[cfg(has_executable_compiler_c)]
 fn semantic_input_defaults_to_stdin() -> Result<()> {
@@ -2969,7 +2968,7 @@ fn semantic_input_defaults_to_stdin() -> Result<()> {
     env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
 
     let result = env.run_bear_with_stdin(
-        &["semantic", "--output", "compile_commands.json"],
+        &["rewrite", "--output", "compile_commands.json"],
         format!("{event}\n").as_bytes(),
     )?;
     result.assert_success()?;
@@ -2994,7 +2993,7 @@ fn semantic_input_defaults_to_stdin() -> Result<()> {
 fn semantic_empty_stdin_succeeds_with_warning() -> Result<()> {
     let env = TestEnvironment::new("semantic_empty_stdin")?;
 
-    let result = env.run_bear_with_stdin(&["semantic", "--output", "compile_commands.json"], b"")?;
+    let result = env.run_bear_with_stdin(&["rewrite", "--output", "compile_commands.json"], b"")?;
     result.assert_success()?;
 
     let stderr = result.stderr();
@@ -3024,7 +3023,7 @@ fn gcc_modules_ts_flag_yields_single_entry_for_module_interface() -> Result<()> 
 
     env.create_source_files(&[("events.json", &event.to_string()), ("mod.cppm", "export module mod;\n")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -3077,7 +3076,7 @@ fn semantic_input_mixed_valid_and_malformed_lines_keeps_both_valid_entries() -> 
     ])?;
 
     let result = env.run_bear_with_stdin_default_log(
-        &["semantic", "--input", "-", "--output", "compile_commands.json"],
+        &["rewrite", "--input", "-", "--output", "compile_commands.json"],
         events_content.as_bytes(),
     )?;
     result.assert_success()?;
@@ -3116,7 +3115,7 @@ fn semantic_input_all_malformed_lines_exits_non_zero() -> Result<()> {
     let events_content = "not json\n{\"executable\": 42}\nalso not json\n";
 
     let result = env.run_bear_with_stdin(
-        &["semantic", "--input", "-", "--output", "compile_commands.json"],
+        &["rewrite", "--input", "-", "--output", "compile_commands.json"],
         events_content.as_bytes(),
     )?;
     result.assert_failure()?;
@@ -3126,7 +3125,7 @@ fn semantic_input_all_malformed_lines_exits_non_zero() -> Result<()> {
 
 // Requirements: output-json-compilation-database
 //
-// `bear semantic` runs no build, so unlike the combined/intercept modes its
+// `bear rewrite` runs no build, so unlike the combined/intercept modes its
 // stdout is a safe, clean channel: `--output -` must stream the JSON
 // compilation database to standard output, rather than literally creating a
 // file named `-`. The stdout database must be identical to the one produced
@@ -3159,12 +3158,12 @@ fn semantic_output_stdout_matches_file_output() -> Result<()> {
     ])?;
 
     // Baseline: the same event input, written to a file.
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "from_file.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "from_file.json"])?;
     let from_file = env.load_compilation_database("from_file.json")?;
     from_file.assert_count(2)?;
 
     // Under test: identical input, output streamed to stdout via `-`.
-    let stdout_result = env.run_bear_success(&["semantic", "--input", "events.json", "--output", "-"])?;
+    let stdout_result = env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "-"])?;
     let stdout_entries: Vec<Value> = serde_json::from_str(&stdout_result.stdout())
         .context("stdout must be a valid JSON compilation database")?;
     assert_eq!(stdout_entries.len(), 2, "stdout database must contain 2 entries: {stdout_entries:?}");
@@ -3205,7 +3204,7 @@ fn semantic_output_stdout_deduplicates_entries() -> Result<()> {
 
     env.create_source_files(&[("events.json", &events_content), ("test.c", "int main() { return 0; }")])?;
 
-    let result = env.run_bear_success(&["semantic", "--input", "events.json", "--output", "-"])?;
+    let result = env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "-"])?;
     let entries: Vec<Value> =
         serde_json::from_str(&result.stdout()).context("stdout must be a valid JSON compilation database")?;
 
@@ -3226,7 +3225,7 @@ fn semantic_output_stdout_rejects_append() -> Result<()> {
 
     env.create_source_files(&[("events.json", "")])?;
 
-    let result = env.run_bear(&["semantic", "--input", "events.json", "--output", "-", "--append"])?;
+    let result = env.run_bear(&["rewrite", "--input", "events.json", "--output", "-", "--append"])?;
     result.assert_failure()?;
 
     let stderr = result.stderr();
@@ -3235,63 +3234,6 @@ fn semantic_output_stdout_rejects_append() -> Result<()> {
         "stderr must explain why append + stdout output is rejected: {stderr}"
     );
     assert!(!env.file_exists("-"), "must not create a file literally named `-`");
-
-    Ok(())
-}
-
-// Requirements: recognition-compiler-names
-//
-// `--print-compilers` is a pure static dump of the built-in recognition
-// tables: dispatch happens before any input stream is opened, so the
-// command must exit promptly even with stdin left open and undrained --
-// unlike every other `semantic` invocation, which reads an event stream.
-// Spawned directly (rather than through `run_bear`, whose `Command::output`
-// already closes stdin) so an accidental stdin read on this path would show
-// up here as a hang, not as a false pass.
-#[test]
-fn semantic_print_compilers_does_not_block_on_stdin() -> Result<()> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
-
-    let env = TestEnvironment::new("semantic_print_compilers")?;
-
-    let mut child = Command::new(env.bear_path())
-        .current_dir(env.test_dir())
-        .args(["semantic", "--print-compilers"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-
-    // Keep the write end of stdin open for the whole wait -- never written
-    // to, never dropped/closed. If the dispatcher read from it, this test
-    // would hang instead of the process exiting on its own.
-    let _stdin = child.stdin.take().context("stdin is piped")?;
-
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!(
-                "bear semantic --print-compilers did not exit within 5s; it must not block on stdin"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-
-    assert!(status.success(), "bear semantic --print-compilers must exit successfully");
-
-    let mut stdout = String::new();
-    child.stdout.take().context("stdout is piped")?.read_to_string(&mut stdout)?;
-
-    assert!(stdout.contains("recognizes the following compilers"), "missing banner in stdout: {stdout}");
-    assert!(stdout.contains("GCC"), "missing GCC entry in stdout: {stdout}");
-    assert!(stdout.contains("as gcc"), "missing gcc alias in stdout: {stdout}");
 
     Ok(())
 }
@@ -3308,27 +3250,14 @@ fn semantic_no_local_lookups_keeps_entries_for_missing_sources() -> Result<()> {
     });
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
-    env.run_bear_success(&["semantic", "-i", "events.json", "-o", "without.json"])?;
-    let result = env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json"])?;
+    env.run_bear_success(&["rewrite", "-i", "events.json", "-o", "without.json"])?;
+    let result = env.run_bear(&["rewrite", "--no-local-lookups", "-i", "events.json"])?;
 
     result.assert_success()?;
     env.load_compilation_database("without.json")?.assert_count(0)?;
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
     db.assert_contains(&CompilationEntryMatcher::new().file("/nowhere/a.c".to_string()))?;
-
-    Ok(())
-}
-
-// Requirements: cli-input-from-another-machine
-#[test]
-fn semantic_no_local_lookups_conflicts_with_print_compilers() -> Result<()> {
-    let env = TestEnvironment::new("semantic_no_local_lookups_print")?;
-
-    let result = env.run_bear(&["semantic", "--no-local-lookups", "--print-compilers"])?;
-
-    result.assert_failure()?;
-    assert!(result.stderr().contains("cannot be used with"), "{}", result.stderr());
 
     Ok(())
 }
@@ -3363,7 +3292,7 @@ fn semantic_no_local_lookups_does_not_probe_cc() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
     let result =
-        env.run_bear(&["semantic", "--no-local-lookups", "-i", "events.json", "-o", "without.json"])?;
+        env.run_bear(&["rewrite", "--no-local-lookups", "-i", "events.json", "-o", "without.json"])?;
 
     result.assert_success()?;
     assert!(!marker.exists(), "no program may run to identify cc");
@@ -3371,7 +3300,7 @@ fn semantic_no_local_lookups_does_not_probe_cc() -> Result<()> {
     db.assert_count(1)?;
     db.assert_contains(&CompilationEntryMatcher::new().file("a.c".to_string()))?;
 
-    env.run_bear_success(&["semantic", "-i", "events.json", "-o", "with.json"])?;
+    env.run_bear_success(&["rewrite", "-i", "events.json", "-o", "with.json"])?;
     assert!(marker.exists(), "without the option the probe runs");
     env.load_compilation_database("with.json")?.assert_count(2)?;
 
@@ -3424,7 +3353,7 @@ entry:
         env.run_bear_success(&[
             "--config",
             config_path.to_str().unwrap(),
-            "semantic",
+            "rewrite",
             "--input",
             "events.json",
             "--output",

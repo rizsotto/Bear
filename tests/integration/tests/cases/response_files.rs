@@ -228,7 +228,7 @@ fn missing_response_file_at_analysis_kept_literal_with_warning() -> Result<()> {
     let output = env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "-i",
         "events.json",
         "-o",

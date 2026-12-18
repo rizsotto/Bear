@@ -207,7 +207,7 @@ pub struct WhenInterrupted {
 /// `Replayer` powers the modes that process input that already exists:
 /// - Re-analyzing previously captured intercept events (with different configurations)
 /// - Testing semantic analysis changes against archived event data
-/// - Interpreting shell command text into execution events (parse-sh)
+/// - Interpreting shell command text into execution events (parse sh)
 pub struct Replayer<T = intercept::Execution> {
     producer: Box<dyn Producer<T>>,
     consumer: Box<dyn Consumer<T>>,

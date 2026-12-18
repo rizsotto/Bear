@@ -129,7 +129,7 @@ fn path_shield(env: &TestEnvironment) -> Result<String> {
 /// Shared core for the per-compiler-family "recognition-style" semantic
 /// tests: create `dummy_executables` as empty files alongside a
 /// `source_file` (with `source_content`), write one event whose
-/// `executable`/`arguments` are `argv`, run `bear semantic`, and assert the
+/// `executable`/`arguments` are `argv`, run `bear rewrite`, and assert the
 /// resulting database holds exactly one entry for `source_file` whose
 /// recorded arguments equal `expected_args`.
 fn assert_semantic_event_yields_entry_for_source(
@@ -158,7 +158,7 @@ fn assert_semantic_event_yields_entry_for_source(
     }
     env.create_source_files(&files)?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;
@@ -174,7 +174,7 @@ fn assert_semantic_event_yields_entry_for_source(
 /// Shared core for the per-compiler-family "recognition-style" semantic
 /// tests whose source is `hello.c`: create `dummy_executables` as empty
 /// files alongside a `hello.c` source, write one event whose
-/// `executable`/`arguments` are `argv`, run `bear semantic`, and assert the
+/// `executable`/`arguments` are `argv`, run `bear rewrite`, and assert the
 /// resulting database holds exactly one entry for `hello.c` whose recorded
 /// arguments equal `expected_args`.
 fn assert_semantic_event_yields_entry(
@@ -274,7 +274,7 @@ pub fn assert_duplicate_events_collapse_to_first(
         (second_argv[0], ""),
     ])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(1)?;

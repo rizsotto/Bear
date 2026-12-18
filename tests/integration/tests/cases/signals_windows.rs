@@ -211,7 +211,7 @@ fn drive() {
             .env(READY, &ready)
             .stdin(Stdio::null());
     } else {
-        bear.args(["semantic", "--output", "out.json"]).stdin(Stdio::piped());
+        bear.args(["rewrite", "--output", "out.json"]).stdin(Stdio::piped());
     }
     let mut child = bear.spawn().expect("cannot start bear");
     // Keeps Bear blocked reading stdin in the idle mode.

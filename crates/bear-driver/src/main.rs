@@ -21,7 +21,7 @@ use std::process::ExitCode;
 /// Driver function of the application.
 fn main() -> ExitCode {
     // Initialize the logging system. `RUST_LOG` is honored when set; when
-    // unset, default to `warn` so recoverable anomalies (e.g. parse-sh skip
+    // unset, default to `warn` so recoverable anomalies (e.g. parse sh skip
     // reports) reach stderr without opting in.
     intercept::logging::init("bear");
 
@@ -54,7 +54,10 @@ fn run() -> anyhow::Result<modes::Exit> {
     let layout = installation::InstallationLayout::try_from(context.current_executable.as_path())?;
     log::info!("{layout}");
     // Parse the command line arguments.
-    let matches = args::cli().get_matches();
+    let command_line: Vec<_> = env::args_os().collect();
+    let matches = args::cli()
+        .try_get_matches_from(&command_line)
+        .unwrap_or_else(|error| args::parse_failure(error, &command_line));
     let arguments = args::Arguments::try_from(matches).unwrap_or_else(|error| args::usage_error(&error));
     log::info!("{arguments}");
 
@@ -63,7 +66,7 @@ fn run() -> anyhow::Result<modes::Exit> {
     let signals = intercept_supervisor::signals().context("cannot register signal handlers")?;
 
     // Run the application. Configuration is loaded per mode inside `configure`
-    // (parse-sh consults none, so it loads none).
+    // (parse sh consults none, so it loads none).
     let application = modes::Mode::configure(context, arguments).map_err(|error| match error {
         modes::ConfigurationError::Usage(error) => args::usage_error(&error),
         other => other,

@@ -161,7 +161,7 @@ fn write_tool_events(env: &TestEnvironment, calls: &[(&str, &[&str])]) -> Result
 fn replay_with_excluded_tool(env: &TestEnvironment, extra: &[&str]) -> Result<()> {
     let config_path = env.create_config("schema: 5\n\nfilter:\n  tools:\n    exclude: [nvcc]\n")?;
     let mut args = vec!["--config", config_path.to_str().unwrap()];
-    args.extend(["semantic", "--input", "events.json", "--output", "compile_commands.json"]);
+    args.extend(["rewrite", "--input", "events.json", "--output", "compile_commands.json"]);
     args.extend(extra);
     env.run_bear_success(&args)?;
     Ok(())
@@ -334,7 +334,7 @@ fn missing_source_filter_default_on_and_switchable() -> Result<()> {
         let env = TestEnvironment::new("missing_source_switch")?;
         env.create_source_files(&[("existing.c", "int main(void) { return 0; }")])?;
         write_compile_events(&env, &["existing.c", "missing.c"])?;
-        let mut args = vec!["semantic", "--input", "events.json", "--output", "compile_commands.json"];
+        let mut args = vec!["rewrite", "--input", "events.json", "--output", "compile_commands.json"];
         let config_path;
         if let Some(value) = setting {
             let config = format!("schema: 5\n\nfilter:\n  missing_sources: {value}\n");
@@ -368,7 +368,7 @@ fn missing_source_filter_resolves_relative_file_against_directory() -> Result<()
     });
     env.create_source_files(&[("events.json", &event.to_string())])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let result = env.load_compilation_database("compile_commands.json")?;
     assert_eq!(files_in(&result), ["inside.c"]);
@@ -401,7 +401,7 @@ fn empty_database_from_invalid_and_missing_entries_reports_one_error() -> Result
     env.create_source_files(&[("events.json", &format!("{invalid}\n{missing}\n")), ("bogus.c", "")])?;
 
     let output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
     let errors: Vec<String> = output
@@ -443,7 +443,7 @@ fn missing_source_filter_applies_to_appended_entries() -> Result<()> {
     env.create_source_files(&[("compile_commands.json", &existing.to_string())])?;
 
     env.run_bear_success(&[
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1191,7 +1191,7 @@ entry:
 /// With the output field enabled and `file: relative`, the `output` field is
 /// formatted with the same resolver as `file`: an absolute `-o` path observed
 /// at interception is rewritten relative to the directory. Exercised via the
-/// `semantic` subcommand with a hand-crafted event so the observed paths are
+/// `rewrite` subcommand with a hand-crafted event so the observed paths are
 /// exactly known.
 // Requirements: output-path-format
 #[test]
@@ -1233,7 +1233,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1260,7 +1260,7 @@ entry:
 
 /// With `file: canonical` and a source that does not exist at output-write
 /// time, Bear must not drop the entry: it falls back to the unformatted path
-/// (and logs a warning). Exercised via the `semantic` subcommand so we can
+/// (and logs a warning). Exercised via the `rewrite` subcommand so we can
 /// feed a hand-crafted event referencing a ghost source.
 // Requirements: output-path-format
 #[test]
@@ -1299,7 +1299,7 @@ filter:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1347,7 +1347,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1398,7 +1398,7 @@ fn relative_directory_format_is_rejected() -> Result<()> {
         let result = env.run_bear_failure(&[
             "--config",
             config_path.to_str().unwrap(),
-            "semantic",
+            "rewrite",
             "--input",
             "events.json",
             "--output",
@@ -1448,7 +1448,7 @@ fn invalid_entry_is_dropped_with_error_not_fatal() -> Result<()> {
     ])?;
 
     let output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // Valid entry survives; invalid one is dropped.
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -1493,7 +1493,7 @@ fn all_entries_dropped_emits_error_summary() -> Result<()> {
     env.create_source_files(&[("events.json", &event.to_string()), ("main.c", "")])?;
 
     let output =
-        env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+        env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     // Empty DB is still valid JSON.
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -1555,7 +1555,7 @@ fn canonical_directory_failure_drops_entry_quietly() -> Result<()> {
     let output = env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1609,7 +1609,7 @@ fn canonical_directory_failure_for_all_entries_emits_error_summary() -> Result<(
     let output = env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1786,7 +1786,7 @@ fn duplicate_filter_preserves_input_order() -> Result<()> {
     let events_content = events.join("\n") + "\n";
     env.create_source_files(&[("events.json", &events_content), ("a.c", ""), ("b.c", ""), ("c.c", "")])?;
 
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
     db.assert_count(3)?;
@@ -1835,7 +1835,7 @@ filter:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1904,7 +1904,7 @@ entry:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1937,7 +1937,7 @@ filter:
     let output = env.run_bear(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -1966,7 +1966,7 @@ filter:
     let output = env.run_bear(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -2015,7 +2015,7 @@ filter:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events1.json",
         "--output",
@@ -2035,7 +2035,7 @@ filter:
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--append",
         "--input",
         "events2.json",
@@ -2091,7 +2091,7 @@ fn default_config_append_replaces_stale_entry_on_flag_change() -> Result<()> {
     ])?;
 
     // No --config: this run uses the default duplicate config.
-    env.run_bear_success(&["semantic", "--input", "events1.json", "--output", "compile_commands.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events1.json", "--output", "compile_commands.json"])?;
 
     let second_event = json!({
         "executable": COMPILER_C_PATH,
@@ -2103,7 +2103,7 @@ fn default_config_append_replaces_stale_entry_on_flag_change() -> Result<()> {
 
     // act: append the -O3 build to the existing -O2 database, default config.
     env.run_bear_success(&[
-        "semantic",
+        "rewrite",
         "--append",
         "--input",
         "events2.json",
@@ -2173,13 +2173,13 @@ recognize:
 
     // Without the config nothing recognizes the name; this is what makes the
     // second phase conclusive.
-    env.run_bear_success(&["semantic", "--input", "events.json", "--output", "without_config.json"])?;
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "without_config.json"])?;
     env.load_compilation_database("without_config.json")?.assert_count(0)?;
 
     env.run_bear_success(&[
         "--config",
         config_path.to_str().unwrap(),
-        "semantic",
+        "rewrite",
         "--input",
         "events.json",
         "--output",
@@ -2197,7 +2197,7 @@ recognize:
     Ok(())
 }
 
-/// Runs `bear parse-sh -i build.log` with a configuration made of `recognize`
+/// Runs `bear parse sh -i build.log` with a configuration made of `recognize`
 /// items, `(match, as)`, and the given build log.
 fn parse_with_hints(env: &TestEnvironment, hints: &[(&str, &str)], log: &str) -> Result<BearOutput> {
     let mut yaml = String::from("schema: 5\nrecognize:\n");
@@ -2206,7 +2206,7 @@ fn parse_with_hints(env: &TestEnvironment, hints: &[(&str, &str)], log: &str) ->
     }
     let config = env.create_config(&yaml)?;
     env.create_source_files(&[("build.log", log)])?;
-    env.run_bear(&["--config", config.to_str().unwrap(), "parse-sh", "-i", "build.log"])
+    env.run_bear(&["--config", config.to_str().unwrap(), "parse", "sh", "-i", "build.log"])
 }
 
 // Requirements: recognition-compiler-names
@@ -2311,8 +2311,9 @@ fn hint_path_missing_here_is_accepted_with_no_local_lookups() -> Result<()> {
     let config = config.to_str().unwrap();
     env.create_source_files(&[("build.log", "my-quirky-cc -c /nowhere/a.c\n")])?;
 
-    let without = env.run_bear(&["--config", config, "parse-sh", "-i", "build.log"])?;
-    let result = env.run_bear(&["--config", config, "parse-sh", "--no-local-lookups", "-i", "build.log"])?;
+    let without = env.run_bear(&["--config", config, "parse", "sh", "-i", "build.log"])?;
+    let result =
+        env.run_bear(&["--config", config, "parse", "sh", "--no-local-lookups", "-i", "build.log"])?;
 
     without.assert_success()?;
     result.assert_success()?;
@@ -2335,7 +2336,8 @@ fn hint_listed_twice_is_rejected_with_no_local_lookups() -> Result<()> {
     let result = env.run_bear(&[
         "--config",
         config.to_str().unwrap(),
-        "parse-sh",
+        "parse",
+        "sh",
         "--no-local-lookups",
         "-i",
         "build.log",
@@ -2389,7 +2391,7 @@ fn configured_family_that_is_a_launcher_is_rejected_before_the_build() -> Result
 const KEEP_MISSING: &str = "schema: 5\nfilter:\n  missing_sources: keep\n";
 const DROP_MISSING: &str = "schema: 5\nfilter:\n  missing_sources: drop\n";
 
-/// Runs `bear parse-sh` on a build log naming a missing source, with the user
+/// Runs `bear parse sh` on a build log naming a missing source, with the user
 /// configuration directories pointed inside the test directory.
 ///
 /// The entry for `missing.c` survives only when the configuration read sets
@@ -2422,7 +2424,7 @@ fn run_parse_sh_on(
         Some(value) => cmd.env("XDG_CONFIG_HOME", value),
         None => cmd.env_remove("XDG_CONFIG_HOME"),
     };
-    cmd.args(extra_args).args(["parse-sh", "-i", "build.log"]);
+    cmd.args(extra_args).args(["parse", "sh", "-i", "build.log"]);
     Ok(cmd.output()?)
 }
 
@@ -2444,7 +2446,7 @@ fn harness_isolates_the_user_configuration_directory() -> Result<()> {
     let env = TestEnvironment::new("harness_user_config_isolated")?;
     write_at(&env.user_config_dir().join("bear.yml"), KEEP_MISSING)?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc -c missing.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c missing.c\n")?;
 
     result.assert_success()?;
     assert_eq!(entries_kept(&env)?, 1);
@@ -2660,24 +2662,12 @@ fn broken_searched_config_is_not_skipped_for_the_next_location() -> Result<()> {
     Ok(())
 }
 
-// Requirements: cli-configuration-file
-#[test]
-fn listing_compilers_reads_no_configuration_file() -> Result<()> {
-    let env = TestEnvironment::new("config_not_read_by_print_compilers")?;
-    write_at(&env.test_dir().join("bear.yml"), "format:\n  paths: [unclosed\n")?;
-
-    let result = env.run_bear(&["semantic", "--print-compilers"])?;
-
-    result.assert_success()?;
-    Ok(())
-}
-
 // bear-7lb.6: discovery walk-up and relative paths.
 
 const BUILD_LOG: &str =
     "gcc -c ../src/main.c\ngcc -c ../src/test/u.c\ngcc -c ../gen/x.c\ngcc -c ../other/src/test/o.c\n";
 
-/// Runs `bear parse-sh` in `<test dir>/build` on `BUILD_LOG`. The user
+/// Runs `bear parse sh` in `<test dir>/build` on `BUILD_LOG`. The user
 /// configuration directories point inside the test directory. No source
 /// exists, so a configuration must set `missing_sources: keep` to keep entries.
 fn run_in_build_dir(
@@ -2711,7 +2701,7 @@ fn run_in_build_dir_after(
         Some(value) => cmd.env("XDG_CONFIG_HOME", value),
         None => cmd.env_remove("XDG_CONFIG_HOME"),
     };
-    cmd.args(extra_args).args(["parse-sh", "-i", "build.log"]).args(after_args);
+    cmd.args(extra_args).args(["parse", "sh", "-i", "build.log"]).args(after_args);
     Ok(cmd.output()?)
 }
 
@@ -3130,17 +3120,6 @@ fn an_override_with_no_separator_is_a_usage_error() -> Result<()> {
 
 // Requirements: cli-configuration-file
 #[test]
-fn listing_compilers_rejects_an_override() -> Result<()> {
-    let env = TestEnvironment::new("set_print_compilers")?;
-
-    let result = env.run_bear(&["semantic", "--print-compilers", "--set", "filter.missing_sources=keep"])?;
-
-    assert_eq!(result.exit_code(), Some(2));
-    Ok(())
-}
-
-// Requirements: cli-configuration-file
-#[test]
 fn named_file_is_read_when_given_after_the_run_mode() -> Result<()> {
     let env = TestEnvironment::new("config_after_run_mode")?;
     write_at(&env.test_dir().join("build/conf.yml"), KEEP_MISSING)?;
@@ -3161,18 +3140,6 @@ fn naming_the_file_before_and_after_the_run_mode_is_a_usage_error() -> Result<()
     let result = run_in_build_dir_after(&env, &["--config", "conf.yml"], &["--config", "conf.yml"], None)?;
 
     assert_eq!(result.status.code(), Some(2), "{}", stderr_of(&result));
-    Ok(())
-}
-
-// Requirements: cli-configuration-file, cli-exit-codes
-#[test]
-fn listing_compilers_rejects_a_named_file_as_a_usage_error() -> Result<()> {
-    let env = TestEnvironment::new("config_print_compilers_named_file")?;
-    write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
-
-    let result = env.run_bear(&["--config", "bear.yml", "semantic", "--print-compilers"])?;
-
-    assert_eq!(result.exit_code(), Some(2));
     Ok(())
 }
 

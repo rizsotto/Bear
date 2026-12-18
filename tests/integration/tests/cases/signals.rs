@@ -631,8 +631,8 @@ fn signal_without_a_build_removes_the_temp_file() -> Result<()> {
     use std::time::Duration;
 
     let cases: [(&str, &[&str]); 2] = [
-        ("semantic", &["semantic", "--output", "out.json"]),
-        ("parse_sh", &["parse-sh", "--output", "out.json"]),
+        ("rewrite", &["rewrite", "--output", "out.json"]),
+        ("parse_sh", &["parse", "sh", "--output", "out.json"]),
     ];
     for (name, args) in cases {
         let env = TestEnvironment::new(&format!("signal_without_build_{name}"))?;

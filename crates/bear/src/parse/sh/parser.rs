@@ -640,7 +640,7 @@ mod tests {
     // Requirements: input-shell-text
     // `cd`/`..` resolution goes through `std::path`, so these POSIX
     // absolute-path assertions hold on Unix only; on Windows the same
-    // input yields backslash-separated, drive-relative paths. parse-sh
+    // input yields backslash-separated, drive-relative paths. parse sh
     // targets POSIX `sh` dry-run output, so Unix is where this matters.
     #[cfg(unix)]
     #[test]

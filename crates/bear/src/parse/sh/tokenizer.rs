@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The single tokenizer for the `parse-sh` producer mode: the only code in
+//! The single tokenizer for the `parse sh` producer mode: the only code in
 //! this module that reads characters. It owns quotes and escapes (words are
 //! emitted fully assembled), comments, backslash-newline continuations,
 //! redirections (consumed, never tokens), here-documents (the pending

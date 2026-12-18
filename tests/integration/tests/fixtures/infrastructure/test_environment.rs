@@ -264,7 +264,7 @@ impl TestEnvironment {
     }
 
     /// Run bear with the given arguments, feeding `stdin_bytes` to its
-    /// standard input. Used to exercise `bear semantic --input -`, which
+    /// standard input. Used to exercise `bear rewrite --input -`, which
     /// reads the event stream from stdin instead of a file.
     ///
     /// See `run_bear` for the `RUST_LOG`/`RUST_BACKTRACE` defaults; this

@@ -76,13 +76,13 @@ fn errors_name_the_file_and_the_cause() -> Result<()> {
         (
             "events input is missing",
             nothing,
-            &["semantic", "--input", "missing.json", "--output", "db.json"],
+            &["rewrite", "--input", "missing.json", "--output", "db.json"],
             "bear: error: cannot read missing.json: ",
         ),
         (
             "shell text input is missing",
             nothing,
-            &["parse-sh", "--input", "missing.sh", "--output", "db.json"],
+            &["parse", "sh", "--input", "missing.sh", "--output", "db.json"],
             "bear: error: cannot read missing.sh: ",
         ),
         (
@@ -123,7 +123,7 @@ fn error_when_the_output_cannot_be_written() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_write_error")?;
     env.create_source_files(&[("a.c", "")])?;
 
-    let result = run(&env, &["parse-sh", "--overwrite", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
+    let result = run(&env, &["parse", "sh", "--overwrite", "--output", "/dev/full"], b"gcc -c a.c\n", false)?;
 
     assert_one_diagnostic("disk full", &result, "bear: error: cannot write /dev/full: ");
     Ok(())
@@ -137,7 +137,7 @@ fn warning_when_previous_entries_cannot_be_read() -> Result<()> {
     env.create_source_files(&[("a.c", "")])?;
 
     let result =
-        run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
+        run(&env, &["parse", "sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
 
     assert_one_diagnostic(
         "invalid previous database",
@@ -163,7 +163,7 @@ fn warning_at_the_end_counts_invalid_previous_entries() -> Result<()> {
     env.create_source_files(&[("compile_commands.json", &existing), ("a.c", ""), ("b.c", "")])?;
 
     let result =
-        run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
+        run(&env, &["parse", "sh", "--append", "--output", "compile_commands.json"], b"gcc -c a.c\n", true)?;
 
     assert_one_diagnostic(
         "invalid previous entries",
@@ -181,7 +181,7 @@ fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result
     env.create_source_files(&[("compile_commands.json", r#"[{"file": "x.c"}]"#)])?;
 
     let result =
-        run(&env, &["parse-sh", "--append", "--output", "compile_commands.json"], b"echo hi\n", true)?;
+        run(&env, &["parse", "sh", "--append", "--output", "compile_commands.json"], b"echo hi\n", true)?;
 
     assert_one_diagnostic(
         "only invalid previous entries",
@@ -212,7 +212,7 @@ fn warning_when_previous_entries_are_empty_or_truncated() -> Result<()> {
             .current_dir(env.test_dir())
             .env("RUST_BACKTRACE", "1")
             .env_remove("RUST_LOG")
-            .args(["parse-sh", "--append", "--output", "compile_commands.json"])
+            .args(["parse", "sh", "--append", "--output", "compile_commands.json"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

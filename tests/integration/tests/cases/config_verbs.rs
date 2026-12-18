@@ -36,7 +36,7 @@ fn init_output_is_a_usable_configuration_file() -> Result<()> {
     std::fs::write(env.test_dir().join("bear.yml"), starter)?;
     std::fs::write(env.test_dir().join("events.json"), "")?;
 
-    let result = env.run_bear(&["semantic", "-i", "events.json", "-o", "db.json"])?;
+    let result = env.run_bear(&["rewrite", "-i", "events.json", "-o", "db.json"])?;
 
     result.assert_success()?;
     Ok(())

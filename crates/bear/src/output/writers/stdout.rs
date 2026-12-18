@@ -9,7 +9,7 @@ use std::io;
 use std::sync::Arc;
 
 /// The type represents a writer that writes JSON compilation database
-/// entries directly to standard output, for `bear semantic --output -`.
+/// entries directly to standard output, for `bear rewrite --output -`.
 ///
 /// Unlike [`super::file::ClangOutputWriter`], there is no temp file or
 /// rename step: a stream has no atomic-replace semantics and cannot be

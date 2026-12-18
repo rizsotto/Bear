@@ -42,7 +42,7 @@ pub enum Candidate {
 ///
 /// Internally, this enum distinguishes between:
 /// - `Intercept`: Modes that execute build commands while capturing events (intercept-only and combined)
-/// - `Replay`: Modes that process an existing input without running a build (rewrite and parse-sh)
+/// - `Replay`: Modes that process an existing input without running a build (rewrite and parse sh)
 ///
 /// The distinction between the input sources and output formats is handled by
 /// the producer and consumer configuration, not the mode itself.
@@ -54,7 +54,7 @@ pub enum Mode {
     /// Check databases, with no build. The count of findings is set when the run ends.
     Check(execution::Replayer<Candidate>, Arc<std::sync::atomic::AtomicUsize>),
     /// Print the compilers Bear recognizes, then exit. Consults no config
-    /// and reads no input, so it is handled like parse-sh, before config load.
+    /// and reads no input, so it is handled like parse sh, before config load.
     PrintCompilers,
     /// Print the starter configuration, then exit. Consults no config.
     ConfigInit,
@@ -73,7 +73,7 @@ impl Mode {
     pub fn configure(context: context::Context, args: args::Arguments) -> Result<Self, ConfigurationError> {
         let args::Arguments { config: config_path, overrides, local_lookups, mode } = args;
 
-        // print-compilers runs without configuration: it only lists the
+        // the compiler list runs without configuration: it only lists the
         // built-in recognition tables, so it loads none.
         if let args::Mode::PrintCompilers = mode {
             log::debug!("Mode: print recognized compilers");
@@ -284,7 +284,7 @@ impl Mode {
                     return Err(ConfigurationError::InvalidConfiguration(
                         "cannot write the compilation database to stdout while running the build: \
                          it would mix with build output; write to a file, or split into \
-                         `bear intercept` then `bear semantic`"
+                         `bear intercept` then `bear rewrite`"
                             .to_string(),
                     ));
                 }
@@ -315,7 +315,7 @@ impl Mode {
 
                 Ok(Self::Intercept(intercept, input))
             }
-            // print-compilers is handled above, before configuration loads.
+            // the compiler list is handled above, before configuration loads.
             args::Mode::PrintCompilers | args::Mode::ConfigInit => {
                 unreachable!("modes that load no config are handled above")
             }

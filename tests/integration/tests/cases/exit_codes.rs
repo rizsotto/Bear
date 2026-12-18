@@ -38,8 +38,8 @@ fn exit_code_for_help() -> Result<()> {
     result.assert_success()?;
     assert!(result.stdout().contains("Usage: bear"));
 
-    // Test semantic help
-    let result = env.run_bear(&["semantic", "--help"])?;
+    // Test rewrite help
+    let result = env.run_bear(&["rewrite", "--help"])?;
     result.assert_success()?;
     assert!(result.stdout().contains("Usage: bear"));
 
@@ -269,9 +269,9 @@ fn intercept_exit_code_for_failure() -> Result<()> {
     Ok(())
 }
 
-// Semantic mode exit code tests (note: this is now called 'semantic' not 'citnames')
+// Rewrite mode exit code tests.
 
-/// Test that semantic command returns 0 for valid input
+/// Test that rewrite command returns 0 for valid input
 // Requirements: cli-exit-codes
 #[test]
 fn semantic_exit_code_for_success() -> Result<()> {
@@ -282,13 +282,12 @@ fn semantic_exit_code_for_success() -> Result<()> {
         r#"{"executable":"/usr/bin/gcc","arguments":["-c","test.c"],"working_dir":"/tmp","environment":{}}"#;
     env.create_source_files(&[("events.json", events_content)])?;
 
-    let result =
-        env.run_bear(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    let result = env.run_bear(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
     result.assert_success()?;
     Ok(())
 }
 
-/// `bear semantic` on input whose events are all understood but name only
+/// `bear rewrite` on input whose events are all understood but name only
 /// non-compiler commands exits 0 and writes an empty database: the filter
 /// did its job, and an empty result is not a failure.
 // Requirements: cli-exit-codes
@@ -304,8 +303,7 @@ fn semantic_exit_code_for_understood_non_compiler_events() -> Result<()> {
     .join("\n");
     env.create_source_files(&[("events.json", &events_content)])?;
 
-    let result =
-        env.run_bear(&["semantic", "--input", "events.json", "--output", "compile_commands.json"])?;
+    let result = env.run_bear(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
     result.assert_success()?;
 
     let db = env.load_compilation_database("compile_commands.json")?;
@@ -314,14 +312,14 @@ fn semantic_exit_code_for_understood_non_compiler_events() -> Result<()> {
     Ok(())
 }
 
-/// Test that semantic command with missing input file returns non-zero
+/// Test that rewrite command with missing input file returns non-zero
 // Requirements: cli-exit-codes
 #[test]
 fn semantic_exit_code_for_missing_input() -> Result<()> {
     let env = TestEnvironment::new("semantic_exit_code_for_missing_input")?;
 
     let result =
-        env.run_bear(&["semantic", "--input", "nonexistent.json", "--output", "compile_commands.json"])?;
+        env.run_bear(&["rewrite", "--input", "nonexistent.json", "--output", "compile_commands.json"])?;
     result.assert_failure()?;
     Ok(())
 }
@@ -425,5 +423,67 @@ fn wrapper_ends_by_the_signal_that_killed_the_compiler() -> Result<()> {
 
     assert!(result.success(), "the build script ends with echo: {result:?}");
     assert_eq!(env.read_file("code.txt")?.trim(), "143");
+    Ok(())
+}
+
+/// A run mode that 5.0 removed is a usage error that names its replacement,
+/// and nothing runs: no output file appears.
+// Requirements: cli-exit-codes
+#[test]
+fn removed_run_mode_names_exit_2_and_name_the_replacement() -> Result<()> {
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["semantic", "--output", "out.json"],
+            "bear: error: 'semantic' was removed in 5.0; use 'bear rewrite'",
+        ),
+        (
+            &["parse-sh", "--output", "out.json"],
+            "bear: error: 'parse-sh' was removed in 5.0; use 'bear parse sh'",
+        ),
+        (
+            &["semantic", "--print-compilers"],
+            "bear: error: 'semantic' was removed in 5.0; use 'bear explain --compilers'",
+        ),
+    ];
+
+    for (args, message) in cases {
+        let env = TestEnvironment::new("removed_run_mode_name")?;
+
+        let result = env.run_bear_with_stdin_default_log(args, b"gcc -c foo.c\n")?;
+
+        assert_eq!(result.exit_code(), Some(2), "{args:?}: exit code");
+        assert!(result.stderr().contains(message), "{args:?}: stderr was {:?}", result.stderr());
+        assert!(!env.file_exists("out.json"), "{args:?}: nothing must run");
+        assert!(!env.file_exists("compile_commands.json"), "{args:?}: nothing must run");
+    }
+    Ok(())
+}
+
+/// The removed names are not listed in the help.
+// Requirements: cli-exit-codes
+#[test]
+fn help_does_not_list_the_removed_run_mode_names() -> Result<()> {
+    let env = TestEnvironment::new("help_without_removed_names")?;
+
+    let result = env.run_bear(&["--help"])?;
+
+    result.assert_success()?;
+    assert!(!result.stdout().contains("semantic"), "{}", result.stdout());
+    assert!(!result.stdout().contains("parse-sh"), "{}", result.stdout());
+    Ok(())
+}
+
+/// `--append` and `-a` stay accepted on the modes that replace the removed
+/// names: they state the default.
+// Requirements: cli-exit-codes, output-append
+#[test]
+fn append_flag_is_still_accepted_on_rewrite_and_parse_sh() -> Result<()> {
+    let env = TestEnvironment::new("append_flag_accepted")?;
+
+    let parsed = env.run_bear_with_stdin(&["parse", "sh", "-a", "--output", "db.json"], b"gcc -c foo.c\n")?;
+    let rewritten = env.run_bear_with_stdin(&["rewrite", "-a", "--output", "db2.json"], b"[]\n")?;
+
+    parsed.assert_success()?;
+    rewritten.assert_success()?;
     Ok(())
 }

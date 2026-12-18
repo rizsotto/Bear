@@ -7,7 +7,7 @@
 //! like, which need no lookup on this machine.
 
 use crate::fixtures::*;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 const VERB: &str = "explain";
@@ -412,5 +412,59 @@ fn the_compiler_list_rejects_a_named_file_and_an_override() -> Result<()> {
 
         assert_eq!(result.exit_code(), Some(2), "case {arguments:?}: {}", result.stderr());
     }
+    Ok(())
+}
+
+// Requirements: recognition-compiler-names
+//
+// `--compilers` is a pure static dump of the built-in recognition tables:
+// dispatch happens before any input stream is opened, so the command must
+// exit promptly even with stdin left open and undrained. Spawned directly
+// (rather than through `run_bear`, whose `Command::output` already closes
+// stdin) so an accidental stdin read on this path would show up here as a
+// hang, not as a false pass.
+#[test]
+fn the_compiler_list_does_not_block_on_stdin() -> Result<()> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let env = TestEnvironment::new("explain_compilers_stdin")?;
+
+    let mut child = Command::new(env.bear_path())
+        .current_dir(env.test_dir())
+        .args([VERB, "--compilers"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    // Keep the write end of stdin open for the whole wait: never written
+    // to, never dropped. If the dispatcher read from it, this test would
+    // hang instead of the process exiting on its own.
+    let _stdin = child.stdin.take().context("stdin is piped")?;
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("bear explain --compilers did not exit within 5s; it must not block on stdin");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    assert!(status.success(), "bear explain --compilers must exit successfully");
+
+    let mut stdout = String::new();
+    child.stdout.take().context("stdout is piped")?.read_to_string(&mut stdout)?;
+
+    assert!(stdout.contains("recognizes the following compilers"), "missing banner in stdout: {stdout}");
+    assert!(stdout.contains("GCC"), "missing GCC entry in stdout: {stdout}");
+    assert!(stdout.contains("as gcc"), "missing gcc alias in stdout: {stdout}");
+
     Ok(())
 }
