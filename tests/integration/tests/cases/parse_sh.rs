@@ -446,6 +446,23 @@ fn parse_sh_non_utf8_input_is_read_lossily() -> Result<()> {
     Ok(())
 }
 
+// Requirements: input-log-parsing
+#[test]
+fn parse_sh_crlf_input_gives_the_same_entries_as_lf() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_crlf")?;
+
+    let result =
+        env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c a.c\r\ngcc -c b.c\r\n")?;
+
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(2)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("a.c".to_string()))?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("b.c".to_string()))?;
+
+    Ok(())
+}
+
 // Requirements: input-shell-text, cli-exit-codes
 #[test]
 fn parse_sh_missing_input_file_fails() -> Result<()> {

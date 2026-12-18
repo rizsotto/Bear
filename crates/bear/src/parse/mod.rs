@@ -74,6 +74,7 @@ mod tests {
             (b"a\r\nb\r\n", vec![line(1, "a"), line(2, "b")]),
             (b"a\n\nb", vec![line(1, "a"), line(2, ""), line(3, "b")]),
             (b"a\r\nb", vec![line(1, "a"), line(2, "b")]),
+            (b"a\r\r\n", vec![line(1, "a")]),
             (b"a \\", vec![line(1, "a \\")]),
         ];
 

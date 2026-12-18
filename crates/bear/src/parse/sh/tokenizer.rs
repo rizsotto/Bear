@@ -134,7 +134,8 @@ impl<I: Iterator<Item = io::Result<(usize, String)>>> Tokenizer<I> {
     /// context: real `sh` would treat a backslash-newline inside single
     /// quotes as literal, but that distinction is not exercised by the
     /// dry-run text this tokenizer targets, so the simpler unconditional
-    /// rule wins over threading quote state through line assembly.
+    /// rule wins over threading quote state through line assembly. A
+    /// trailing backslash on the last line is dropped.
     fn next_logical_line(&mut self) -> io::Result<Option<(String, usize)>> {
         let mut start = None;
         let mut text = String::new();

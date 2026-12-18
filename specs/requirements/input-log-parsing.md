@@ -56,7 +56,7 @@ Each format has its own requirement for which lines become executions:
 - Every format reads the log line by line. Bytes that are not valid
   UTF-8 are replaced with U+FFFD and the line is still read. They are
   not an error.
-- A trailing carriage return is not part of the line, so CRLF logs read
+- Trailing carriage returns are not part of the line, so CRLF logs read
   as LF logs.
 - A line number in a warning counts physical lines, from 1.
 - **Given** a log line with a byte that is not valid UTF-8, **when**
