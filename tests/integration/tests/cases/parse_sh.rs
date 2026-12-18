@@ -368,6 +368,68 @@ fn parse_sh_skip_summary_counts_lines_not_segments() -> Result<()> {
     Ok(())
 }
 
+// Requirements: input-shell-text, input-log-parsing
+//
+// A skip never reaches back: the command before a skipped one on the same
+// line still gives an entry, and the line is reported once.
+#[test]
+#[cfg(has_executable_compiler_c)]
+fn parse_sh_a_skip_does_not_reach_back() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_skip_no_reach_back")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let temp_dir = env.test_dir().to_str().unwrap();
+
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"gcc -c a.c; echo $(date); gcc -c b.c\n")?;
+
+    result.assert_success()?;
+    assert!(
+        result.stderr().contains("2 command(s) parsed, 1 line(s) skipped"),
+        "the line is reported once: {}",
+        result.stderr()
+    );
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(2)?;
+    db.assert_contains(&compilation_entry!(
+        file: "a.c".to_string(),
+        directory: temp_dir.to_string(),
+        arguments: vec!["gcc".to_string(), "-c".to_string(), "a.c".to_string()]
+    ))?;
+    db.assert_contains(&compilation_entry!(
+        file: "b.c".to_string(),
+        directory: temp_dir.to_string(),
+        arguments: vec!["gcc".to_string(), "-c".to_string(), "b.c".to_string()]
+    ))?;
+
+    Ok(())
+}
+
+// Requirements: input-shell-text
+//
+// After a `cd` Bear cannot follow, commands are skipped as an unknown
+// directory until an absolute `cd` makes it known again.
+#[test]
+#[cfg(has_executable_compiler_c)]
+fn parse_sh_an_unknown_directory_skips_commands_until_an_absolute_cd() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_unknown_directory")?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    let temp_dir = env.test_dir().to_str().unwrap();
+    let script = format!("cd $X\ngcc -c a.c\ncd {temp_dir}\ngcc -c b.c\n");
+
+    let result = env.run_bear_with_stdin(&["parse", "sh"], script.as_bytes())?;
+
+    result.assert_success()?;
+    assert!(result.stderr().contains("unknown directory"), "{}", result.stderr());
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&compilation_entry!(
+        file: "b.c".to_string(),
+        directory: temp_dir.to_string(),
+        arguments: vec!["gcc".to_string(), "-c".to_string(), "b.c".to_string()]
+    ))?;
+
+    Ok(())
+}
+
 // Requirements: input-shell-text, output-env-derived-flags
 //
 // A leading `VAR=value` assignment is that command's environment, not its

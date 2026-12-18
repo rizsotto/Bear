@@ -10,14 +10,21 @@
 //! lives here and nowhere else.
 //!
 //! The tokenizer is an iterator adapter over physical lines (see
-//! [`crate::parse::Lines`]) and yields `io::Result<(usize, Token)>`: each
-//! token comes with the 1-based physical line its logical line starts on.
-//! A [`Token::Skip`] marks an unsupported construct and is an ordinary
-//! item, not stream termination. The tokenizer keeps scanning the rest of
-//! the line after yielding one. Stopping would blind it to a later `<<`
-//! on the same line, and the here-document body would then be lexed as
-//! commands. Deciding what to discard after a skip is the parser's job (it
-//! drains to the next [`Token::Newline`]). An `Err` from the line iterator
+//! [`crate::parse::NumberedLines`]) and yields `io::Result<(usize, Token)>`:
+//! each token comes with the 1-based physical line its logical line starts
+//! on. Words are split into [`Part`]s: plain text, an unquoted glob, a
+//! parameter expansion, or a command substitution. The tokenizer does not
+//! decide what to do about the last three: that is the assembler's job.
+//!
+//! A [`Token::Skip`] is an ordinary item, not stream termination. Two
+//! kinds exist. A whole-line skip (an unclosed quote or substitution, a
+//! subshell parenthesis) is yielded first, before the tokens of its line:
+//! the text may belong to a quote or subshell opened on an earlier line,
+//! and the parser, which drains the tokens that follow, must not emit
+//! anything from it. A here-document skip is yielded where `<<` stands.
+//! The tokenizer keeps scanning the rest of the line either way. Stopping
+//! would blind it to a later `<<` on the same line, and the here-document
+//! body would then be lexed as commands. An `Err` from the line iterator
 //! is passed up unchanged and is the stream's last item.
 
 use std::collections::VecDeque;
@@ -30,24 +37,74 @@ use std::io;
 pub enum Token {
     Word(Word),
     /// `;`, `&&`, `||`, `|`, or `&`: ends the current command.
-    Separator,
-    /// End of a logical line: ends the current command and bounds the
-    /// reach of a skip (a skip poisons its whole line, nothing beyond).
+    Separator(Separator),
+    /// End of a logical line: ends the current command and ends a drain.
     Newline,
-    /// An unsupported construct, reported loudly per the contract. It
-    /// poisons the rest of its line.
+    /// An unsupported construct, reported loudly per the contract.
     Skip(SkipReason),
 }
 
-/// A fully assembled word: quotes resolved, escapes applied, and adjacent
-/// quoted segments concatenated (`foo'bar'baz` is one word).
+/// The operator that ends a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Separator {
+    /// `;`
+    Sequence,
+    /// `&&`
+    And,
+    /// `||`
+    Or,
+    /// `|`
+    Pipe,
+    /// `&`
+    Background,
+}
+
+/// A word: quotes resolved, escapes applied, adjacent segments joined
+/// (`foo'bar'baz` is one text part), and each expansion kept as a part of
+/// its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Word {
-    pub text: String,
-    /// Set when `*`, `?`, or `[` appeared while genuinely unquoted. Only
-    /// the parser knows whether this word ends up in executable position,
-    /// where an unexpanded glob would fabricate a wrong event.
-    pub has_unquoted_glob: bool,
+pub struct Word(pub Vec<Part>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// Text with no expansion: quoted, escaped or plain.
+    Literal(String),
+    /// Text that has a `*`, `?` or `[` while genuinely unquoted. Only the
+    /// assembler knows whether it ends up in executable position, where an
+    /// unexpanded glob would fabricate a wrong event.
+    Glob(String),
+    /// `$NAME` and `${NAME}` carry the name. Every other form (`${X:-y}`,
+    /// `$1`, `$@`, `$?`, a lone `$`) carries its raw text, `$` included,
+    /// so no variable can match it.
+    Parameter { name: String, quoted: bool },
+    /// `$(...)` or backticks. The text is not kept.
+    Substitution,
+}
+
+impl Word {
+    /// The text, when every part is [`Part::Literal`].
+    pub fn literal(&self) -> Option<String> {
+        let mut text = String::new();
+        for part in &self.0 {
+            match part {
+                Part::Literal(literal) => text.push_str(literal),
+                _ => return None,
+            }
+        }
+        Some(text)
+    }
+
+    /// The text of the literal and glob parts. Expansions contribute
+    /// nothing: callers refuse a word that has one before they ask.
+    pub fn text(&self) -> String {
+        self.0
+            .iter()
+            .filter_map(|part| match part {
+                Part::Literal(text) | Part::Glob(text) => Some(text.as_str()),
+                Part::Parameter { .. } | Part::Substitution => None,
+            })
+            .collect()
+    }
 }
 
 /// Why a line was skipped instead of parsed.
@@ -55,26 +112,32 @@ pub struct Word {
 pub enum SkipReason {
     /// `( ... )` subshell (a child shell whose state must not leak back
     /// out, so it stays unsupported; a `{ ...; }` group runs in the
-    /// current shell and is parsed transparently instead).
+    /// current shell and is parsed transparently instead). Whole line.
     Subshell,
     /// A `}` that closes no open group, or a `{` left open at end of
     /// input: the brace nesting does not balance.
     UnbalancedBrace,
-    /// Backtick or `$( ... )` command substitution.
+    /// Backtick or `$( ... )` command substitution. Command only.
     CommandSubstitution,
-    /// `$VAR` or `${...}` parameter expansion.
+    /// A parameter expansion that does not resolve. Command only.
     ParameterExpansion,
-    /// `*`, `?`, or `[` in the executable word.
+    /// `*`, `?`, or `[` in the executable word. Command only.
     GlobInExecutable,
     /// `<<` here-document.
     HereDoc,
     /// A shell keyword (`case`, `for`, `while`, ...) in command position.
     Keyword,
-    /// A `'` or `"` quote opened but never closed before end of line.
+    /// A `'` or `"` quote, or a substitution, opened but never closed
+    /// before end of line. Whole line.
     UnterminatedQuote,
-    /// A `cd` form the working-directory model cannot follow
-    /// (`cd -` before any previous directory is known).
+    /// A `cd`, `pushd` or `popd` form the working-directory model cannot
+    /// follow (a bare `cd`, `cd -` with no known previous directory).
     UnsupportedCd,
+    /// A command that would give an execution, while the working
+    /// directory is unknown.
+    UnknownDirectory,
+    /// A function definition (`function f`, or a POSIX `f() {`).
+    FunctionDefinition,
 }
 
 impl fmt::Display for SkipReason {
@@ -89,6 +152,8 @@ impl fmt::Display for SkipReason {
             Self::Keyword => "shell keyword",
             Self::UnterminatedQuote => "unterminated quote",
             Self::UnsupportedCd => "unsupported cd",
+            Self::UnknownDirectory => "unknown directory",
+            Self::FunctionDefinition => "function definition",
         };
         f.write_str(text)
     }
@@ -159,14 +224,19 @@ impl<I: Iterator<Item = io::Result<(usize, String)>>> Tokenizer<I> {
             return;
         }
 
-        LineScanner {
+        let line_skip = LineScanner {
             chars: text.chars().collect(),
             pos: 0,
             line: start_line,
+            line_skip: None,
             out: &mut self.pending,
             heredocs: &mut self.heredocs,
         }
         .run();
+        // `pending` is empty here, so the skip goes before this line's tokens.
+        if let Some(reason) = line_skip {
+            self.pending.push_front((start_line, Token::Skip(reason)));
+        }
         self.pending.push_back((start_line, Token::Newline));
     }
 }
@@ -204,12 +274,50 @@ enum Quote {
     Double,
 }
 
-/// A word as read by [`LineScanner::read_word`], before it is turned into
-/// a token or a skip.
+/// A word as read by [`LineScanner::read_word`]. A word with an unclosed
+/// quote or substitution is not used: the line is skipped whole.
 struct ScannedWord {
+    parts: Vec<Part>,
+    unterminated: bool,
+}
+
+/// Collects the parts of one word. Quoted and plain text join into one
+/// text part; it becomes a glob part when an unquoted glob character was
+/// among it.
+#[derive(Default)]
+struct WordBuilder {
+    parts: Vec<Part>,
     text: String,
-    skip: Option<SkipReason>,
-    has_unquoted_glob: bool,
+    glob: bool,
+}
+
+impl WordBuilder {
+    fn push(&mut self, c: char) {
+        self.text.push(c);
+    }
+
+    fn push_glob(&mut self, c: char) {
+        self.text.push(c);
+        self.glob = true;
+    }
+
+    fn flush(&mut self) {
+        if self.text.is_empty() {
+            return;
+        }
+        let text = std::mem::take(&mut self.text);
+        self.parts.push(if std::mem::take(&mut self.glob) { Part::Glob(text) } else { Part::Literal(text) });
+    }
+
+    fn expansion(&mut self, part: Part) {
+        self.flush();
+        self.parts.push(part);
+    }
+
+    fn finish(mut self) -> Vec<Part> {
+        self.flush();
+        self.parts
+    }
 }
 
 /// Tokenizes one logical line. All emitted skips carry the line's starting
@@ -218,6 +326,8 @@ struct LineScanner<'a> {
     chars: Vec<char>,
     pos: usize,
     line: usize,
+    /// The first whole-line skip met on the line, yielded before its tokens.
+    line_skip: Option<SkipReason>,
     out: &'a mut VecDeque<(usize, Token)>,
     heredocs: &'a mut VecDeque<String>,
 }
@@ -243,15 +353,19 @@ impl LineScanner<'_> {
         self.out.push_back((self.line, Token::Skip(reason)));
     }
 
-    fn word(&mut self, text: String, has_unquoted_glob: bool) {
-        self.out.push_back((self.line, Token::Word(Word { text, has_unquoted_glob })));
+    fn skip_whole_line(&mut self, reason: SkipReason) {
+        self.line_skip.get_or_insert(reason);
+    }
+
+    fn separator(&mut self, separator: Separator) {
+        self.out.push_back((self.line, Token::Separator(separator)));
     }
 
     fn at_separator(&self) -> bool {
         matches!(self.peek(), Some(';') | Some('&') | Some('|'))
     }
 
-    fn run(mut self) {
+    fn run(mut self) -> Option<SkipReason> {
         loop {
             while matches!(self.peek(), Some(c) if c.is_whitespace()) {
                 self.advance();
@@ -266,14 +380,20 @@ impl LineScanner<'_> {
                 '#' => break,
                 ';' => {
                     self.advance();
-                    self.out.push_back((self.line, Token::Separator));
+                    self.separator(Separator::Sequence);
                 }
                 '&' | '|' => {
                     self.advance();
-                    if self.peek() == Some(c) {
+                    let doubled = self.peek() == Some(c);
+                    if doubled {
                         self.advance();
                     }
-                    self.out.push_back((self.line, Token::Separator));
+                    self.separator(match (c, doubled) {
+                        ('&', true) => Separator::And,
+                        ('&', false) => Separator::Background,
+                        (_, true) => Separator::Or,
+                        (_, false) => Separator::Pipe,
+                    });
                 }
                 // An unquoted parenthesis at word start is subshell
                 // grouping (in `sh` it is an operator; a command like
@@ -284,18 +404,20 @@ impl LineScanner<'_> {
                 // which only the parser can see.
                 '(' | ')' => {
                     self.advance();
-                    self.skip(SkipReason::Subshell);
+                    self.skip_whole_line(SkipReason::Subshell);
                 }
                 _ if self.looks_like_redirect_start() => self.scan_redirect(),
                 _ => {
                     let word = self.read_word();
-                    match word.skip {
-                        Some(reason) => self.skip(reason),
-                        None => self.word(word.text, word.has_unquoted_glob),
+                    if word.unterminated {
+                        self.skip_whole_line(SkipReason::UnterminatedQuote);
+                    } else {
+                        self.out.push_back((self.line, Token::Word(Word(word.parts))));
                     }
                 }
             }
         }
+        self.line_skip
     }
 
     fn looks_like_redirect_start(&self) -> bool {
@@ -380,8 +502,8 @@ impl LineScanner<'_> {
     /// Consumes and discards a redirect's target word, whether fused
     /// (`>file`) or separated by whitespace (`> file`). Targets are
     /// discarded uninspected. An expansion or substitution inside one
-    /// does not skip the line, because the command's argv is still fully
-    /// known and only the redirect path is unresolved (see the contract's
+    /// does not skip the command, because its argv is still fully known
+    /// and only the redirect path is unresolved (see the contract's
     /// redirection clause). The one exception is an unterminated quote or
     /// substitution: that means the line boundary itself was misread, so
     /// it must surface as a loud skip rather than let the construct's
@@ -393,9 +515,8 @@ impl LineScanner<'_> {
         if self.peek().is_none() || self.at_separator() || self.peek() == Some('#') {
             return;
         }
-        let word = self.read_word();
-        if word.skip == Some(SkipReason::UnterminatedQuote) {
-            self.skip(SkipReason::UnterminatedQuote);
+        if self.read_word().unterminated {
+            self.skip_whole_line(SkipReason::UnterminatedQuote);
         }
     }
 
@@ -432,14 +553,13 @@ impl LineScanner<'_> {
     }
 
     /// Reads one whitespace/metacharacter-delimited word, resolving quotes
-    /// and backslash escapes, and flagging an unsupported construct or an
-    /// unquoted glob character as it goes. Assumes the caller has already
-    /// ruled out comment, separator, redirect, and parenthesis starts at
-    /// this position.
+    /// and backslash escapes, and splitting out the expansions and unquoted
+    /// glob characters it meets. Assumes the caller has already ruled out
+    /// comment, separator, redirect, and parenthesis starts at this
+    /// position.
     fn read_word(&mut self) -> ScannedWord {
-        let mut text = String::new();
-        let mut skip: Option<SkipReason> = None;
-        let mut has_unquoted_glob = false;
+        let mut builder = WordBuilder::default();
+        let mut unterminated = false;
         let mut quote = Quote::None;
 
         while let Some(c) = self.peek() {
@@ -449,7 +569,7 @@ impl LineScanner<'_> {
                     if c == '\'' {
                         quote = Quote::None;
                     } else {
-                        text.push(c);
+                        builder.push(c);
                     }
                 }
                 Quote::Double => match c {
@@ -460,27 +580,14 @@ impl LineScanner<'_> {
                     '\\' => {
                         self.advance();
                         if let Some(next) = self.advance() {
-                            text.push(next);
+                            builder.push(next);
                         }
                     }
-                    '$' => {
-                        let reason = if self.peek_at(1) == Some('(') {
-                            SkipReason::CommandSubstitution
-                        } else {
-                            SkipReason::ParameterExpansion
-                        };
-                        skip.get_or_insert(reason);
-                        self.advance();
-                        text.push(c);
-                    }
-                    '`' => {
-                        skip.get_or_insert(SkipReason::CommandSubstitution);
-                        self.advance();
-                        text.push(c);
-                    }
+                    '$' => unterminated |= !self.read_dollar(&mut builder, true),
+                    '`' => unterminated |= !self.read_backtick(&mut builder),
                     _ => {
                         self.advance();
-                        text.push(c);
+                        builder.push(c);
                     }
                 },
                 Quote::None => {
@@ -499,71 +606,86 @@ impl LineScanner<'_> {
                         '\\' => {
                             self.advance();
                             if let Some(next) = self.advance() {
-                                text.push(next);
+                                builder.push(next);
                             }
                         }
-                        '$' if self.peek_at(1) == Some('(') => {
-                            skip.get_or_insert(SkipReason::CommandSubstitution);
-                            self.advance();
-                            self.advance();
-                            text.push_str("$(");
-                            // The whole substitution is one shell word even
-                            // when it contains spaces: consume to the
-                            // matching parenthesis so no fragment of it can
-                            // leak out as a separate word, or, after a
-                            // discarded redirect target, as a fabricated
-                            // argument.
-                            if !self.consume_balanced(&mut text, '(', ')') {
-                                skip = Some(SkipReason::UnterminatedQuote);
-                            }
-                        }
-                        '$' if self.peek_at(1) == Some('{') => {
-                            skip.get_or_insert(SkipReason::ParameterExpansion);
-                            self.advance();
-                            self.advance();
-                            text.push_str("${");
-                            if !self.consume_balanced(&mut text, '{', '}') {
-                                skip = Some(SkipReason::UnterminatedQuote);
-                            }
-                        }
-                        '$' => {
-                            skip.get_or_insert(SkipReason::ParameterExpansion);
-                            self.advance();
-                            text.push(c);
-                        }
-                        '`' => {
-                            skip.get_or_insert(SkipReason::CommandSubstitution);
-                            self.advance();
-                            text.push(c);
-                            if !self.consume_balanced(&mut text, '`', '`') {
-                                skip = Some(SkipReason::UnterminatedQuote);
-                            }
-                        }
+                        '$' => unterminated |= !self.read_dollar(&mut builder, false),
+                        '`' => unterminated |= !self.read_backtick(&mut builder),
                         '*' | '?' | '[' => {
-                            has_unquoted_glob = true;
                             self.advance();
-                            text.push(c);
+                            builder.push_glob(c);
                         }
                         _ => {
                             self.advance();
-                            text.push(c);
+                            builder.push(c);
                         }
                     }
                 }
             }
         }
 
-        if quote != Quote::None {
-            // The read loop only exits mid-quote by running out of line
-            // (the `Quote::None` arm is the only one that breaks on a
-            // delimiter). Quote state never crosses a newline: the
-            // contract is line-oriented, so each half of a quote that a
-            // real newline split must be skipped loudly rather than lexed
-            // into a fabricated command.
-            skip = Some(SkipReason::UnterminatedQuote);
-        }
+        // The read loop only exits mid-quote by running out of line (the
+        // `Quote::None` arm is the only one that breaks on a delimiter).
+        // Quote state never crosses a newline: the contract is
+        // line-oriented, so each half of a quote that a real newline split
+        // must be skipped loudly rather than lexed into a fabricated
+        // command.
+        ScannedWord { parts: builder.finish(), unterminated: unterminated || quote != Quote::None }
+    }
 
-        ScannedWord { text, skip, has_unquoted_glob }
+    /// Reads the expansion that starts at the `$` under the cursor. Returns
+    /// false when a `$(` or `${` span does not close on this line. The whole
+    /// span is one part even when it holds spaces, so no fragment of it can
+    /// leak out as a separate word or, after a discarded redirect target, as
+    /// a fabricated argument.
+    fn read_dollar(&mut self, builder: &mut WordBuilder, quoted: bool) -> bool {
+        self.advance();
+        match self.peek() {
+            Some('(') => {
+                self.advance();
+                let closed = self.consume_balanced(&mut String::new(), '(', ')');
+                builder.expansion(Part::Substitution);
+                closed
+            }
+            Some('{') => {
+                self.advance();
+                let mut inner = String::new();
+                let closed = self.consume_balanced(&mut inner, '{', '}');
+                let name = match inner.strip_suffix('}') {
+                    Some(name) if is_name(name) => name.to_string(),
+                    _ => format!("${{{inner}"),
+                };
+                builder.expansion(Part::Parameter { name, quoted });
+                closed
+            }
+            Some(c) if c.is_ascii_alphabetic() || c == '_' => {
+                let mut name = String::new();
+                while let Some(c) = self.peek().filter(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                    name.push(c);
+                    self.advance();
+                }
+                builder.expansion(Part::Parameter { name, quoted });
+                true
+            }
+            Some(c) if c.is_ascii_digit() || matches!(c, '@' | '*' | '#' | '?' | '-' | '!' | '$') => {
+                self.advance();
+                builder.expansion(Part::Parameter { name: format!("${c}"), quoted });
+                true
+            }
+            _ => {
+                builder.expansion(Part::Parameter { name: "$".to_string(), quoted });
+                true
+            }
+        }
+    }
+
+    /// Reads the backtick substitution that starts at the cursor. Returns
+    /// false when it does not close on this line.
+    fn read_backtick(&mut self, builder: &mut WordBuilder) -> bool {
+        self.advance();
+        let closed = self.consume_balanced(&mut String::new(), '`', '`');
+        builder.expansion(Part::Substitution);
+        closed
     }
 
     /// Consumes a substitution/expansion span up to the matching `close`,
@@ -618,6 +740,12 @@ impl LineScanner<'_> {
     }
 }
 
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,7 +759,7 @@ mod tests {
             .map(|item| {
                 let (line, token) = item.expect("an in-memory reader cannot fail");
                 match token {
-                    Token::Separator | Token::Newline => (0, token),
+                    Token::Separator(_) | Token::Newline => (0, token),
                     _ => (line, token),
                 }
             })
@@ -639,15 +767,27 @@ mod tests {
     }
 
     fn word(text: &str, line: usize) -> Item {
-        (line, Token::Word(Word { text: text.to_string(), has_unquoted_glob: false }))
+        (line, Token::Word(Word(vec![Part::Literal(text.to_string())])))
     }
 
     fn glob_word(text: &str, line: usize) -> Item {
-        (line, Token::Word(Word { text: text.to_string(), has_unquoted_glob: true }))
+        (line, Token::Word(Word(vec![Part::Glob(text.to_string())])))
     }
 
-    fn sep() -> Item {
-        (0, Token::Separator)
+    fn parts(parts: Vec<Part>, line: usize) -> Item {
+        (line, Token::Word(Word(parts)))
+    }
+
+    fn literal(text: &str) -> Part {
+        Part::Literal(text.to_string())
+    }
+
+    fn parameter(name: &str, quoted: bool) -> Part {
+        Part::Parameter { name: name.to_string(), quoted }
+    }
+
+    fn sep(separator: Separator) -> Item {
+        (0, Token::Separator(separator))
     }
 
     fn nl() -> Item {
@@ -732,11 +872,11 @@ mod tests {
     #[test]
     fn emits_separators_for_the_command_operators() {
         let cases: Vec<(&str, Vec<Item>)> = vec![
-            ("a; b", vec![word("a", 1), sep(), word("b", 1), nl()]),
-            ("a && b", vec![word("a", 1), sep(), word("b", 1), nl()]),
-            ("a || b", vec![word("a", 1), sep(), word("b", 1), nl()]),
-            ("a | b", vec![word("a", 1), sep(), word("b", 1), nl()]),
-            ("a &", vec![word("a", 1), sep(), nl()]),
+            ("a; b", vec![word("a", 1), sep(Separator::Sequence), word("b", 1), nl()]),
+            ("a && b", vec![word("a", 1), sep(Separator::And), word("b", 1), nl()]),
+            ("a || b", vec![word("a", 1), sep(Separator::Or), word("b", 1), nl()]),
+            ("a | b", vec![word("a", 1), sep(Separator::Pipe), word("b", 1), nl()]),
+            ("a &", vec![word("a", 1), sep(Separator::Background), nl()]),
         ];
 
         for (input, expected) in cases {
@@ -788,7 +928,7 @@ mod tests {
     fn an_unterminated_quote_in_a_redirect_target_is_a_loud_skip() {
         let result = tokens("cmd > 'oops");
 
-        assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
+        assert_eq!(result, vec![skipped(1, SkipReason::UnterminatedQuote), word("cmd", 1), nl()]);
     }
 
     // Requirements: input-shell-text
@@ -820,25 +960,131 @@ mod tests {
         // misread: same loud-skip treatment as an unterminated quote.
         let result = tokens("cmd > $(oops");
 
-        assert_eq!(result, vec![word("cmd", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]);
+        assert_eq!(result, vec![skipped(1, SkipReason::UnterminatedQuote), word("cmd", 1), nl()]);
     }
 
     // Requirements: input-shell-text
     #[test]
-    fn skips_unsupported_constructs_but_keeps_scanning_the_line() {
+    fn expansions_are_parts_of_their_word_and_never_skips() {
         let cases: Vec<(&str, Vec<Item>)> = vec![
+            ("gcc $CFLAGS", vec![word("gcc", 1), parts(vec![parameter("CFLAGS", false)], 1), nl()]),
+            ("gcc ${CFLAGS}", vec![word("gcc", 1), parts(vec![parameter("CFLAGS", false)], 1), nl()]),
             (
-                "gcc $CFLAGS foo.c",
-                vec![word("gcc", 1), skipped(1, SkipReason::ParameterExpansion), word("foo.c", 1), nl()],
+                "gcc -I$D/inc",
+                vec![
+                    word("gcc", 1),
+                    parts(vec![literal("-I"), parameter("D", false), literal("/inc")], 1),
+                    nl(),
+                ],
             ),
+            ("gcc \"$X\"", vec![word("gcc", 1), parts(vec![parameter("X", true)], 1), nl()]),
             (
-                // The whole `$(...)` span is one (skipped) word; scanning
-                // resumes at `foo.c`.
+                "gcc \"a${X}b\"",
+                vec![word("gcc", 1), parts(vec![literal("a"), parameter("X", true), literal("b")], 1), nl()],
+            ),
+            // The whole `$(...)` span is one word part; scanning resumes
+            // at `foo.c`.
+            (
                 "gcc $(pkg-config --cflags x) foo.c",
-                vec![word("gcc", 1), skipped(1, SkipReason::CommandSubstitution), word("foo.c", 1), nl()],
+                vec![word("gcc", 1), parts(vec![Part::Substitution], 1), word("foo.c", 1), nl()],
             ),
-            ("gcc `date`", vec![word("gcc", 1), skipped(1, SkipReason::CommandSubstitution), nl()]),
-            ("gcc 'unterminated", vec![word("gcc", 1), skipped(1, SkipReason::UnterminatedQuote), nl()]),
+            ("gcc `date`", vec![word("gcc", 1), parts(vec![Part::Substitution], 1), nl()]),
+            ("gcc \"$(date)\"", vec![word("gcc", 1), parts(vec![Part::Substitution], 1), nl()]),
+            (
+                "gcc a$(b)c",
+                vec![word("gcc", 1), parts(vec![literal("a"), Part::Substitution, literal("c")], 1), nl()],
+            ),
+        ];
+
+        for (input, expected) in cases {
+            let result = tokens(input);
+            assert_eq!(result, expected, "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn other_parameter_forms_carry_their_raw_text() {
+        let cases: Vec<(&str, &str)> = vec![
+            ("echo ${X:-y}", "${X:-y}"),
+            ("echo ${#X}", "${#X}"),
+            ("echo $1", "$1"),
+            ("echo $@", "$@"),
+            ("echo $?", "$?"),
+            ("echo $$", "$$"),
+            // A lone `$` is a parameter with the raw text `$`, as it was
+            // a parameter-expansion skip before.
+            ("echo $", "$"),
+            ("echo $-x", "$-"),
+        ];
+
+        for (input, name) in cases {
+            let result = tokens(input);
+
+            assert!(
+                matches!(&result[1], (1, Token::Word(Word(p))) if p.first() == Some(&parameter(name, false))),
+                "case: {input:?} gave {result:?}"
+            );
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_run_is_one_part_and_quoted_text_is_not_a_glob() {
+        let cases: Vec<(&str, Vec<Part>)> = vec![
+            ("a*b", vec![Part::Glob("a*b".to_string())]),
+            ("a?'b'", vec![Part::Glob("a?b".to_string())]),
+            ("'a*'b", vec![literal("a*b")]),
+            ("a\\*", vec![literal("a*")]),
+            ("*$X", vec![Part::Glob("*".to_string()), parameter("X", false)]),
+            ("[ab]", vec![Part::Glob("[ab]".to_string())]),
+        ];
+
+        for (input, expected) in cases {
+            let result = tokens(input);
+
+            assert_eq!(result, vec![parts(expected, 1), nl()], "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn a_whole_line_skip_comes_before_the_tokens_of_its_line() {
+        let cases: Vec<(&str, Vec<Item>)> = vec![
+            ("gcc 'unterminated", vec![skipped(1, SkipReason::UnterminatedQuote), word("gcc", 1), nl()]),
+            (
+                "a; echo \"x",
+                vec![
+                    skipped(1, SkipReason::UnterminatedQuote),
+                    word("a", 1),
+                    sep(Separator::Sequence),
+                    word("echo", 1),
+                    nl(),
+                ],
+            ),
+            ("a $(oops", vec![skipped(1, SkipReason::UnterminatedQuote), word("a", 1), nl()]),
+            (
+                "(a; b)",
+                vec![
+                    skipped(1, SkipReason::Subshell),
+                    word("a", 1),
+                    sep(Separator::Sequence),
+                    word("b)", 1),
+                    nl(),
+                ],
+            ),
+            (
+                "x\n(a)\ny",
+                vec![
+                    word("x", 1),
+                    nl(),
+                    skipped(2, SkipReason::Subshell),
+                    word("a)", 2),
+                    nl(),
+                    word("y", 3),
+                    nl(),
+                ],
+            ),
         ];
 
         for (input, expected) in cases {
@@ -899,7 +1145,6 @@ mod tests {
                 skipped(1, SkipReason::Subshell),
                 word("cat", 1),
                 skipped(1, SkipReason::HereDoc),
-                skipped(1, SkipReason::Subshell),
                 nl(),
                 word("gcc", 4),
                 word("-c", 4),

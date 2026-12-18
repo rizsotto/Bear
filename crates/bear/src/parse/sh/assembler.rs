@@ -6,10 +6,17 @@
 //! also standing for the recursive-make `Entering/Leaving directory`
 //! lines) and the per-command environment overlay. It builds the
 //! [`intercept::Execution`] values.
+//!
+//! A command becomes an event the moment it arrives; nothing is held back.
+//! A command Bear cannot read in full is skipped alone: one with a
+//! parameter expansion or a substitution (no variable is known yet), or a
+//! glob in the executable. A directory Bear cannot follow is `Unknown`, and
+//! every command that would give an execution is skipped until a `cd`,
+//! `pushd` or `popd` makes it known again.
 
 use super::parser::Unit;
-use super::tokenizer::SkipReason;
-use std::collections::{HashMap, VecDeque};
+use super::tokenizer::{Part, SkipReason, Word};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -36,32 +43,45 @@ pub struct SkippedLine {
     pub reason: SkipReason,
 }
 
+/// A working directory, or the fact that Bear cannot tell which.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Directory {
+    Known(PathBuf),
+    Unknown,
+}
+
+impl Directory {
+    /// Where `target` leads from here. A relative target from an unknown
+    /// directory leads nowhere known.
+    fn go(&self, target: &str) -> Directory {
+        match self {
+            Directory::Known(base) => Directory::Known(resolve_path(base, target)),
+            Directory::Unknown if Path::new(target).is_absolute() => {
+                Directory::Known(resolve_path(Path::new("/"), target))
+            }
+            Directory::Unknown => Directory::Unknown,
+        }
+    }
+}
+
 /// The streaming assembler: an [`Iterator`] of [`Event`]s over the
-/// parser's units. Its only buffer is the current line's not-yet-committed
-/// executions (a skip must still be able to poison the line), bounded by
-/// one logical line.
+/// parser's units. It holds no commands, only the directory state and the
+/// last line it reported.
 pub struct Assembler<'a, I> {
     units: I,
-    working_dir: PathBuf,
+    current: Directory,
     /// The directory before the last `cd`, so `cd -` can restore it; the
-    /// parse-time model of the shell's OLDPWD.
-    previous_working_dir: Option<PathBuf>,
+    /// parse-time model of the shell's OLDPWD. Unknown until a `cd`.
+    previous: Directory,
     /// Directories pushed by `pushd` (make's `Entering directory` lines
     /// arrive as `pushd`), popped by `popd`; the best-effort
     /// recursive-make model.
-    directory_stack: Vec<PathBuf>,
+    stack: Vec<Directory>,
     /// Fallback for a `popd` on an empty stack.
     initial_working_dir: PathBuf,
     base_environment: &'a HashMap<String, String>,
-    /// Events completed and ready to be yielded, in input order.
-    ready: VecDeque<Event>,
-    /// Executions completed on the current line, not yet committed. A
-    /// skip poisons its whole line, so nothing is emitted until the
-    /// line's Newline proves the line held no unsupported construct.
-    line_executions: Vec<intercept::Execution>,
-    /// Set from a skip until the next Newline: the rest of the line is
-    /// discarded, and further skips on it are not reported again.
-    draining: bool,
+    /// The line of the last skip reported: a line is reported once.
+    last_reported: Option<usize>,
     /// Set when the unit stream ended or a read error was yielded.
     finished: bool,
 }
@@ -70,14 +90,12 @@ impl<'a, I> Assembler<'a, I> {
     pub fn new(units: I, context: &'a Context) -> Self {
         Assembler {
             units,
-            working_dir: context.working_dir.clone(),
-            previous_working_dir: None,
-            directory_stack: Vec::new(),
+            current: Directory::Known(context.working_dir.clone()),
+            previous: Directory::Unknown,
+            stack: Vec::new(),
             initial_working_dir: context.working_dir.clone(),
             base_environment: &context.environment,
-            ready: VecDeque::new(),
-            line_executions: Vec::new(),
-            draining: false,
+            last_reported: None,
             finished: false,
         }
     }
@@ -87,138 +105,158 @@ impl<I: Iterator<Item = io::Result<(usize, Unit)>>> Iterator for Assembler<'_, I
     type Item = io::Result<Event>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Some(Ok(event));
-            }
-            if self.finished {
-                return None;
-            }
+        while !self.finished {
             match self.units.next() {
-                None => {
-                    self.finished = true;
-                    self.commit_line();
-                }
+                None => self.finished = true,
                 Some(Err(error)) => {
                     self.finished = true;
                     return Some(Err(error));
                 }
-                Some(Ok((line, unit))) => self.accept(line, unit),
+                Some(Ok((line, unit))) => {
+                    if let Some(event) = self.accept(line, unit) {
+                        return Some(Ok(event));
+                    }
+                }
             }
         }
+        None
     }
 }
 
 impl<I> Assembler<'_, I> {
-    fn accept(&mut self, line: usize, unit: Unit) {
+    fn accept(&mut self, line: usize, unit: Unit) -> Option<Event> {
         match unit {
-            Unit::Newline => {
-                self.commit_line();
-                self.draining = false;
-            }
-            Unit::Skip(reason) => self.skip_line(line, reason),
-            Unit::Command { assignments, words } => {
-                if !self.draining {
-                    self.finish_command(line, assignments, words);
-                }
-            }
+            Unit::Skip(reason) => self.report(line, reason),
+            Unit::Command { assignments, words } => self.command(line, assignments, words),
         }
     }
 
-    /// The line held no unsupported construct: its executions become
-    /// yieldable events.
-    fn commit_line(&mut self) {
-        for execution in self.line_executions.drain(..) {
-            self.ready.push_back(Event::Execution(execution));
+    /// Reports a skip, unless its line was the last one reported.
+    fn report(&mut self, line: usize, reason: SkipReason) -> Option<Event> {
+        if self.last_reported == Some(line) {
+            return None;
         }
+        self.last_reported = Some(line);
+        Some(Event::Skipped(SkippedLine { line, reason }))
     }
 
-    /// Records one loud skip for the current line (the first reason wins)
-    /// and discards everything the line produced or still produces.
-    fn skip_line(&mut self, line: usize, reason: SkipReason) {
-        if !self.draining {
-            self.ready.push_back(Event::Skipped(SkippedLine { line, reason }));
-            self.draining = true;
-        }
-        self.line_executions.clear();
-    }
-
-    /// Completes a command: `cd` mutates the working directory and
-    /// produces no event (it is a shell builtin that never reaches
-    /// `exec()`), and everything else becomes an execution on the line
-    /// buffer.
-    fn finish_command(&mut self, line: usize, assignments: Vec<(String, String)>, words: Vec<String>) {
-        match words[0].as_str() {
-            "cd" => self.apply_cd(line, &words),
-            "pushd" => self.apply_pushd(line, &words),
-            "popd" => self.apply_popd(line, &words),
-            _ => {
-                let execution = self.build_execution(assignments, words);
-                self.line_executions.push(execution);
-            }
-        }
-    }
-
-    fn build_execution(
-        &self,
-        assignments: Vec<(String, String)>,
-        words: Vec<String>,
-    ) -> intercept::Execution {
-        let mut environment = self.base_environment.clone();
-        environment.extend(assignments);
-        intercept::Execution {
-            executable: PathBuf::from(&words[0]),
-            arguments: words,
-            working_dir: self.working_dir.clone(),
-            environment,
-        }
-    }
-
-    /// A bare `cd` leaves the model unchanged (the real target would be
-    /// `$HOME`, which an expansion-bearing line never reaches anyway).
-    /// `cd -` restores the previous directory when one is known and is a
-    /// loud skip otherwise. The `-` is an OLDPWD reference, never a
-    /// directory name to join.
-    fn apply_cd(&mut self, line: usize, words: &[String]) {
-        let Some(target) = words.get(1) else {
-            return;
+    /// `cd`, `pushd` and `popd` mutate the directory and give no event
+    /// unless they leave it unknown (they are shell builtins that never
+    /// reach `exec()`); everything else becomes an execution, or a skip.
+    fn command(&mut self, line: usize, assignments: Vec<(String, Word)>, words: Vec<Word>) -> Option<Event> {
+        let reason = match words[0].literal().as_deref() {
+            Some("cd") => self.apply_cd(&words),
+            Some("pushd") => self.apply_pushd(&words),
+            Some("popd") => self.apply_popd(&words),
+            _ => return self.execution(line, assignments, words),
         };
-        if target == "-" {
-            match self.previous_working_dir.take() {
-                Some(previous) => {
-                    self.previous_working_dir = Some(self.working_dir.clone());
-                    self.working_dir = previous;
-                }
-                None => self.skip_line(line, SkipReason::UnsupportedCd),
-            }
-            return;
+        match (reason, &self.current) {
+            (Some(reason), _) => self.report(line, reason),
+            (None, Directory::Unknown) => self.report(line, SkipReason::UnknownDirectory),
+            (None, Directory::Known(_)) => None,
         }
-        self.previous_working_dir = Some(self.working_dir.clone());
-        self.working_dir = resolve_path(&self.working_dir, target);
+    }
+
+    fn execution(
+        &mut self,
+        line: usize,
+        assignments: Vec<(String, Word)>,
+        words: Vec<Word>,
+    ) -> Option<Event> {
+        let in_assignments = assignments.iter().find_map(|(_, value)| unresolved(value, false));
+        let in_words = || words.iter().enumerate().find_map(|(i, word)| unresolved(word, i == 0));
+        if let Some(reason) = in_assignments.or_else(in_words) {
+            return self.report(line, reason);
+        }
+        let Directory::Known(working_dir) = &self.current else {
+            return self.report(line, SkipReason::UnknownDirectory);
+        };
+        let mut environment = self.base_environment.clone();
+        environment.extend(assignments.into_iter().map(|(name, value)| (name, value.text())));
+        let arguments: Vec<String> = words.iter().map(Word::text).collect();
+        Some(Event::Execution(intercept::Execution {
+            executable: PathBuf::from(&arguments[0]),
+            arguments,
+            working_dir: working_dir.clone(),
+            environment,
+        }))
+    }
+
+    /// `cd <dir>` goes to a directory that is fully known. A bare `cd`
+    /// (the real target is `$HOME`) and a target with an expansion or a
+    /// glob leave the directory unknown. `cd -` swaps with the previous
+    /// directory, unknown included. The `-` is an OLDPWD reference, never
+    /// a directory name to join. Returns the reason to report, when the
+    /// form itself is the problem.
+    fn apply_cd(&mut self, words: &[Word]) -> Option<SkipReason> {
+        let Some(target) = words.get(1) else {
+            self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
+            return Some(SkipReason::UnsupportedCd);
+        };
+        match target.literal().as_deref() {
+            Some("-") => {
+                std::mem::swap(&mut self.current, &mut self.previous);
+                (self.current == Directory::Unknown).then_some(SkipReason::UnsupportedCd)
+            }
+            Some(text) => {
+                let next = self.current.go(text);
+                self.previous = std::mem::replace(&mut self.current, next);
+                None
+            }
+            None => {
+                self.previous = std::mem::replace(&mut self.current, Directory::Unknown);
+                Some(unresolved(target, false).unwrap_or(SkipReason::UnsupportedCd))
+            }
+        }
     }
 
     /// `pushd <dir>` saves the current directory and goes to `dir`. It
     /// leaves the previous directory (`cd -`) alone. Other forms (bare,
-    /// `+N`, `-n`, several words) are a loud skip.
-    fn apply_pushd(&mut self, line: usize, words: &[String]) {
-        match words {
-            [_, target] if !target.starts_with(['-', '+']) => {
-                let target = resolve_path(&self.working_dir, target);
-                self.directory_stack.push(std::mem::replace(&mut self.working_dir, target));
+    /// `+N`, `-n`, several words) leave the directory unknown.
+    fn apply_pushd(&mut self, words: &[Word]) -> Option<SkipReason> {
+        let [_, target] = words else {
+            self.current = Directory::Unknown;
+            return Some(SkipReason::UnsupportedCd);
+        };
+        match target.literal().as_deref() {
+            Some(text) if text.starts_with(['-', '+']) => {
+                self.current = Directory::Unknown;
+                Some(SkipReason::UnsupportedCd)
             }
-            _ => self.skip_line(line, SkipReason::UnsupportedCd),
+            Some(text) => {
+                let next = self.current.go(text);
+                self.stack.push(std::mem::replace(&mut self.current, next));
+                None
+            }
+            None => {
+                self.stack.push(std::mem::replace(&mut self.current, Directory::Unknown));
+                Some(unresolved(target, false).unwrap_or(SkipReason::UnsupportedCd))
+            }
         }
     }
 
-    /// A bare `popd` restores the saved directory, or the start directory
-    /// on an empty stack. It leaves the previous directory alone.
-    fn apply_popd(&mut self, line: usize, words: &[String]) {
+    /// A bare `popd` restores the saved directory, unknown included, or
+    /// the start directory on an empty stack. It leaves the previous
+    /// directory alone.
+    fn apply_popd(&mut self, words: &[Word]) -> Option<SkipReason> {
         if words.len() != 1 {
-            self.skip_line(line, SkipReason::UnsupportedCd);
-            return;
+            self.current = Directory::Unknown;
+            return Some(SkipReason::UnsupportedCd);
         }
-        self.working_dir = self.directory_stack.pop().unwrap_or_else(|| self.initial_working_dir.clone());
+        self.current = self.stack.pop().unwrap_or_else(|| Directory::Known(self.initial_working_dir.clone()));
+        None
     }
+}
+
+/// Why a command cannot be read in full because of this word: an
+/// expansion, or a glob in the executable. A glob in an argument is text.
+fn unresolved(word: &Word, executable: bool) -> Option<SkipReason> {
+    word.0.iter().find_map(|part| match part {
+        Part::Parameter { .. } => Some(SkipReason::ParameterExpansion),
+        Part::Substitution => Some(SkipReason::CommandSubstitution),
+        Part::Glob(_) if executable => Some(SkipReason::GlobInExecutable),
+        Part::Glob(_) | Part::Literal(_) => None,
+    })
 }
 
 /// Lexically resolves `target` against `base`: an absolute target replaces
@@ -283,11 +321,23 @@ mod tests {
         }
     }
 
+    fn literal(text: &str) -> Word {
+        Word(vec![Part::Literal(text.to_string())])
+    }
+
+    fn parameter(name: &str) -> Word {
+        Word(vec![Part::Parameter { name: name.to_string(), quoted: false }])
+    }
+
     fn command(assignments: &[(&str, &str)], words: &[&str]) -> Unit {
         Unit::Command {
-            assignments: assignments.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
-            words: words.iter().map(|w| w.to_string()).collect(),
+            assignments: assignments.iter().map(|(n, v)| (n.to_string(), literal(v))).collect(),
+            words: words.iter().map(|w| literal(w)).collect(),
         }
+    }
+
+    fn command_of(words: Vec<Word>) -> Unit {
+        Unit::Command { assignments: vec![], words }
     }
 
     fn events(context: &Context, units: Vec<(usize, Unit)>) -> Vec<Event> {
@@ -301,11 +351,18 @@ mod tests {
         }
     }
 
+    fn skipped(event: &Event) -> (usize, SkipReason) {
+        match event {
+            Event::Skipped(s) => (s.line, s.reason),
+            Event::Execution(_) => panic!("expected a skip"),
+        }
+    }
+
     // Requirements: input-shell-text
     #[test]
     fn a_command_with_assignments_overlays_the_environment() {
         let context = context("/build", &[("A", "base"), ("B", "base")]);
-        let units = vec![(1, command(&[("B", "new")], &["make"])), (1, Unit::Newline)];
+        let units = vec![(1, command(&[("B", "new")], &["make"]))];
 
         let result = events(&context, units);
 
@@ -317,38 +374,84 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn executions_are_held_until_the_newline() {
+    fn a_command_is_yielded_as_soon_as_it_arrives() {
         let context = context("/build", &[]);
-        let units = vec![(1, command(&[], &["a"])), (1, Unit::Newline), (2, command(&[], &["b"]))];
+        let units = vec![(1, command(&[], &["a"])), (2, command(&[], &["b"]))];
         let mut sut = Assembler::new(units.into_iter().map(Ok), &context);
 
         let first = sut.next().unwrap().unwrap();
         let second = sut.next().unwrap().unwrap();
 
         assert_eq!(executed(&first).0, ["a"]);
-        assert_eq!(executed(&second).0, ["b"], "the stream end commits the pending line");
+        assert_eq!(executed(&second).0, ["b"]);
         assert!(sut.next().is_none());
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn a_skip_does_not_reach_back_to_an_earlier_command() {
+        let context = context("/build", &[]);
+        let units =
+            vec![(1, command(&[], &["a"])), (1, Unit::Skip(SkipReason::Keyword)), (2, command(&[], &["c"]))];
+
+        let result = events(&context, units);
+
+        assert_eq!(result.len(), 3);
+        assert_eq!(executed(&result[0]).0, ["a"]);
+        assert_eq!(skipped(&result[1]), (1, SkipReason::Keyword));
+        assert_eq!(executed(&result[2]).0, ["c"]);
     }
 
     // Requirements: input-shell-text
     #[test]
-    fn a_skip_discards_the_executions_of_its_whole_line() {
+    fn a_command_with_an_expansion_is_skipped_and_the_others_stay() {
         let context = context("/build", &[]);
         let units = vec![
             (1, command(&[], &["a"])),
-            (1, Unit::Skip(SkipReason::Keyword)),
-            (1, command(&[], &["b"])),
-            (1, Unit::Skip(SkipReason::Subshell)),
-            (1, Unit::Newline),
-            (2, command(&[], &["c"])),
-            (2, Unit::Newline),
+            (1, command_of(vec![literal("b"), parameter("X")])),
+            (1, command_of(vec![Word(vec![Part::Substitution])])),
+            (1, command(&[], &["c"])),
         ];
 
         let result = events(&context, units);
 
-        assert_eq!(result.len(), 2);
-        assert!(matches!(&result[0], Event::Skipped(s) if s.line == 1 && s.reason == SkipReason::Keyword));
-        assert_eq!(executed(&result[1]).0, ["c"]);
+        assert_eq!(result.len(), 3, "the line is reported once");
+        assert_eq!(executed(&result[0]).0, ["a"]);
+        assert_eq!(skipped(&result[1]), (1, SkipReason::ParameterExpansion));
+        assert_eq!(executed(&result[2]).0, ["c"]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_expansion_in_an_assignment_value_skips_the_command() {
+        let context = context("/build", &[]);
+        let units = vec![(
+            1,
+            Unit::Command {
+                assignments: vec![("CC".to_string(), parameter("X"))],
+                words: vec![literal("gcc")],
+            },
+        )];
+
+        let result = events(&context, units);
+
+        assert_eq!(skipped(&result[0]), (1, SkipReason::ParameterExpansion));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_is_text_in_an_argument_and_a_skip_in_the_executable() {
+        let context = context("/build", &[]);
+        let glob = |text: &str| Word(vec![Part::Glob(text.to_string())]);
+        let units = vec![
+            (1, command_of(vec![literal("gcc"), glob("*.c")])),
+            (2, command_of(vec![glob("*.sh"), literal("a")])),
+        ];
+
+        let result = events(&context, units);
+
+        assert_eq!(executed(&result[0]).0, ["gcc", "*.c"]);
+        assert_eq!(skipped(&result[1]), (2, SkipReason::GlobInExecutable));
     }
 
     // Requirements: input-shell-text
@@ -364,7 +467,6 @@ mod tests {
             (1, command(&[], &["c"])),
             (1, command(&[], &["cd", "-"])),
             (1, command(&[], &["d"])),
-            (1, Unit::Newline),
         ];
 
         let result = events(&context, units);
@@ -381,15 +483,49 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn an_unsupported_cd_form_is_a_skip_of_its_line() {
+    fn an_unsupported_cd_form_makes_the_directory_unknown() {
         let context = context("/build", &[]);
-        let units = vec![(4, command(&[], &["a"])), (4, command(&[], &["cd", "-"])), (4, Unit::Newline)];
+        let units =
+            vec![(4, command(&[], &["a"])), (4, command(&[], &["cd", "-"])), (5, command(&[], &["b"]))];
+
+        let result = events(&context, units);
+
+        assert_eq!(result.len(), 3);
+        assert_eq!(executed(&result[0]).0, ["a"]);
+        assert_eq!(skipped(&result[1]), (4, SkipReason::UnsupportedCd));
+        assert_eq!(skipped(&result[2]), (5, SkipReason::UnknownDirectory));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unknown_directory_is_known_again_after_an_absolute_cd() {
+        let context = context("/build", &[]);
+        let units = vec![
+            (1, command_of(vec![literal("cd"), parameter("X")])),
+            (2, command(&[], &["cd", "sub"])),
+            (3, command(&[], &["a"])),
+            (4, command(&[], &["cd", "/abs"])),
+            (5, command(&[], &["b"])),
+        ];
+
+        let result = events(&context, units);
+
+        assert_eq!(result.len(), 4);
+        assert_eq!(skipped(&result[0]), (1, SkipReason::ParameterExpansion));
+        assert_eq!(skipped(&result[1]), (2, SkipReason::UnknownDirectory));
+        assert_eq!(skipped(&result[2]), (3, SkipReason::UnknownDirectory));
+        assert_eq!(executed(&result[3]), (&["b".to_string()][..], &PathBuf::from("/abs")));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_skip_on_an_already_reported_line_is_dropped() {
+        let context = context("/build", &[]);
+        let units = vec![(3, Unit::Skip(SkipReason::Keyword)), (3, Unit::Skip(SkipReason::UnbalancedBrace))];
 
         let result = events(&context, units);
 
         assert_eq!(result.len(), 1);
-        assert!(
-            matches!(&result[0], Event::Skipped(s) if s.line == 4 && s.reason == SkipReason::UnsupportedCd)
-        );
+        assert_eq!(skipped(&result[0]), (3, SkipReason::Keyword));
     }
 }

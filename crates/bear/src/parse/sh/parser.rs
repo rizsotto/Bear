@@ -2,10 +2,16 @@
 
 //! Groups the token stream (see [`super::tokenizer`]) into [`Unit`]s, as a
 //! streaming iterator. The positional classification of words (leading
-//! `VAR=value` assignments, keywords and group braces in command
-//! position) lives here, and nothing else: giving a command a meaning is
-//! the job of [`super::assembler`]. It never looks at characters:
-//! everything lexical was resolved by the tokenizer.
+//! `VAR=value` assignments, keywords, function definitions and group
+//! braces in command position) lives here, and nothing else: giving a
+//! command a meaning is the job of [`super::assembler`]. It never looks at
+//! characters: everything lexical was resolved by the tokenizer.
+//!
+//! A command is yielded the moment its terminator arrives, so nothing waits
+//! for the end of the line. A line skip (a keyword, a function definition,
+//! a here-document, an unbalanced brace, or a whole-line skip from the
+//! tokenizer) drops the command in progress and drains the rest of the
+//! line. Commands yielded before it stand: a skip never reaches back.
 //!
 //! No ambient I/O: the parser reads only the supplied reader, never
 //! `std::env` or `std::fs`. The initial working directory and base
@@ -35,18 +41,16 @@ pub fn parse<R: io::BufRead>(
 /// Shell keywords that put a command in "not a simple command" territory
 /// when found in the executable position.
 const KEYWORDS: &[&str] =
-    &["case", "for", "while", "until", "if", "do", "done", "then", "else", "elif", "fi", "esac", "function"];
+    &["case", "for", "while", "until", "if", "do", "done", "then", "else", "elif", "fi", "esac"];
 
 /// One grouped item of the shell text, carrying the physical line it
 /// belongs to in the stream.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unit {
     /// A simple command: its leading assignments and its words.
-    Command { assignments: Vec<(String, String)>, words: Vec<String> },
-    /// End of a logical line.
-    Newline,
-    /// An unsupported construct. The parser drains the rest of the line,
-    /// so no further skip or command follows on it.
+    Command { assignments: Vec<(String, Word)>, words: Vec<Word> },
+    /// A line skip: the rest of the line is drained, so no further skip or
+    /// command follows on it.
     Skip(SkipReason),
 }
 
@@ -58,11 +62,11 @@ pub struct ShellParser<I> {
     tokens: I,
     /// Units completed and ready to be yielded, in input order.
     ready: VecDeque<(usize, Unit)>,
-    /// Set from a skip until the next Newline: the rest of the line is
-    /// discarded, and further skips on it are not reported again.
+    /// Set from a line skip until the next Newline: the rest of the line
+    /// is discarded, and further skips on it are not reported again.
     draining: bool,
-    assignments: Vec<(String, String)>,
-    words: Vec<String>,
+    assignments: Vec<(String, Word)>,
+    words: Vec<Word>,
     /// Line of the current command's first word.
     command_line: usize,
     /// Opening physical lines of `{` groups currently open, innermost
@@ -106,8 +110,7 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for ShellParser<I>
                 None => {
                     self.finished = true;
                     // The tokenizer ends every line with a Newline token,
-                    // so this buffer is already flushed; drain it
-                    // defensively and let the loop yield anything left.
+                    // so nothing is pending; flush defensively.
                     self.finish_command();
                     // A group left open at end of input is a syntax error
                     // `sh` would have rejected; its inner commands were
@@ -133,10 +136,9 @@ impl<I> ShellParser<I> {
         match token {
             Token::Newline => {
                 self.finish_command();
-                self.ready.push_back((line, Unit::Newline));
                 self.draining = false;
             }
-            Token::Separator => {
+            Token::Separator(_) => {
                 if !self.draining {
                     self.finish_command();
                 }
@@ -148,8 +150,13 @@ impl<I> ShellParser<I> {
                 // tracked even while draining (see `accept_brace`), so
                 // brace handling runs before the drain gate; everything
                 // else on a drained line is discarded.
-                if self.words.is_empty() && (word.text == "{" || word.text == "}") {
-                    self.accept_brace(&word.text, line);
+                let brace = if self.words.is_empty() {
+                    word.literal().filter(|t| t == "{" || t == "}")
+                } else {
+                    None
+                };
+                if let Some(brace) = brace {
+                    self.accept_brace(&brace, line);
                 } else if !self.draining {
                     self.accept_word(word, line);
                 }
@@ -161,16 +168,16 @@ impl<I> ShellParser<I> {
     /// runs in the current shell, so the braces are pure structure and
     /// neither emits a command; the stack only tracks nesting depth.
     ///
-    /// Tracking must survive draining, or a `{`...`}` pair split by an
-    /// unrelated skip on one line (`{ gcc $X a.c; }`) would desync: the
-    /// `{` is recorded before the skip, and swallowing the `}` after it
-    /// would leak a phantom "still open" entry and fabricate an
-    /// unbalanced-brace report. So a close is always honored: it may
-    /// balance a real earlier open, and over-popping is a harmless skip,
-    /// while an open is ignored once draining, because the drained
-    /// text's command position is untrustworthy and a spurious open would
-    /// itself fabricate the imbalance. Any leading assignment before a
-    /// brace is meaningless (`sh` rejects `VAR=x {`) and is discarded.
+    /// Tracking must survive draining, or a `{`...`}` pair split by a
+    /// skip on one line (`{ for x; }`) would desync: the `{` is recorded
+    /// before the skip, and swallowing the `}` after it would leak a
+    /// phantom "still open" entry and fabricate an unbalanced-brace
+    /// report. So a close is always honored: it may balance a real earlier
+    /// open, and over-popping is a harmless skip, while an open is ignored
+    /// once draining, because the drained text's command position is
+    /// untrustworthy and a spurious open would itself fabricate the
+    /// imbalance. Any leading assignment before a brace is meaningless
+    /// (`sh` rejects `VAR=x {`) and is discarded.
     fn accept_brace(&mut self, text: &str, line: usize) {
         self.assignments.clear();
         if text == "{" {
@@ -182,10 +189,8 @@ impl<I> ShellParser<I> {
         }
     }
 
-    /// Emits one skip for the current line (the first reason wins) and
-    /// drains the rest of it: a construct the parser cannot follow makes
-    /// the whole line untrusted, per the contract's "never guesses"
-    /// clause.
+    /// Emits one skip for the current line and drains the rest of it. The
+    /// command in progress is dropped; commands already emitted stand.
     fn skip_line(&mut self, line: usize, reason: SkipReason) {
         if !self.draining {
             self.ready.push_back((line, Unit::Skip(reason)));
@@ -201,27 +206,25 @@ impl<I> ShellParser<I> {
 
     fn accept_word(&mut self, word: Word, line: usize) {
         if self.words.is_empty() {
-            if let Some((name, value)) = split_assignment(&word.text) {
-                self.assignments.push((name, value));
+            if self.assignments.is_empty() {
+                self.command_line = line;
+            }
+            if let Some(assignment) = split_assignment(&word) {
+                self.assignments.push(assignment);
                 return;
             }
-            // The executable position: the one place where an unexpanded
-            // glob or a shell control word means the line is not a simple
-            // command.
-            if word.has_unquoted_glob {
-                self.skip_line(line, SkipReason::GlobInExecutable);
-                return;
+            if let Some(text) = word.literal() {
+                if KEYWORDS.contains(&text.as_str()) {
+                    self.skip_line(line, SkipReason::Keyword);
+                    return;
+                }
+                if text == "function" || is_function_head(&text) {
+                    self.skip_line(line, SkipReason::FunctionDefinition);
+                    return;
+                }
             }
-            if KEYWORDS.contains(&word.text.as_str()) {
-                self.skip_line(line, SkipReason::Keyword);
-                return;
-            }
-            // Group braces in command position are intercepted before the
-            // drain gate in `accept`, so they never reach here; a `{`/`}`
-            // that does arrive is a plain argument in a later position.
-            self.command_line = line;
         }
-        self.words.push(word.text);
+        self.words.push(word);
     }
 
     /// Completes the current command: an assignment-only or empty segment
@@ -239,34 +242,57 @@ impl<I> ShellParser<I> {
     }
 }
 
-/// Splits a fully-resolved word into a `(name, value)` assignment pair when
-/// it looks like `IDENT=value`. Operates on the already quote-resolved text:
-/// a valid assignment's name portion can never itself contain quotes, so
-/// checking the resolved text is equivalent to checking the raw prefix.
-fn split_assignment(text: &str) -> Option<(String, String)> {
-    let eq = text.find('=')?;
-    let name = &text[..eq];
+/// `name()` as the first word of a command: the head of a POSIX function
+/// definition (`f() {`).
+fn is_function_head(text: &str) -> bool {
+    text.strip_suffix("()").is_some_and(|name| !name.is_empty())
+}
+
+/// Splits a word into a `(name, value)` assignment pair when it looks like
+/// `IDENT=value`. The name sits in the word's first part: a valid name can
+/// never hold an expansion, and quotes were already resolved.
+fn split_assignment(word: &Word) -> Option<(String, Word)> {
+    use super::tokenizer::Part;
+    let (first, is_glob) = match word.0.first()? {
+        Part::Literal(text) => (text, false),
+        Part::Glob(text) => (text, true),
+        _ => return None,
+    };
+    let eq = first.find('=')?;
+    let name = &first[..eq];
     let mut chars = name.chars();
-    let first = chars.next()?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
+    let head = chars.next()?;
+    if !(head.is_ascii_alphabetic() || head == '_') || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
+    let rest = &first[eq + 1..];
+    let mut value = Vec::with_capacity(word.0.len());
+    if !rest.is_empty() {
+        value.push(if is_glob { Part::Glob(rest.to_string()) } else { Part::Literal(rest.to_string()) });
     }
-    Some((name.to_string(), text[eq + 1..].to_string()))
+    value.extend(word.0[1..].iter().cloned());
+    Some((name.to_string(), Word(value)))
 }
 
 #[cfg(test)]
 mod layer_tests {
+    use super::super::tokenizer::{Part, Separator};
     use super::*;
 
     fn word(text: &str) -> Token {
-        Token::Word(Word { text: text.to_string(), has_unquoted_glob: false })
+        Token::Word(literal(text))
+    }
+
+    fn literal(text: &str) -> Word {
+        Word(vec![Part::Literal(text.to_string())])
     }
 
     fn glob_word(text: &str) -> Token {
-        Token::Word(Word { text: text.to_string(), has_unquoted_glob: true })
+        Token::Word(Word(vec![Part::Glob(text.to_string())]))
+    }
+
+    fn sep() -> Token {
+        Token::Separator(Separator::Sequence)
     }
 
     fn units(tokens: Vec<(usize, Token)>) -> Vec<(usize, Unit)> {
@@ -275,8 +301,8 @@ mod layer_tests {
 
     fn command(assignments: &[(&str, &str)], words: &[&str]) -> Unit {
         Unit::Command {
-            assignments: assignments.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
-            words: words.iter().map(|w| w.to_string()).collect(),
+            assignments: assignments.iter().map(|(n, v)| (n.to_string(), literal(v))).collect(),
+            words: words.iter().map(|w| literal(w)).collect(),
         }
     }
 
@@ -293,33 +319,55 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(
-            result,
-            vec![(1, command(&[("CC", "gcc"), ("X", "1")], &["make", "all"])), (1, Unit::Newline)]
-        );
+        assert_eq!(result, vec![(1, command(&[("CC", "gcc"), ("X", "1")], &["make", "all"]))]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_value_keeps_the_parts_after_the_equals_sign() {
+        let parameter = Part::Parameter { name: "X".to_string(), quoted: true };
+        let token = Token::Word(Word(vec![Part::Literal("CC=a".to_string()), parameter.clone()]));
+        let tokens = vec![(1, token), (1, word("gcc")), (1, Token::Newline)];
+
+        let result = units(tokens);
+
+        let value = Word(vec![Part::Literal("a".to_string()), parameter]);
+        let expected =
+            Unit::Command { assignments: vec![("CC".to_string(), value)], words: vec![literal("gcc")] };
+        assert_eq!(result, vec![(1, expected)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_command_is_emitted_at_its_terminator() {
+        let tokens = vec![(1, word("a")), (1, sep())];
+
+        let mut sut = ShellParser::new(tokens.into_iter().map(Ok));
+
+        assert_eq!(sut.next().unwrap().unwrap(), (1, command(&[], &["a"])), "no Newline needed");
     }
 
     // Requirements: input-shell-text
     #[test]
     fn separators_end_commands() {
-        let tokens = vec![(1, word("a")), (1, Token::Separator), (1, word("b")), (1, Token::Newline)];
+        let tokens = vec![(1, word("a")), (1, sep()), (1, word("b")), (1, Token::Newline)];
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"])), (1, Unit::Newline)]);
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
     }
 
-    // Requirements: input-shell-text
+    // Requirements: input-shell-text, input-log-parsing
     #[test]
     fn a_keyword_skips_and_drains_the_rest_of_the_line() {
         let tokens = vec![
             (1, word("a")),
-            (1, Token::Separator),
+            (1, sep()),
             (1, word("if")),
             (1, word("b")),
-            (1, Token::Separator),
+            (1, sep()),
             (1, word("c")),
-            (1, Token::Skip(SkipReason::Subshell)),
+            (1, Token::Skip(SkipReason::HereDoc)),
             (1, Token::Newline),
             (2, word("d")),
             (2, Token::Newline),
@@ -329,24 +377,60 @@ mod layer_tests {
 
         assert_eq!(
             result,
-            vec![
-                (1, command(&[], &["a"])),
-                (1, Unit::Skip(SkipReason::Keyword)),
-                (1, Unit::Newline),
-                (2, command(&[], &["d"])),
-                (2, Unit::Newline),
-            ]
+            vec![(1, command(&[], &["a"])), (1, Unit::Skip(SkipReason::Keyword)), (2, command(&[], &["d"]))]
         );
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn a_skip_from_the_tokenizer_drains_its_line_but_not_the_braces() {
+        let tokens = vec![
+            (1, word("{")),
+            (1, word("a")),
+            (1, Token::Newline),
+            (2, Token::Skip(SkipReason::Subshell)),
+            (2, word("x")),
+            (2, sep()),
+            (2, word("}")),
+            (2, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Subshell))]);
     }
 
     // Requirements: input-shell-text
     #[test]
-    fn a_glob_in_the_executable_position_is_a_skip() {
+    fn a_function_head_is_a_line_skip() {
+        let cases = [vec![word("f()"), word("{")], vec![word("function"), word("f")]];
+
+        for words in cases {
+            let tokens: Vec<_> = words.into_iter().map(|w| (1, w)).chain([(1, Token::Newline)]).collect();
+
+            let result = units(tokens);
+
+            assert_eq!(result, vec![(1, Unit::Skip(SkipReason::FunctionDefinition))]);
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_in_the_executable_position_is_left_to_the_assembler() {
         let tokens = vec![(1, glob_word("*.sh")), (1, word("arg")), (1, Token::Newline)];
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, Unit::Skip(SkipReason::GlobInExecutable)), (1, Unit::Newline)]);
+        assert_eq!(
+            result,
+            vec![(
+                1,
+                Unit::Command {
+                    assignments: vec![],
+                    words: vec![Word(vec![Part::Glob("*.sh".to_string())]), literal("arg")],
+                }
+            )]
+        );
     }
 
     // Requirements: input-shell-text
@@ -355,16 +439,16 @@ mod layer_tests {
         let tokens = vec![
             (1, word("{")),
             (1, word("a")),
-            (1, Token::Separator),
+            (1, sep()),
             (1, word("}")),
-            (1, Token::Separator),
+            (1, sep()),
             (1, word("b")),
             (1, Token::Newline),
         ];
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"])), (1, Unit::Newline)]);
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
     }
 
     // Requirements: input-shell-text
@@ -373,8 +457,8 @@ mod layer_tests {
         let stray_close = units(vec![(3, word("}")), (3, Token::Newline)]);
         let left_open = units(vec![(2, word("{")), (2, Token::Newline)]);
 
-        assert_eq!(stray_close, vec![(3, Unit::Skip(SkipReason::UnbalancedBrace)), (3, Unit::Newline)]);
-        assert_eq!(left_open, vec![(2, Unit::Newline), (2, Unit::Skip(SkipReason::UnbalancedBrace))]);
+        assert_eq!(stray_close, vec![(3, Unit::Skip(SkipReason::UnbalancedBrace))]);
+        assert_eq!(left_open, vec![(2, Unit::Skip(SkipReason::UnbalancedBrace))]);
     }
 }
 
@@ -602,17 +686,18 @@ mod tests {
         assert_eq!(result.skipped[0].reason, SkipReason::Keyword);
     }
 
-    // Requirements: input-shell-text
+    // Requirements: input-shell-text, input-log-parsing
     #[test]
-    fn a_skip_poisons_the_whole_line_in_both_directions() {
-        // The contract skips the whole line, so a supported command
-        // sharing a line with an unsupported construct is dropped no
-        // matter which side of the separator it is on.
+    fn a_command_skip_drops_only_its_own_command() {
         let cases: Vec<&str> = vec!["gcc -c ok.c && gcc $X bad.c", "gcc $X bad.c && gcc -c ok.c"];
 
         for input in cases {
             let result = interpret(input, &context("/build", &[]));
-            assert!(result.executions.is_empty(), "whole line must be dropped for {input:?}");
+            assert_eq!(
+                result.executions,
+                vec![execution("gcc", &["gcc", "-c", "ok.c"], "/build", &[])],
+                "case: {input:?}"
+            );
             assert_eq!(result.skipped.len(), 1, "case: {input:?}");
             assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion, "case: {input:?}");
         }
@@ -698,27 +783,25 @@ mod tests {
     // Requirements: input-shell-text
     #[cfg(unix)]
     #[test]
-    fn cd_dash_without_a_previous_directory_is_a_loud_skip() {
+    fn cd_dash_without_a_previous_directory_makes_the_directory_unknown() {
         let result = interpret("cd -\ngcc x.c", &context("/build", &[]));
 
-        assert_eq!(
-            result.executions,
-            vec![execution("gcc", &["gcc", "x.c"], "/build", &[])],
-            "the working directory must stay unchanged"
-        );
-        assert_eq!(result.skipped.len(), 1);
-        assert_eq!(result.skipped[0].reason, SkipReason::UnsupportedCd);
-        assert_eq!(result.skipped[0].line, 1);
+        assert!(result.executions.is_empty(), "the directory is unknown after the cd");
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!((result.skipped[0].line, result.skipped[0].reason), (1, SkipReason::UnsupportedCd));
+        assert_eq!((result.skipped[1].line, result.skipped[1].reason), (2, SkipReason::UnknownDirectory));
     }
 
     // Requirements: input-shell-text
     #[cfg(unix)]
     #[test]
-    fn bare_cd_leaves_the_working_directory_unchanged() {
+    fn bare_cd_makes_the_directory_unknown() {
         let result = interpret("cd\ngcc -c foo.c", &context("/build", &[]));
 
-        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "foo.c"], "/build", &[])]);
-        assert!(result.skipped.is_empty(), "a bare cd must not be a skip");
+        assert!(result.executions.is_empty());
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!((result.skipped[0].line, result.skipped[0].reason), (1, SkipReason::UnsupportedCd));
+        assert_eq!((result.skipped[1].line, result.skipped[1].reason), (2, SkipReason::UnknownDirectory));
     }
 
     // Requirements: input-shell-text
@@ -952,20 +1035,18 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn unsupported_pushd_and_popd_forms_are_skipped() {
+    fn unsupported_pushd_and_popd_forms_make_the_directory_unknown() {
         for line in ["pushd", "pushd +1", "pushd -n x", "popd +1"] {
             let input = format!("{line}\ngcc -c a.c\n");
 
             let result = interpret(&input, &context("/build", &[]));
 
-            assert_eq!(result.skipped.len(), 1, "input: {line}");
+            assert_eq!(result.skipped.len(), 2, "input: {line}");
             assert_eq!(result.skipped[0].reason, SkipReason::UnsupportedCd, "input: {line}");
             assert_eq!(result.skipped[0].line, 1, "input: {line}");
-            assert_eq!(
-                result.executions,
-                vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])],
-                "input: {line}"
-            );
+            assert_eq!(result.skipped[1].reason, SkipReason::UnknownDirectory, "input: {line}");
+            assert_eq!(result.skipped[1].line, 2, "input: {line}");
+            assert!(result.executions.is_empty(), "input: {line}");
         }
     }
 
@@ -1280,10 +1361,10 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn an_unmatched_closing_brace_skips_its_line_loudly() {
+    fn an_unmatched_closing_brace_skips_from_there_on() {
         let result = interpret("echo a; }", &context("/build", &[]));
 
-        assert!(result.executions.is_empty(), "an unmatched `}}` is a syntax error: the line is skipped");
+        assert_eq!(result.executions, vec![execution("echo", &["echo", "a"], "/build", &[])]);
         assert_eq!(result.skipped.len(), 1);
         assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
     }
@@ -1291,15 +1372,15 @@ mod tests {
     // Requirements: input-shell-text
     #[test]
     fn a_skip_between_matching_braces_does_not_leak_a_phantom_open() {
-        // The `{` opens before the `$X` skip poisons the line and the `}`
-        // closes after it: the pair is balanced in the source, so the run
-        // must report only the parameter expansion, never a fabricated
-        // unbalanced brace at end of input from a half-tracked group.
-        let result = interpret("{ gcc $X foo.c; }", &context("/build", &[]));
+        // The `{` opens before the keyword skip drains the line and the
+        // `}` closes after it: the pair is balanced in the source, so the
+        // run must report only the keyword, never a fabricated unbalanced
+        // brace at end of input from a half-tracked group.
+        let result = interpret("{ for x; }", &context("/build", &[]));
 
-        assert!(result.executions.is_empty(), "the poisoned line emits nothing");
+        assert!(result.executions.is_empty());
         assert_eq!(result.skipped.len(), 1, "one skip only: the braces balance");
-        assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
+        assert_eq!(result.skipped[0].reason, SkipReason::Keyword);
     }
 
     // Requirements: input-shell-text
@@ -1307,15 +1388,25 @@ mod tests {
     fn a_phantom_open_does_not_mask_a_later_unmatched_brace() {
         // Line 1's braces balance despite its skip; the stray `}` on line
         // 2 must still be caught, not absorbed by a leaked open from line
-        // 1. Both lines are fully skipped, so nothing is emitted.
-        let result = interpret("{ gcc $X foo.c; }\necho a; }", &context("/build", &[]));
+        // 1. `echo a` on line 2 comes before the `}` and still counts.
+        let result = interpret("{ for x; }\necho a; }", &context("/build", &[]));
 
-        assert!(result.executions.is_empty(), "both lines are skipped");
+        assert_eq!(result.executions, vec![execution("echo", &["echo", "a"], "/build", &[])]);
         assert_eq!(result.skipped.len(), 2);
-        assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
+        assert_eq!(result.skipped[0].reason, SkipReason::Keyword);
         assert_eq!(result.skipped[0].line, 1);
         assert_eq!(result.skipped[1].reason, SkipReason::UnbalancedBrace);
         assert_eq!(result.skipped[1].line, 2);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn braces_around_a_subshell_still_balance() {
+        let result = interpret("{ (x); }", &context("/build", &[]));
+
+        assert!(result.executions.is_empty());
+        assert_eq!(result.skipped.len(), 1, "the braces balance: only the subshell is reported");
+        assert_eq!(result.skipped[0].reason, SkipReason::Subshell);
     }
 
     // Requirements: input-shell-text
@@ -1337,6 +1428,217 @@ mod tests {
         assert_eq!(result.skipped.len(), 1);
         assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
         assert_eq!(result.skipped[0].line, 2, "the skip cites the line the open brace was on");
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn a_good_command_before_a_command_skip_still_counts() {
+        let result = interpret("gcc -c a.c; echo $(date); gcc -c b.c", &context("/build", &[]));
+
+        assert_eq!(
+            result.executions,
+            vec![
+                execution("gcc", &["gcc", "-c", "a.c"], "/build", &[]),
+                execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
+            ]
+        );
+        assert_eq!(result.skipped.len(), 1, "the line is reported once");
+        assert_eq!(result.skipped[0].reason, SkipReason::CommandSubstitution);
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn a_line_skip_after_a_good_command_keeps_the_command() {
+        let cases: Vec<(&str, SkipReason)> = vec![
+            ("gcc -c a.c; for f in *.c; do gcc -c $f; done", SkipReason::Keyword),
+            ("gcc -c a.c; cat <<EOF", SkipReason::HereDoc),
+        ];
+
+        for (input, reason) in cases {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert_eq!(
+                result.executions,
+                vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])],
+                "case: {input:?}"
+            );
+            assert_eq!(result.skipped.len(), 1, "case: {input:?}");
+            assert_eq!(result.skipped[0].reason, reason, "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text, input-log-parsing
+    #[test]
+    fn text_after_an_unclosed_quote_or_subshell_gives_nothing() {
+        let cases: Vec<(&str, SkipReason)> = vec![
+            ("echo \"x\ngcc -c fake.c; echo y\"\n", SkipReason::UnterminatedQuote),
+            ("(cd sub &&\ngcc -c a.c; true )\n", SkipReason::Subshell),
+        ];
+
+        for (input, reason) in cases {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert!(result.executions.is_empty(), "case: {input:?}");
+            assert_eq!(result.skipped.len(), 2, "case: {input:?}");
+            assert_eq!((result.skipped[0].line, result.skipped[0].reason), (1, reason), "case: {input:?}");
+            assert_eq!((result.skipped[1].line, result.skipped[1].reason), (2, reason), "case: {input:?}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_whole_line_skip_still_lets_its_closing_brace_close_the_group() {
+        let result = interpret("{ gcc -c a.c\n(x); }\n", &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1, "no unbalanced braces are reported");
+        assert_eq!((result.skipped[0].line, result.skipped[0].reason), (2, SkipReason::Subshell));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_line_with_several_skips_is_reported_once() {
+        let result = interpret("echo $(a); echo $B; for x; do", &context("/build", &[]));
+
+        assert!(result.executions.is_empty());
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::CommandSubstitution);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_group_open_on_an_already_reported_line_is_not_reported_again() {
+        let result = interpret("{ echo $X", &context("/build", &[]));
+
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn an_unresolvable_cd_makes_later_commands_skip_as_unknown_directory() {
+        let input = "cd $X\ngcc -c a.c\ncd /abs\ngcc -c b.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "b.c"], "/abs", &[])]);
+        assert_eq!(result.skipped.len(), 2);
+        assert_eq!((result.skipped[0].line, result.skipped[0].reason), (1, SkipReason::ParameterExpansion));
+        assert_eq!((result.skipped[1].line, result.skipped[1].reason), (2, SkipReason::UnknownDirectory));
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn a_cd_with_a_substitution_or_glob_makes_the_directory_unknown() {
+        for line in ["cd $(pwd)", "cd s*", "cd `pwd`"] {
+            let input = format!("{line}\ngcc -c a.c\n");
+
+            let result = interpret(&input, &context("/build", &[]));
+
+            assert!(result.executions.is_empty(), "input: {line}");
+            assert_eq!(result.skipped.len(), 2, "input: {line}");
+            assert_eq!(result.skipped[1].reason, SkipReason::UnknownDirectory, "input: {line}");
+        }
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_cd_keeps_the_directory_unknown_and_is_reported() {
+        let input = "cd\ncd sub\ngcc -c a.c\nmake: Entering directory '/abs'\ngcc -c b.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "b.c"], "/abs", &[])]);
+        let lines: Vec<(usize, SkipReason)> = result.skipped.iter().map(|s| (s.line, s.reason)).collect();
+        assert_eq!(
+            lines,
+            vec![
+                (1, SkipReason::UnsupportedCd),
+                (2, SkipReason::UnknownDirectory),
+                (3, SkipReason::UnknownDirectory),
+            ]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn popd_restoring_an_unknown_directory_keeps_it_unknown() {
+        let result = interpret("cd\npushd /x\npopd\ngcc -c a.c\n", &context("/build", &[]));
+
+        assert!(result.executions.is_empty());
+        assert_eq!(
+            result.skipped.last().map(|s| (s.line, s.reason)),
+            Some((4, SkipReason::UnknownDirectory))
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn popd_restoring_a_known_directory_makes_it_known_again() {
+        let result = interpret("pushd /a\ncd $X\npopd\ngcc -c a.c\n", &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1);
+    }
+
+    // Requirements: input-shell-text
+    #[cfg(unix)]
+    #[test]
+    fn cd_dash_goes_back_to_a_known_directory_from_an_unknown_one() {
+        let result = interpret("cd /a\ncd $X\ncd -\ngcc -c a.c\n", &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/a", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_posix_function_definition_is_a_line_skip() {
+        let result = interpret("gcc -c a.c; f() { gcc -c b.c; }\n", &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::FunctionDefinition);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_function_definition_opening_line_is_skipped() {
+        let result = interpret("f() {\ngcc -c a.c\n}\n", &context("/build", &[]));
+
+        assert_eq!((result.skipped[0].line, result.skipped[0].reason), (1, SkipReason::FunctionDefinition));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_in_an_argument_is_text_and_in_the_executable_is_a_command_skip() {
+        let result = interpret("gcc *.c; *.sh arg; gcc -c b.c", &context("/build", &[]));
+
+        assert_eq!(
+            result.executions,
+            vec![
+                execution("gcc", &["gcc", "*.c"], "/build", &[]),
+                execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
+            ]
+        );
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::GlobInExecutable);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_lone_dollar_is_still_a_parameter_expansion_skip() {
+        for input in ["echo $", "echo \"a$\"", "echo $1", "echo $@", "echo ${X:-y}", "echo \"$X\""] {
+            let result = interpret(input, &context("/build", &[]));
+
+            assert!(result.executions.is_empty(), "case: {input:?}");
+            assert_eq!(result.skipped.len(), 1, "case: {input:?}");
+            assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion, "case: {input:?}");
+        }
     }
 
     // Requirements: input-log-parsing
