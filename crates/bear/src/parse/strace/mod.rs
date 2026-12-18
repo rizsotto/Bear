@@ -12,4 +12,5 @@
 pub mod parser;
 pub mod tokenizer;
 
-pub use parser::{Context, Event, SkipReason, parse};
+pub use parser::{Context, Event, parse};
+pub use tokenizer::SkipReason;

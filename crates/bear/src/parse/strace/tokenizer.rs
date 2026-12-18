@@ -12,11 +12,34 @@
 //! loses a line is a [`Token::Skip`], not an error: the only `Err` item is
 //! a read failure, which is passed up and is the last item.
 
-use super::parser::SkipReason;
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 use std::io;
 
 pub type Pid = u32;
+
+#[derive(Debug, PartialEq)]
+pub enum SkipReason {
+    NotStrace,
+    /// strace cut the record short (shown with `...`).
+    Shortened,
+    /// An unfinished exec call that never resumed.
+    Unfinished,
+    UnknownDirectory,
+    Unreadable(String),
+}
+
+impl fmt::Display for SkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotStrace => write!(f, "not strace output"),
+            Self::Shortened => write!(f, "strace cut the record short (\"...\")"),
+            Self::Unfinished => write!(f, "the call never resumed"),
+            Self::UnknownDirectory => write!(f, "the working directory of the process is not known"),
+            Self::Unreadable(why) => write!(f, "{why}"),
+        }
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Token {
@@ -114,7 +137,7 @@ impl<I> Tokenizer<I> {
     }
 
     fn lose(&mut self, call: Unfinished) {
-        if is_exec(call.text.split('(').next().unwrap_or("")) {
+        if is_exec(call_name(&call.text).unwrap_or("")) {
             self.skip(call.line, SkipReason::Unfinished);
         }
     }

@@ -14,11 +14,10 @@
 //! No ambient I/O: the parser reads only the supplied reader, through
 //! `Lines` and the tokenizer.
 
-use super::tokenizer::{Call, Pid, Token, Tokenizer, is_exec};
+use super::tokenizer::{Call, Pid, SkipReason, Token, Tokenizer, is_exec};
 use crate::parse::Lines;
 use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
@@ -49,29 +48,6 @@ pub enum Event {
 pub struct SkippedLine {
     pub line: usize,
     pub reason: SkipReason,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum SkipReason {
-    NotStrace,
-    /// strace cut the record short (shown with `...`).
-    Shortened,
-    /// An unfinished exec call that never resumed.
-    Unfinished,
-    UnknownDirectory,
-    Unreadable(String),
-}
-
-impl fmt::Display for SkipReason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotStrace => write!(f, "not strace output"),
-            Self::Shortened => write!(f, "strace cut the record short (\"...\")"),
-            Self::Unfinished => write!(f, "the call never resumed"),
-            Self::UnknownDirectory => write!(f, "the working directory of the process is not known"),
-            Self::Unreadable(why) => write!(f, "{why}"),
-        }
-    }
 }
 
 /// Parses the `strace` log in `input`. A read failure surfaces as an `Err`
