@@ -62,7 +62,7 @@ impl Directory {
     fn go(&self, target: &str) -> Directory {
         match self {
             Directory::Known(base) => Directory::Known(resolve_path(base, target)),
-            Directory::Unknown if Path::new(target).is_absolute() => {
+            Directory::Unknown if Path::new(target).has_root() => {
                 Directory::Known(resolve_path(Path::new("/"), target))
             }
             Directory::Unknown => Directory::Unknown,
@@ -451,8 +451,8 @@ impl<I> Assembler<'_, I> {
 /// outright.
 fn resolve_path(base: &Path, target: &str) -> PathBuf {
     let target_path = Path::new(target);
-    let target_is_absolute = target_path.is_absolute();
-    let result_is_absolute = target_is_absolute || base.is_absolute();
+    let target_is_absolute = target_path.has_root();
+    let result_is_absolute = target_is_absolute || base.has_root();
 
     let mut stack: Vec<std::ffi::OsString> = Vec::new();
     if !target_is_absolute {
