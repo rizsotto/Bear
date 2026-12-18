@@ -5,7 +5,8 @@
 //! [`intercept::Execution`] values. It expands words and hands the
 //! result to a [`WorkingDirectory`] (driven by `cd`, `pushd` and `popd`,
 //! the last two also standing for the recursive-make `Entering/Leaving
-//! directory` lines), and it owns the per-command environment overlay.
+//! directory` lines). The known shell variables are a [`ShellVariables`]
+//! table. The assembler owns the per-command environment overlay.
 //!
 //! A command becomes an event the moment it arrives; nothing is held back.
 //! A command Bear cannot read in full is skipped alone: one with a
@@ -19,6 +20,7 @@
 use super::directory::{Directory, Target, WorkingDirectory};
 use super::parser::Unit;
 use super::tokenizer::{Part, SkipReason, Word};
+use super::variables::ShellVariables;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
@@ -51,27 +53,16 @@ pub struct SkippedLine {
     pub reason: SkipReason,
 }
 
-/// The most names the variable table keeps. A name over the cap becomes
-/// unknown instead.
-const MAX_VARIABLES: usize = 1024;
-
 /// The streaming assembler: an [`Iterator`] of [`Event`]s over the
-/// parser's units. It holds no commands, only the directory state and the
-/// last line it reported.
+/// parser's units. It holds no commands, only the directory, the variables
+/// and the last line it reported.
 pub struct Assembler<'a, I> {
     units: I,
     directory: WorkingDirectory,
     base_environment: &'a HashMap<String, String>,
     /// The line of the last skip reported: a line is reported once.
     last_reported: Option<usize>,
-    /// Names with a fully known value, set earlier in the input.
-    variables: HashMap<String, String>,
-    /// Set by an assignment to `IFS`: from then on word splitting is
-    /// unknown, and an unquoted expansion skips its command.
-    splitting_unknown: bool,
-    /// Set after a function definition: a call can change any name, so
-    /// nothing resolves for the rest of the input.
-    resolving_stopped: bool,
+    variables: ShellVariables,
     /// Set when the unit stream ended or a read error was yielded.
     finished: bool,
 }
@@ -83,9 +74,7 @@ impl<'a, I> Assembler<'a, I> {
             directory: WorkingDirectory::new(context.working_dir.clone()),
             base_environment: &context.environment,
             last_reported: None,
-            variables: HashMap::new(),
-            splitting_unknown: false,
-            resolving_stopped: false,
+            variables: ShellVariables::new(),
             finished: false,
         }
     }
@@ -117,137 +106,23 @@ impl<I> Assembler<'_, I> {
     fn accept(&mut self, line: usize, unit: Unit) -> Option<Event> {
         match unit {
             Unit::Skip(reason) => {
-                self.variables.clear();
-                self.resolving_stopped |= reason == SkipReason::FunctionDefinition;
+                self.variables.skip(reason);
                 self.report(line, reason)
             }
             Unit::Command { assignments, words } => self.command(line, assignments, words),
             Unit::UnclosedGroup => Some(Event::UnclosedGroup { line }),
             Unit::Assignment(assignments) => {
                 for (name, value) in assignments {
-                    self.assign(name, &value);
+                    self.variables.assign(name, &value);
                 }
                 None
             }
             Unit::Unset(names) => {
                 for name in &names {
-                    self.forget(name);
+                    self.variables.forget(name);
                 }
                 None
             }
-        }
-    }
-
-    /// Stores the value when every part of it is known, else forgets the
-    /// name. Over the cap, a new name is forgotten too.
-    fn assign(&mut self, name: String, value: &Word) {
-        match self.value(value, &HashMap::new()) {
-            Ok(text) if self.variables.contains_key(&name) || self.variables.len() < MAX_VARIABLES => {
-                self.splitting_unknown |= name == "IFS";
-                self.variables.insert(name, text);
-            }
-            _ => self.forget(&name),
-        }
-    }
-
-    fn forget(&mut self, name: &str) {
-        self.splitting_unknown |= name == "IFS";
-        self.variables.remove(name);
-    }
-
-    fn lookup<'s>(&'s self, name: &str, overlay: &'s HashMap<String, String>) -> Option<&'s str> {
-        if self.resolving_stopped {
-            return None;
-        }
-        overlay.get(name).or_else(|| self.variables.get(name)).map(String::as_str)
-    }
-
-    /// The text of an assignment value: no splitting happens, and a glob
-    /// is plain text. `overlay` holds the names set earlier in the same
-    /// command.
-    fn value(&self, word: &Word, overlay: &HashMap<String, String>) -> Result<String, SkipReason> {
-        let mut text = String::new();
-        for part in &word.0 {
-            match part {
-                Part::Literal(literal) | Part::Glob(literal) => text.push_str(literal),
-                Part::Parameter { name, .. } => {
-                    text.push_str(self.lookup(name, overlay).ok_or(SkipReason::ParameterExpansion)?)
-                }
-                Part::Substitution => return Err(SkipReason::CommandSubstitution),
-            }
-        }
-        Ok(text)
-    }
-
-    /// The words one command word becomes. An unquoted expansion that is
-    /// the whole word splits on whitespace, so it can give several words,
-    /// or none. Next to other text it must not have whitespace to split
-    /// on. An unquoted value with a glob character is refused, and so is
-    /// any unquoted expansion once `IFS` was assigned.
-    fn expand(&self, word: &Word, executable: bool) -> Result<Vec<String>, SkipReason> {
-        let no_overlay = HashMap::new();
-        let whole = word.0.len() == 1;
-        let mut text = String::new();
-        for part in &word.0 {
-            match part {
-                Part::Literal(literal) => text.push_str(literal),
-                Part::Glob(_) if executable => return Err(SkipReason::GlobInExecutable),
-                Part::Glob(literal) => text.push_str(literal),
-                Part::Substitution => return Err(SkipReason::CommandSubstitution),
-                Part::Parameter { name, quoted } => {
-                    let value = self.lookup(name, &no_overlay).ok_or(SkipReason::ParameterExpansion)?;
-                    if *quoted {
-                        text.push_str(value);
-                        continue;
-                    }
-                    let refused = self.splitting_unknown
-                        || value.contains(['*', '?', '['])
-                        || (!whole && value.contains(char::is_whitespace));
-                    if refused {
-                        return Err(SkipReason::ParameterExpansion);
-                    }
-                    if whole {
-                        return Ok(value.split_whitespace().map(str::to_string).collect());
-                    }
-                    text.push_str(value);
-                }
-            }
-        }
-        Ok(vec![text])
-    }
-
-    /// Acts on the builtins that change what Bear knows. It runs before
-    /// any skip rule, so a command that is skipped still counts.
-    fn apply_builtin(&mut self, words: &[Word]) {
-        let Some(first) = words[0].literal() else { return };
-        let arguments = &words[1..];
-        match first.as_str() {
-            "." | "source" | "eval" | "getopts" | "let" | "mapfile" | "readarray" | "command" | "builtin" => {
-                self.variables.clear()
-            }
-            "printf" if arguments.first().and_then(Word::literal).as_deref() == Some("-v") => {
-                self.variables.clear()
-            }
-            "unset" | "read" => {
-                for argument in arguments {
-                    match argument.literal() {
-                        Some(name) => self.forget(&name),
-                        None => self.variables.clear(),
-                    }
-                }
-            }
-            "export" | "readonly" | "local" | "declare" | "typeset" => {
-                for argument in arguments {
-                    match argument.0.first() {
-                        Some(Part::Literal(head)) if head.contains('=') => {
-                            self.forget(head.split('=').next().unwrap_or_default());
-                        }
-                        _ if argument.literal().is_some() => {}
-                        _ => self.variables.clear(),
-                    }
-                }
-            }
-            _ => {}
         }
     }
 
@@ -264,7 +139,7 @@ impl<I> Assembler<'_, I> {
     /// unless they leave it unknown (they are shell builtins that never
     /// reach `exec()`); everything else becomes an execution, or a skip.
     fn command(&mut self, line: usize, assignments: Vec<(String, Word)>, words: Vec<Word>) -> Option<Event> {
-        self.apply_builtin(&words);
+        self.variables.apply_builtin(&words);
         let reason = match words[0].literal().as_deref() {
             Some("cd") => self.apply_cd(&words),
             Some("pushd") => {
@@ -292,14 +167,14 @@ impl<I> Assembler<'_, I> {
     ) -> Option<Event> {
         let mut overlay = HashMap::new();
         for (name, value) in assignments {
-            match self.value(&value, &overlay) {
+            match self.variables.value(&value, &overlay) {
                 Ok(text) => overlay.insert(name, text),
                 Err(reason) => return self.report(line, reason),
             };
         }
         let mut arguments = Vec::new();
         for (index, word) in words.iter().enumerate() {
-            match self.expand(word, index == 0) {
+            match self.variables.expand(word, index == 0) {
                 Ok(expanded) => arguments.extend(expanded),
                 Err(reason) => return self.report(line, reason),
             }
@@ -343,7 +218,7 @@ impl<I> Assembler<'_, I> {
     /// Otherwise the reason it cannot be followed.
     fn directory_word(&self, word: &Word) -> Target {
         let has_glob = word.0.iter().any(|part| matches!(part, Part::Glob(_)));
-        match self.expand(word, false)?.as_slice() {
+        match self.variables.expand(word, false)?.as_slice() {
             [text] if !has_glob => Ok(text.clone()),
             _ => Err(SkipReason::UnsupportedCd),
         }

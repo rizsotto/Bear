@@ -26,6 +26,7 @@ mod directory;
 pub mod make;
 pub mod parser;
 pub mod tokenizer;
+mod variables;
 
 pub use assembler::{Context, Event};
 pub use parser::parse;
