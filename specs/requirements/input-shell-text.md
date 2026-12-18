@@ -1,6 +1,6 @@
 ---
 title: Compilation database from shell command text
-status: implemented
+status: accepted
 ---
 
 ## Intent
@@ -111,7 +111,7 @@ counts.
 | Unterminated quote or substitution in a redirection target | Skipped, whole line |
 | Brace group `{ ...; }` in command position | Handled. The braces give no candidate. The commands inside share the shell state, so a `cd` inside persists after `}`, as in `sh`. Groups may nest and span lines |
 | `}` with no open group | Skipped from here on, as unbalanced braces |
-| Input ending with a `{` still open | Reported as unbalanced braces against the line the `{` opened on. The commands inside the group are kept |
+| Input ending with a `{` still open | Reported as a warning that names the line the `{` opened on. It is not a skipped line, and the commands inside the group are kept |
 | `cd <dir>` | Handled when the directory word is fully known and has no glob. Updates the working directory for later commands and gives no candidate, since `cd` is a builtin that interception never sees. Otherwise the working directory becomes unknown (see unknown directory), and the command is skipped |
 | Bare `cd` | The working directory becomes unknown, since `sh` goes to `$HOME`. The command is skipped |
 | `cd -` | Handled when a previous directory is known: restores it. Otherwise the working directory becomes unknown, and the command is skipped. The `-` is never a directory name |
@@ -200,14 +200,15 @@ environment: that may belong to another machine than the build.
 
   **when** the mode parses it, **then** the braces give no entry and
   both compilations have directory `/build/sub`. An input that ends with
-  a `{` still open reports unbalanced braces against the line it opened
-  on and still keeps the commands inside the group.
+  a `{` still open warns that the `{` opened on that line is never
+  closed, does not count it as a skipped line, and still keeps the
+  commands inside the group.
 - **Given** the line `gcc -c a.c; echo a; }` with no open group,
   **when** the mode parses it, **then** `a.c` gives an entry and the line
   is skipped as unbalanced braces from the `}` on.
 - **Given** the lines `{ gcc -c a.c` and `(x); }`, **when** the mode
   parses them, **then** the second line is skipped whole, and its `}`
-  still closes the group, so no unbalanced braces are reported.
+  still closes the group, so no unclosed group is reported.
 - **Given** this input, starting in `/build`,
 
   ```sh
@@ -268,6 +269,10 @@ environment: that may belong to another machine than the build.
 - **Given** a bare `cd`, then `pushd /x`, `popd`, `gcc -c a.c`, **when**
   the mode parses them, **then** `a.c` is skipped as an unknown
   directory, because `popd` restores the unknown one.
+- **Given** the lines `{ echo $X`, `echo $Y` and `gcc -c a.c`, **when**
+  the mode parses them, **then** lines 1 and 2 are each reported once as
+  skips, `a.c` gives an entry, and a warning says the `{` opened on
+  line 1 is never closed. The summary counts two skipped lines.
 - **Given** the lines `gcc -c a.c; echo $(date); gcc -c b.c`, **when** the
   mode parses them, **then** `a.c` and `b.c` give entries and the line
   is reported once, as a skipped command substitution.
