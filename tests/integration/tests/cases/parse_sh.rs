@@ -368,6 +368,32 @@ fn parse_sh_skip_summary_counts_lines_not_segments() -> Result<()> {
     Ok(())
 }
 
+// Requirements: input-shell-text
+//
+// A group still open at end of input is a warning on its own: it names the
+// line of the `{`, and it is not a skipped line, so the summary counts only
+// the two reported `echo` lines.
+#[test]
+fn parse_sh_an_unclosed_group_is_a_warning_and_not_a_skipped_line() -> Result<()> {
+    let env = TestEnvironment::new("parse_sh_unclosed_group")?;
+
+    let result = env.run_bear_with_stdin(&["parse", "sh"], b"{ echo $X\necho $Y\ngcc -c a.c\n")?;
+
+    result.assert_success()?;
+    let stderr = result.stderr();
+    assert!(
+        stderr.contains("a `{` opened on line 1 is never closed"),
+        "the warning names the line: {stderr}"
+    );
+    assert!(
+        stderr.contains("1 command(s) parsed, 2 line(s) skipped"),
+        "the open group is not a skipped line: {stderr}"
+    );
+    assert!(stderr.contains("line 1: skipped") && stderr.contains("line 2: skipped"), "{stderr}");
+
+    Ok(())
+}
+
 // Requirements: input-shell-text, input-log-parsing
 //
 // A skip never reaches back: the command before a skipped one on the same

@@ -36,6 +36,11 @@ pub struct Context {
 pub enum Event {
     Execution(intercept::Execution),
     Skipped(SkippedLine),
+    /// A `{` group still open at end of input, opened on `line`. It is
+    /// not a skipped line.
+    UnclosedGroup {
+        line: usize,
+    },
 }
 
 /// One line that was not turned into an execution event, with the reason
@@ -88,10 +93,6 @@ pub struct Assembler<'a, I> {
     base_environment: &'a HashMap<String, String>,
     /// The line of the last skip reported: a line is reported once.
     last_reported: Option<usize>,
-    /// The line the outermost open `{` is on, and whether a skip was
-    /// reported on it. An open group at end of input reports that line
-    /// only when it was not reported already.
-    open_brace: Option<(usize, bool)>,
     /// Names with a fully known value, set earlier in the input.
     variables: HashMap<String, String>,
     /// Set by an assignment to `IFS`: from then on word splitting is
@@ -114,7 +115,6 @@ impl<'a, I> Assembler<'a, I> {
             initial_working_dir: context.working_dir.clone(),
             base_environment: &context.environment,
             last_reported: None,
-            open_brace: None,
             variables: HashMap::new(),
             splitting_unknown: false,
             resolving_stopped: false,
@@ -154,16 +154,17 @@ impl<I> Assembler<'_, I> {
                 self.report(line, reason)
             }
             Unit::Command { assignments, words } => self.command(line, assignments, words),
-            Unit::OpenBrace => {
-                self.open_brace = Some((line, false));
+            Unit::UnclosedGroup => Some(Event::UnclosedGroup { line }),
+            Unit::Assignment(assignments) => {
+                for (name, value) in assignments {
+                    self.assign(name, &value);
+                }
                 None
             }
-            Unit::Assignment(name, value) => {
-                self.assign(name, &value);
-                None
-            }
-            Unit::Unset(name) => {
-                self.forget(&name);
+            Unit::Unset(names) => {
+                for name in &names {
+                    self.forget(name);
+                }
                 None
             }
         }
@@ -286,12 +287,6 @@ impl<I> Assembler<'_, I> {
     fn report(&mut self, line: usize, reason: SkipReason) -> Option<Event> {
         if self.last_reported == Some(line) {
             return None;
-        }
-        if reason == SkipReason::UnbalancedBrace && self.open_brace == Some((line, true)) {
-            return None;
-        }
-        if let Some((open_line, reported)) = &mut self.open_brace {
-            *reported |= *open_line == line;
         }
         self.last_reported = Some(line);
         Some(Event::Skipped(SkippedLine { line, reason }))
@@ -525,14 +520,14 @@ mod tests {
     fn executed(event: &Event) -> (&[String], &PathBuf) {
         match event {
             Event::Execution(e) => (&e.arguments, &e.working_dir),
-            Event::Skipped(_) => panic!("expected an execution"),
+            Event::Skipped(_) | Event::UnclosedGroup { .. } => panic!("expected an execution"),
         }
     }
 
     fn skipped(event: &Event) -> (usize, SkipReason) {
         match event {
             Event::Skipped(s) => (s.line, s.reason),
-            Event::Execution(_) => panic!("expected a skip"),
+            Event::Execution(_) | Event::UnclosedGroup { .. } => panic!("expected a skip"),
         }
     }
 
@@ -696,7 +691,7 @@ mod tests {
     }
 
     fn assign(name: &str, value: &str) -> Unit {
-        Unit::Assignment(name.to_string(), literal(value))
+        Unit::Assignment(vec![(name.to_string(), literal(value))])
     }
 
     fn param(name: &str, quoted: bool) -> Word {
@@ -728,7 +723,7 @@ mod tests {
     fn last_arguments(units: Vec<Unit>) -> Option<Vec<String>> {
         match run(units).last().unwrap() {
             Event::Execution(e) => Some(e.arguments.clone()),
-            Event::Skipped(_) => None,
+            Event::Skipped(_) | Event::UnclosedGroup { .. } => None,
         }
     }
 
@@ -768,7 +763,7 @@ mod tests {
         for value in cases {
             let units = vec![
                 assign("B", "old"),
-                Unit::Assignment("B".to_string(), value.clone()),
+                Unit::Assignment(vec![("B".to_string(), value.clone())]),
                 command_of(vec![literal("gcc"), param("B", false)]),
             ];
 
@@ -782,8 +777,8 @@ mod tests {
     #[test]
     fn a_value_built_from_an_unknown_name_is_unknown_too() {
         let units = vec![
-            Unit::Assignment("A".to_string(), param("UNSET", false)),
-            Unit::Assignment("B".to_string(), param("A", false)),
+            Unit::Assignment(vec![("A".to_string(), param("UNSET", false))]),
+            Unit::Assignment(vec![("B".to_string(), param("A", false))]),
             command_of(vec![literal("gcc"), mixed(vec![var("B"), lit(".c")])]),
         ];
 
@@ -795,7 +790,7 @@ mod tests {
     fn an_unset_makes_the_name_unknown() {
         let units = vec![
             assign("CC", "gcc"),
-            Unit::Unset("CC".to_string()),
+            Unit::Unset(vec!["CC".to_string()]),
             command_of(vec![param("CC", false), literal("a.c")]),
         ];
 
@@ -853,7 +848,7 @@ mod tests {
     #[test]
     fn a_glob_part_in_an_assignment_value_is_literal_text() {
         let units = vec![
-            Unit::Assignment("G".to_string(), Word(vec![Part::Glob("*.c".to_string())])),
+            Unit::Assignment(vec![("G".to_string(), Word(vec![Part::Glob("*.c".to_string())]))]),
             command_of(vec![literal("gcc"), param("G", true)]),
         ];
 
@@ -1088,5 +1083,34 @@ mod tests {
 
         assert_eq!(result.len(), 1);
         assert_eq!(skipped(&result[0]), (3, SkipReason::Keyword));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_unclosed_group_is_an_event_of_its_own_and_not_a_skip() {
+        let context = context("/build", &[]);
+        let units =
+            vec![(2, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Keyword)), (2, Unit::UnclosedGroup)];
+
+        let result = events(&context, units);
+
+        assert_eq!(result.len(), 3);
+        assert_eq!(skipped(&result[1]), (2, SkipReason::Keyword));
+        assert!(matches!(result[2], Event::UnclosedGroup { line: 2 }));
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn an_assignment_unit_with_two_names_sets_both() {
+        let context = context("/build", &[]);
+        let units = vec![
+            (1, Unit::Assignment(vec![("A".to_string(), literal("x")), ("B".to_string(), literal("y"))])),
+            (2, command_of(vec![literal("echo"), param("A", true), param("B", true)])),
+        ];
+
+        let result = events(&context, units);
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(arguments_of(&result[0]), ["echo", "x", "y"]);
     }
 }

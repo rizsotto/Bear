@@ -8,7 +8,8 @@
 //! characters: everything lexical was resolved by the tokenizer.
 //!
 //! A command is yielded the moment its terminator arrives, so nothing waits
-//! for the end of the line. A line skip (a keyword, a function definition,
+//! for the end of the line. Each token gives at most one unit; at end of
+//! input the last command comes first, then a group still open. A line skip (a keyword, a function definition,
 //! a here-document, an unbalanced brace, or a whole-line skip from the
 //! tokenizer) drops the command in progress and drains the rest of the
 //! line. Commands yielded before it stand: a skip never reaches back.
@@ -23,7 +24,6 @@ pub use super::assembler::Context;
 use super::make::MakePrintDirectoryFilter;
 use super::tokenizer::{Separator, SkipReason, Token, Tokenizer, Word};
 use crate::parse::NumberedLines;
-use std::collections::VecDeque;
 use std::io;
 
 /// Parses shell command text from `input`, starting from
@@ -49,30 +49,26 @@ const KEYWORDS: &[&str] =
 pub enum Unit {
     /// A simple command: its leading assignments and its words.
     Command { assignments: Vec<(String, Word)>, words: Vec<Word> },
-    /// An assignment-only command: one per name. The name has this value
-    /// from here on.
-    Assignment(String, Word),
+    /// An assignment-only command: each name has its value from here on.
+    Assignment(Vec<(String, Word)>),
     /// An assignment-only command that may not have run, or ran in a child
     /// process (after `&&`, `||` or `|`, before `|` or `&`, or inside a
-    /// group): the name is no longer known.
-    Unset(String),
-    /// A `{` opened a group while none was open. The assembler uses it to
-    /// tell whether the line was already reported when the group is still
-    /// open at end of input.
-    OpenBrace,
+    /// group), or a form whose value is not tracked: the names are no
+    /// longer known.
+    Unset(Vec<String>),
+    /// A group still open at end of input, on the line its outermost `{`
+    /// opened on. The commands inside were already yielded.
+    UnclosedGroup,
     /// A line skip: the rest of the line is drained, so no further skip or
     /// command follows on it.
     Skip(SkipReason),
 }
 
 /// The streaming parser: an [`Iterator`] of [`Unit`]s over the
-/// tokenizer's output. A lightweight state machine: its only buffers are
-/// the current command's words and the `ready` handover queue, all
-/// bounded by one logical line.
+/// tokenizer's output. A lightweight state machine: its only buffer is
+/// the current command's words, bounded by one logical line.
 pub struct ShellParser<I> {
     tokens: I,
-    /// Units completed and ready to be yielded, in input order.
-    ready: VecDeque<(usize, Unit)>,
     /// Set from a line skip until the next Newline: the rest of the line
     /// is discarded, and further skips on it are not reported again.
     draining: bool,
@@ -86,12 +82,14 @@ pub struct ShellParser<I> {
     before: Option<Separator>,
     /// How many `{` groups are open, and the line the outermost opened
     /// on. A `{ ...; }` group runs in the current shell, so it needs no
-    /// state snapshot. They only catch a `}` with no matching `{`, and a
-    /// `{` still open at end of input, as unbalanced braces. Persists
-    /// across lines: groups may span newlines.
+    /// state snapshot. They only catch a `}` with no matching `{`, as a
+    /// skip, and a `{` still open at end of input, as an unclosed group.
+    /// Persists across lines: groups may span newlines.
     open_braces: usize,
     first_open_line: usize,
-    /// Set when the token stream ended or a read error was yielded.
+    /// Set when the token stream ended: only the unclosed group is left.
+    ended: bool,
+    /// Set when nothing more will be yielded.
     finished: bool,
 }
 
@@ -99,7 +97,6 @@ impl<I> ShellParser<I> {
     pub fn new(tokens: I) -> Self {
         ShellParser {
             tokens,
-            ready: VecDeque::new(),
             draining: false,
             assignments: Vec::new(),
             words: Vec::new(),
@@ -107,6 +104,7 @@ impl<I> ShellParser<I> {
             before: None,
             open_braces: 0,
             first_open_line: 0,
+            ended: false,
             finished: false,
         }
     }
@@ -117,50 +115,55 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for ShellParser<I>
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            if let Some(unit) = self.ready.pop_front() {
-                return Some(Ok(unit));
-            }
             if self.finished {
                 return None;
             }
+            if self.ended {
+                self.finished = true;
+                // A group left open at end of input is a syntax error `sh`
+                // would have rejected; its inner commands were already
+                // emitted (best-effort), so flag it against the earliest
+                // still-open `{` rather than retract them.
+                return (self.open_braces > 0).then_some(Ok((self.first_open_line, Unit::UnclosedGroup)));
+            }
             match self.tokens.next() {
                 None => {
-                    self.finished = true;
+                    self.ended = true;
                     // The tokenizer ends every line with a Newline token,
                     // so nothing is pending; flush defensively.
-                    self.finish_command(None);
-                    // A group left open at end of input is a syntax error
-                    // `sh` would have rejected; its inner commands were
-                    // already emitted (best-effort), so flag the imbalance
-                    // loudly against the earliest still-open `{` rather
-                    // than retract them.
-                    if self.open_braces > 0 {
-                        let line = self.first_open_line;
-                        self.ready.push_back((line, Unit::Skip(SkipReason::UnbalancedBrace)));
+                    if let Some(unit) = self.finish_command(None) {
+                        return Some(Ok(unit));
                     }
                 }
                 Some(Err(error)) => {
                     self.finished = true;
                     return Some(Err(error));
                 }
-                Some(Ok((line, token))) => self.accept(line, token),
+                Some(Ok((line, token))) => {
+                    if let Some(unit) = self.accept(line, token) {
+                        return Some(Ok(unit));
+                    }
+                }
             }
         }
     }
 }
 
 impl<I> ShellParser<I> {
-    fn accept(&mut self, line: usize, token: Token) {
+    fn accept(&mut self, line: usize, token: Token) -> Option<(usize, Unit)> {
         match token {
             Token::Newline => {
-                self.finish_command(None);
+                let unit = self.finish_command(None);
                 self.draining = false;
+                unit
             }
             Token::Separator(separator) => {
-                if !self.draining {
-                    self.finish_command(Some(separator));
-                    self.before = Some(separator);
+                if self.draining {
+                    return None;
                 }
+                let unit = self.finish_command(Some(separator));
+                self.before = Some(separator);
+                unit
             }
             Token::Skip(reason) => self.skip_line(line, reason),
             Token::Word(word) => {
@@ -175,9 +178,11 @@ impl<I> ShellParser<I> {
                     None
                 };
                 if let Some(brace) = brace {
-                    self.accept_brace(&brace, line);
+                    self.accept_brace(&brace, line)
                 } else if !self.draining {
-                    self.accept_word(word, line);
+                    self.accept_word(word, line)
+                } else {
+                    None
                 }
             }
         }
@@ -190,39 +195,38 @@ impl<I> ShellParser<I> {
     /// Tracking must survive draining, or a `{`...`}` pair split by a
     /// skip on one line (`{ for x; }`) would desync: the `{` is recorded
     /// before the skip, and swallowing the `}` after it would leak a
-    /// phantom "still open" entry and fabricate an unbalanced-brace
+    /// phantom "still open" entry and fabricate an unclosed-group
     /// report. So a close is always honored: it may balance a real earlier
     /// open, and over-popping is a harmless skip, while an open is ignored
     /// once draining, because the drained text's command position is
     /// untrustworthy and a spurious open would itself fabricate the
     /// imbalance. Any leading assignment before a brace is meaningless
     /// (`sh` rejects `VAR=x {`) and is discarded.
-    fn accept_brace(&mut self, text: &str, line: usize) {
+    fn accept_brace(&mut self, text: &str, line: usize) -> Option<(usize, Unit)> {
         self.assignments.clear();
         if text == "{" {
             if !self.draining {
                 if self.open_braces == 0 {
                     self.first_open_line = line;
-                    self.ready.push_back((line, Unit::OpenBrace));
                 }
                 self.open_braces += 1;
             }
         } else if self.open_braces == 0 {
-            self.skip_line(line, SkipReason::UnbalancedBrace);
+            return self.skip_line(line, SkipReason::UnbalancedBrace);
         } else {
             self.open_braces -= 1;
         }
+        None
     }
 
     /// Emits one skip for the current line and drains the rest of it. The
     /// command in progress is dropped; commands already emitted stand.
-    fn skip_line(&mut self, line: usize, reason: SkipReason) {
-        if !self.draining {
-            self.ready.push_back((line, Unit::Skip(reason)));
-            self.draining = true;
-        }
+    fn skip_line(&mut self, line: usize, reason: SkipReason) -> Option<(usize, Unit)> {
+        let unit = (!self.draining).then_some((line, Unit::Skip(reason)));
+        self.draining = true;
         self.before = None;
         self.clear_command();
+        unit
     }
 
     fn clear_command(&mut self) {
@@ -230,61 +234,58 @@ impl<I> ShellParser<I> {
         self.words.clear();
     }
 
-    fn accept_word(&mut self, word: Word, line: usize) {
+    fn accept_word(&mut self, word: Word, line: usize) -> Option<(usize, Unit)> {
         if self.words.is_empty() {
             if self.assignments.is_empty() {
                 self.command_line = line;
             }
             if let Some(assignment) = split_assignment(&word) {
                 self.assignments.push(assignment);
-                return;
+                return None;
             }
             if let Some(name) = unreadable_assignment_name(&word) {
-                self.ready.push_back((line, Unit::Unset(name)));
-                return;
+                return Some((line, Unit::Unset(vec![name])));
             }
             if let Some(text) = word.literal() {
                 if KEYWORDS.contains(&text.as_str()) {
-                    self.skip_line(line, SkipReason::Keyword);
-                    return;
+                    return self.skip_line(line, SkipReason::Keyword);
                 }
                 if text == "function" || is_function_head(&text) {
-                    self.skip_line(line, SkipReason::FunctionDefinition);
-                    return;
+                    return self.skip_line(line, SkipReason::FunctionDefinition);
                 }
             }
         }
         let after_prefix_keyword = matches!(self.words.as_slice(), [first] if matches!(first.literal().as_deref(), Some("!" | "time")));
-        if after_prefix_keyword && let Some((name, _)) = split_assignment(&word) {
-            self.ready.push_back((line, Unit::Unset(name)));
-        }
+        let unset = if after_prefix_keyword { split_assignment(&word) } else { None };
         self.words.push(word);
+        unset.map(|(name, _)| (line, Unit::Unset(vec![name])))
     }
 
     /// Completes the current command, ended by `after` (none at a
     /// newline). An empty segment produces nothing. An assignment-only
-    /// command gives one [`Unit::Assignment`] per name, or a
+    /// command gives one [`Unit::Assignment`] with all its names, or a
     /// [`Unit::Unset`] when it may not have run in this shell: after
     /// `&&`, `||` or `|`, before `|` or `&`, or inside a group.
-    fn finish_command(&mut self, after: Option<Separator>) {
+    fn finish_command(&mut self, after: Option<Separator>) -> Option<(usize, Unit)> {
         if self.words.is_empty() && self.assignments.is_empty() {
-            return;
+            return None;
         }
         let before = self.before.take();
         let line = self.command_line;
         let assignments = std::mem::take(&mut self.assignments);
         if !self.words.is_empty() {
             let words = std::mem::take(&mut self.words);
-            self.ready.push_back((line, Unit::Command { assignments, words }));
-            return;
+            return Some((line, Unit::Command { assignments, words }));
         }
         let conditional = matches!(before, Some(Separator::And | Separator::Or | Separator::Pipe))
             || matches!(after, Some(Separator::Pipe | Separator::Background))
             || self.open_braces > 0;
-        for (name, value) in assignments {
-            let unit = if conditional { Unit::Unset(name) } else { Unit::Assignment(name, value) };
-            self.ready.push_back((line, unit));
-        }
+        let unit = if conditional {
+            Unit::Unset(assignments.into_iter().map(|(name, _)| name).collect())
+        } else {
+            Unit::Assignment(assignments)
+        };
+        Some((line, unit))
     }
 }
 
@@ -404,11 +405,11 @@ mod layer_tests {
     }
 
     fn assignment(name: &str, value: &str) -> Unit {
-        Unit::Assignment(name.to_string(), literal(value))
+        Unit::Assignment(vec![(name.to_string(), literal(value))])
     }
 
     fn unset(name: &str) -> Unit {
-        Unit::Unset(name.to_string())
+        Unit::Unset(vec![name.to_string()])
     }
 
     fn sep_of(separator: Separator) -> Token {
@@ -417,12 +418,48 @@ mod layer_tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn an_assignment_only_command_gives_one_assignment_per_name() {
+    fn an_assignment_only_command_gives_one_unit_with_all_its_names() {
         let tokens = vec![(1, word("A=1")), (1, word("B=2")), (1, Token::Newline)];
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, assignment("A", "1")), (1, assignment("B", "2"))]);
+        let expected =
+            Unit::Assignment(vec![("A".to_string(), literal("1")), ("B".to_string(), literal("2"))]);
+        assert_eq!(result, vec![(1, expected)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_conditional_assignment_only_command_gives_one_unset_with_all_its_names() {
+        let tokens = vec![
+            (1, word("a")),
+            (1, sep_of(Separator::And)),
+            (1, word("A=1")),
+            (1, word("B=2")),
+            (1, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        let expected = Unit::Unset(vec!["A".to_string(), "B".to_string()]);
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, expected)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn each_token_gives_at_most_one_unit() {
+        let tokens =
+            vec![(1, word("{")), (1, word("CC=x")), (1, word("D=y")), (1, Token::Newline), (2, word("gcc"))];
+        let mut sut = ShellParser::new(tokens.into_iter().map(Ok));
+
+        let first = sut.next().unwrap().unwrap();
+        let second = sut.next().unwrap().unwrap();
+        let third = sut.next();
+
+        assert_eq!(first, (1, Unit::Unset(vec!["CC".to_string(), "D".to_string()])));
+        assert_eq!(second, (2, command(&[], &["gcc"])));
+        assert_eq!(third.unwrap().unwrap(), (1, Unit::UnclosedGroup));
+        assert!(sut.next().is_none());
     }
 
     // Requirements: input-shell-text
@@ -496,7 +533,7 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (2, assignment("CC", "x"))]);
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, assignment("CC", "x"))]);
     }
 
     // Requirements: input-shell-text
@@ -559,10 +596,7 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(
-            result,
-            vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Subshell))]
-        );
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (2, Unit::Skip(SkipReason::Subshell))]);
     }
 
     // Requirements: input-shell-text
@@ -613,17 +647,17 @@ mod layer_tests {
 
         let result = units(tokens);
 
-        assert_eq!(result, vec![(1, Unit::OpenBrace), (1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"]))]);
     }
 
     // Requirements: input-shell-text
     #[test]
-    fn unbalanced_braces_are_skips() {
+    fn a_stray_close_is_a_skip_and_a_group_left_open_is_an_unclosed_group() {
         let stray_close = units(vec![(3, word("}")), (3, Token::Newline)]);
         let left_open = units(vec![(2, word("{")), (2, Token::Newline)]);
 
         assert_eq!(stray_close, vec![(3, Unit::Skip(SkipReason::UnbalancedBrace))]);
-        assert_eq!(left_open, vec![(2, Unit::OpenBrace), (2, Unit::Skip(SkipReason::UnbalancedBrace))]);
+        assert_eq!(left_open, vec![(2, Unit::UnclosedGroup)]);
     }
 }
 
@@ -638,18 +672,21 @@ mod tests {
     struct Interpretation {
         executions: Vec<intercept::Execution>,
         skipped: Vec<SkippedLine>,
+        unclosed: Vec<usize>,
     }
 
     fn interpret(input: &str, context: &Context) -> Interpretation {
         let mut executions = Vec::new();
         let mut skipped = Vec::new();
+        let mut unclosed = Vec::new();
         for event in parse(input.as_bytes(), context) {
             match event.expect("an in-memory reader cannot fail") {
                 Event::Execution(execution) => executions.push(execution),
                 Event::Skipped(line) => skipped.push(line),
+                Event::UnclosedGroup { line } => unclosed.push(line),
             }
         }
-        Interpretation { executions, skipped }
+        Interpretation { executions, skipped, unclosed }
     }
 
     fn context(working_dir: &str, environment: &[(&str, &str)]) -> Context {
@@ -1578,7 +1615,8 @@ mod tests {
     #[test]
     fn a_group_left_open_at_end_of_input_is_reported_against_its_opening_line() {
         // The inner command is best-effort kept (it is very likely real),
-        // but the unclosed group is flagged loudly on the `{` line.
+        // but the unclosed group is flagged on the `{` line, apart from
+        // the skipped lines.
         let input = "gcc -c a.c\n{ gcc -c b.c\n";
 
         let result = interpret(input, &context("/build", &[]));
@@ -1590,9 +1628,8 @@ mod tests {
                 execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
             ]
         );
-        assert_eq!(result.skipped.len(), 1);
-        assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
-        assert_eq!(result.skipped[0].line, 2, "the skip cites the line the open brace was on");
+        assert!(result.skipped.is_empty());
+        assert_eq!(result.unclosed, vec![2], "the warning cites the line the open brace was on");
     }
 
     // Requirements: input-shell-text, input-log-parsing
@@ -1656,7 +1693,8 @@ mod tests {
         let result = interpret("{ gcc -c a.c\n(x); }\n", &context("/build", &[]));
 
         assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
-        assert_eq!(result.skipped.len(), 1, "no unbalanced braces are reported");
+        assert_eq!(result.skipped.len(), 1);
+        assert!(result.unclosed.is_empty(), "the group is closed");
         assert_eq!((result.skipped[0].line, result.skipped[0].reason), (2, SkipReason::Subshell));
     }
 
@@ -1672,11 +1710,12 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn a_group_open_on_an_already_reported_line_is_not_reported_again() {
+    fn a_group_open_on_an_already_reported_line_is_still_reported_as_unclosed() {
         let result = interpret("{ echo $X", &context("/build", &[]));
 
         assert_eq!(result.skipped.len(), 1);
         assert_eq!(result.skipped[0].reason, SkipReason::ParameterExpansion);
+        assert_eq!(result.unclosed, vec![1]);
     }
 
     // Requirements: input-shell-text
@@ -1930,12 +1969,13 @@ mod tests {
 
     // Requirements: input-shell-text
     #[test]
-    fn an_open_group_is_reported_once_when_other_lines_were_reported_after_it() {
+    fn an_open_group_is_reported_apart_from_the_skipped_lines() {
         let input = "{ echo $X\necho $Y\ngcc -c a.c";
 
         let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(lines_of(&result), vec![1, 2]);
+        assert_eq!(result.unclosed, vec![1]);
         assert_eq!(result.executions.len(), 1);
     }
 

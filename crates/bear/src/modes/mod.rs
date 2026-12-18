@@ -1370,6 +1370,9 @@ mod impls {
                         log::warn!("line {}: skipped ({})", line.line, line.reason);
                         skipped += 1;
                     }
+                    Ok(parse_sh::Event::UnclosedGroup { line }) => {
+                        log::warn!("a `{{` opened on line {line} is never closed");
+                    }
                     Ok(parse_sh::Event::Execution(execution)) => {
                         emitted += 1;
                         // Trim the environment to the build-relevant subset,
