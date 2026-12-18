@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Folds the token stream (see [`super::tokenizer`]) into
-//! [`intercept::Execution`] values, as a streaming iterator: each event is
-//! yielded as soon as its line completes, nothing is accumulated across
-//! lines. The parser owns all interpreter state: the working directory
-//! (driven by `cd`, `pushd` and `popd`, the last two also standing for
-//! the recursive-make `Entering/Leaving directory` lines), the per-command environment overlay, and the positional
-//! classification of words (leading `VAR=value` assignments, keywords and
-//! group braces in command position). It never looks at characters:
+//! Groups the token stream (see [`super::tokenizer`]) into [`Unit`]s, as a
+//! streaming iterator. The positional classification of words (leading
+//! `VAR=value` assignments, keywords and group braces in command
+//! position) lives here, and nothing else: giving a command a meaning is
+//! the job of [`super::assembler`]. It never looks at characters:
 //! everything lexical was resolved by the tokenizer.
 //!
 //! No ambient I/O: the parser reads only the supplied reader, never
@@ -15,35 +12,13 @@
 //! environment are inputs supplied by the caller through [`Context`]; the
 //! mode layer is responsible for reading them from the real process.
 
+use super::assembler::Assembler;
+pub use super::assembler::Context;
 use super::make::MakePrintDirectoryFilter;
 use super::tokenizer::{SkipReason, Token, Tokenizer, Word};
 use crate::parse::NumberedLines;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::io;
-use std::path::{Path, PathBuf};
-
-/// Inputs the caller controls: the working directory in effect at the
-/// start of the input, and the base environment to overlay per-command
-/// assignments onto.
-pub struct Context {
-    pub working_dir: PathBuf,
-    pub environment: HashMap<String, String>,
-}
-
-/// One streamed result of parsing: a recognized command, or a line that
-/// was loudly skipped. Both are ordinary items so the caller can forward
-/// executions and report skips in input order without buffering either.
-pub enum Event {
-    Execution(intercept::Execution),
-    Skipped(SkippedLine),
-}
-
-/// One line that was not turned into an execution event, with the reason
-/// and the absolute physical line it started on.
-pub struct SkippedLine {
-    pub line: usize,
-    pub reason: SkipReason,
-}
 
 /// Parses shell command text from `input`, starting from
 /// `context.working_dir` and `context.environment`. Returns an iterator
@@ -52,23 +27,9 @@ pub struct SkippedLine {
 pub fn parse<R: io::BufRead>(
     input: R,
     context: &Context,
-) -> Parser<'_, Tokenizer<MakePrintDirectoryFilter<NumberedLines<R>>>> {
-    Parser {
-        tokens: Tokenizer::new(MakePrintDirectoryFilter::new(NumberedLines::new(input))),
-        working_dir: context.working_dir.clone(),
-        previous_working_dir: None,
-        directory_stack: Vec::new(),
-        initial_working_dir: context.working_dir.clone(),
-        base_environment: &context.environment,
-        ready: VecDeque::new(),
-        line_executions: Vec::new(),
-        draining: false,
-        assignments: Vec::new(),
-        words: Vec::new(),
-        command_line: 0,
-        open_braces: Vec::new(),
-        finished: false,
-    }
+) -> Assembler<'_, ShellParser<Tokenizer<MakePrintDirectoryFilter<NumberedLines<R>>>>> {
+    let tokens = Tokenizer::new(MakePrintDirectoryFilter::new(NumberedLines::new(input)));
+    Assembler::new(ShellParser::new(tokens), context)
 }
 
 /// Shell keywords that put a command in "not a simple command" territory
@@ -76,36 +37,33 @@ pub fn parse<R: io::BufRead>(
 const KEYWORDS: &[&str] =
     &["case", "for", "while", "until", "if", "do", "done", "then", "else", "elif", "fi", "esac", "function"];
 
-/// The streaming parser: an [`Iterator`] of parsed [`Event`]s over the
+/// One grouped item of the shell text, carrying the physical line it
+/// belongs to in the stream.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unit {
+    /// A simple command: its leading assignments and its words.
+    Command { assignments: Vec<(String, String)>, words: Vec<String> },
+    /// End of a logical line.
+    Newline,
+    /// An unsupported construct. The parser drains the rest of the line,
+    /// so no further skip or command follows on it.
+    Skip(SkipReason),
+}
+
+/// The streaming parser: an [`Iterator`] of [`Unit`]s over the
 /// tokenizer's output. A lightweight state machine: its only buffers are
-/// the current command's words, the current line's not-yet-committed
-/// executions (a skip must still be able to poison the line), and the
-/// `ready` handover queue, all bounded by one logical line.
-pub struct Parser<'a, I> {
+/// the current command's words and the `ready` handover queue, all
+/// bounded by one logical line.
+pub struct ShellParser<I> {
     tokens: I,
-    working_dir: PathBuf,
-    /// The directory before the last `cd`, so `cd -` can restore it; the
-    /// parse-time model of the shell's OLDPWD.
-    previous_working_dir: Option<PathBuf>,
-    /// Directories pushed by `pushd` (make's `Entering directory` lines
-    /// arrive as `pushd`), popped by `popd`; the best-effort
-    /// recursive-make model.
-    directory_stack: Vec<PathBuf>,
-    /// Fallback for a `popd` on an empty stack.
-    initial_working_dir: PathBuf,
-    base_environment: &'a HashMap<String, String>,
-    /// Events completed and ready to be yielded, in input order.
-    ready: VecDeque<Event>,
-    /// Executions completed on the current line, not yet committed. A
-    /// skip poisons its whole line, so nothing is emitted until the
-    /// line's Newline proves the line held no unsupported construct.
-    line_executions: Vec<intercept::Execution>,
+    /// Units completed and ready to be yielded, in input order.
+    ready: VecDeque<(usize, Unit)>,
     /// Set from a skip until the next Newline: the rest of the line is
     /// discarded, and further skips on it are not reported again.
     draining: bool,
     assignments: Vec<(String, String)>,
     words: Vec<String>,
-    /// Line of the current command's first word, for parser-side skips.
+    /// Line of the current command's first word.
     command_line: usize,
     /// Opening physical lines of `{` groups currently open, innermost
     /// last. A `{ ...; }` group runs in the current shell, so it needs no
@@ -118,13 +76,28 @@ pub struct Parser<'a, I> {
     finished: bool,
 }
 
-impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<'_, I> {
-    type Item = io::Result<Event>;
+impl<I> ShellParser<I> {
+    pub fn new(tokens: I) -> Self {
+        ShellParser {
+            tokens,
+            ready: VecDeque::new(),
+            draining: false,
+            assignments: Vec::new(),
+            words: Vec::new(),
+            command_line: 0,
+            open_braces: Vec::new(),
+            finished: false,
+        }
+    }
+}
+
+impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for ShellParser<I> {
+    type Item = io::Result<(usize, Unit)>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            if let Some(event) = self.ready.pop_front() {
-                return Some(Ok(event));
+            if let Some(unit) = self.ready.pop_front() {
+                return Some(Ok(unit));
             }
             if self.finished {
                 return None;
@@ -133,20 +106,16 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<'_, I> 
                 None => {
                     self.finished = true;
                     // The tokenizer ends every line with a Newline token,
-                    // so these buffers are already committed; drain them
+                    // so this buffer is already flushed; drain it
                     // defensively and let the loop yield anything left.
                     self.finish_command();
-                    self.commit_line();
                     // A group left open at end of input is a syntax error
                     // `sh` would have rejected; its inner commands were
                     // already emitted (best-effort), so flag the imbalance
                     // loudly against the earliest still-open `{` rather
                     // than retract them.
                     if let Some(&line) = self.open_braces.first() {
-                        self.ready.push_back(Event::Skipped(SkippedLine {
-                            line,
-                            reason: SkipReason::UnbalancedBrace,
-                        }));
+                        self.ready.push_back((line, Unit::Skip(SkipReason::UnbalancedBrace)));
                     }
                 }
                 Some(Err(error)) => {
@@ -159,12 +128,12 @@ impl<I: Iterator<Item = io::Result<(usize, Token)>>> Iterator for Parser<'_, I> 
     }
 }
 
-impl<I> Parser<'_, I> {
+impl<I> ShellParser<I> {
     fn accept(&mut self, line: usize, token: Token) {
         match token {
             Token::Newline => {
                 self.finish_command();
-                self.commit_line();
+                self.ready.push_back((line, Unit::Newline));
                 self.draining = false;
             }
             Token::Separator => {
@@ -213,25 +182,16 @@ impl<I> Parser<'_, I> {
         }
     }
 
-    /// The line held no unsupported construct: its executions become
-    /// yieldable events.
-    fn commit_line(&mut self) {
-        for execution in self.line_executions.drain(..) {
-            self.ready.push_back(Event::Execution(execution));
-        }
-    }
-
-    /// Records one loud skip for the current line (the first reason wins)
-    /// and discards everything the line produced or still produces: a
-    /// construct the parser cannot follow makes the whole line untrusted,
-    /// per the contract's "never guesses" clause.
+    /// Emits one skip for the current line (the first reason wins) and
+    /// drains the rest of it: a construct the parser cannot follow makes
+    /// the whole line untrusted, per the contract's "never guesses"
+    /// clause.
     fn skip_line(&mut self, line: usize, reason: SkipReason) {
         if !self.draining {
-            self.ready.push_back(Event::Skipped(SkippedLine { line, reason }));
+            self.ready.push_back((line, Unit::Skip(reason)));
             self.draining = true;
         }
         self.clear_command();
-        self.line_executions.clear();
     }
 
     fn clear_command(&mut self) {
@@ -264,96 +224,18 @@ impl<I> Parser<'_, I> {
         self.words.push(word.text);
     }
 
-    /// Completes the current command: `cd` mutates the working directory
-    /// and produces no event (it is a shell builtin that never reaches
-    /// `exec()`), an assignment-only or empty segment produces nothing,
-    /// and everything else becomes an execution on the line buffer.
+    /// Completes the current command: an assignment-only or empty segment
+    /// produces nothing, everything else becomes a [`Unit::Command`].
     fn finish_command(&mut self) {
         if self.words.is_empty() {
             self.assignments.clear();
             return;
         }
-        match self.words[0].as_str() {
-            "cd" => {
-                self.apply_cd();
-                self.clear_command();
-                return;
-            }
-            "pushd" => {
-                self.apply_pushd();
-                self.clear_command();
-                return;
-            }
-            "popd" => {
-                self.apply_popd();
-                self.clear_command();
-                return;
-            }
-            _ => {}
-        }
-        let execution = self.build_execution();
-        self.line_executions.push(execution);
-        self.clear_command();
-    }
-
-    fn build_execution(&mut self) -> intercept::Execution {
-        let mut environment = self.base_environment.clone();
-        for (name, value) in self.assignments.drain(..) {
-            environment.insert(name, value);
-        }
-        let executable = PathBuf::from(&self.words[0]);
-        intercept::Execution {
-            executable,
-            arguments: std::mem::take(&mut self.words),
-            working_dir: self.working_dir.clone(),
-            environment,
-        }
-    }
-
-    /// A bare `cd` leaves the model unchanged (the real target would be
-    /// `$HOME`, which an expansion-bearing line never reaches anyway).
-    /// `cd -` restores the previous directory when one is known and is a
-    /// loud skip otherwise. The `-` is an OLDPWD reference, never a
-    /// directory name to join.
-    fn apply_cd(&mut self) {
-        let Some(target) = self.words.get(1) else {
-            return;
+        let unit = Unit::Command {
+            assignments: std::mem::take(&mut self.assignments),
+            words: std::mem::take(&mut self.words),
         };
-        if target == "-" {
-            match self.previous_working_dir.take() {
-                Some(previous) => {
-                    self.previous_working_dir = Some(self.working_dir.clone());
-                    self.working_dir = previous;
-                }
-                None => self.skip_line(self.command_line, SkipReason::UnsupportedCd),
-            }
-            return;
-        }
-        self.previous_working_dir = Some(self.working_dir.clone());
-        self.working_dir = resolve_path(&self.working_dir, target);
-    }
-
-    /// `pushd <dir>` saves the current directory and goes to `dir`. It
-    /// leaves the previous directory (`cd -`) alone. Other forms (bare,
-    /// `+N`, `-n`, several words) are a loud skip.
-    fn apply_pushd(&mut self) {
-        match self.words.as_slice() {
-            [_, target] if !target.starts_with(['-', '+']) => {
-                let target = resolve_path(&self.working_dir, target);
-                self.directory_stack.push(std::mem::replace(&mut self.working_dir, target));
-            }
-            _ => self.skip_line(self.command_line, SkipReason::UnsupportedCd),
-        }
-    }
-
-    /// A bare `popd` restores the saved directory, or the start directory
-    /// on an empty stack. It leaves the previous directory alone.
-    fn apply_popd(&mut self) {
-        if self.words.len() != 1 {
-            self.skip_line(self.command_line, SkipReason::UnsupportedCd);
-            return;
-        }
-        self.working_dir = self.directory_stack.pop().unwrap_or_else(|| self.initial_working_dir.clone());
+        self.ready.push_back((self.command_line, unit));
     }
 }
 
@@ -375,60 +257,132 @@ fn split_assignment(text: &str) -> Option<(String, String)> {
     Some((name.to_string(), text[eq + 1..].to_string()))
 }
 
-/// Lexically resolves `target` against `base`: an absolute target replaces
-/// `base` outright, a relative one is joined onto it; `.` components are
-/// dropped and `..` pops the previous normal component. Purely textual --
-/// no filesystem access, so symlinks are not resolved.
-///
-/// The result is only ever built from a stack of "normal" (real) path
-/// segments; root-ness is tracked separately as a flag rather than as a
-/// poppable stack entry. That is what pins `..` at the filesystem root:
-/// popping an empty stack is a no-op, so an absolute base can never be
-/// popped past its root (real `cd /..` stays at `/`, it does not become a
-/// relative or empty path) while `cd /abs/x` still replaces the base
-/// outright.
-fn resolve_path(base: &Path, target: &str) -> PathBuf {
-    let target_path = Path::new(target);
-    let target_is_absolute = target_path.is_absolute();
-    let result_is_absolute = target_is_absolute || base.is_absolute();
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
 
-    let mut stack: Vec<std::ffi::OsString> = Vec::new();
-    if !target_is_absolute {
-        push_components(base, &mut stack);
+    fn word(text: &str) -> Token {
+        Token::Word(Word { text: text.to_string(), has_unquoted_glob: false })
     }
-    push_components(target_path, &mut stack);
 
-    let mut resolved = if result_is_absolute {
-        PathBuf::from(std::path::MAIN_SEPARATOR.to_string())
-    } else {
-        PathBuf::new()
-    };
-    for part in &stack {
-        resolved.push(part);
+    fn glob_word(text: &str) -> Token {
+        Token::Word(Word { text: text.to_string(), has_unquoted_glob: true })
     }
-    resolved
-}
 
-/// Folds `path`'s components onto `stack`: `.` is dropped, `..` pops the
-/// previous normal segment (a no-op on an empty stack), and root/prefix
-/// markers contribute nothing (root-ness is tracked separately by the
-/// caller).
-fn push_components(path: &Path, stack: &mut Vec<std::ffi::OsString>) {
-    for comp in path.components() {
-        match comp {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                stack.pop();
-            }
-            std::path::Component::Normal(part) => stack.push(part.to_os_string()),
-            std::path::Component::RootDir | std::path::Component::Prefix(_) => {}
+    fn units(tokens: Vec<(usize, Token)>) -> Vec<(usize, Unit)> {
+        ShellParser::new(tokens.into_iter().map(Ok)).map(|item| item.unwrap()).collect()
+    }
+
+    fn command(assignments: &[(&str, &str)], words: &[&str]) -> Unit {
+        Unit::Command {
+            assignments: assignments.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
+            words: words.iter().map(|w| w.to_string()).collect(),
         }
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_command_takes_its_leading_assignments() {
+        let tokens = vec![
+            (1, word("CC=gcc")),
+            (1, word("X=1")),
+            (1, word("make")),
+            (1, word("all")),
+            (1, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(
+            result,
+            vec![(1, command(&[("CC", "gcc"), ("X", "1")], &["make", "all"])), (1, Unit::Newline)]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn separators_end_commands() {
+        let tokens = vec![(1, word("a")), (1, Token::Separator), (1, word("b")), (1, Token::Newline)];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"])), (1, Unit::Newline)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_keyword_skips_and_drains_the_rest_of_the_line() {
+        let tokens = vec![
+            (1, word("a")),
+            (1, Token::Separator),
+            (1, word("if")),
+            (1, word("b")),
+            (1, Token::Separator),
+            (1, word("c")),
+            (1, Token::Skip(SkipReason::Subshell)),
+            (1, Token::Newline),
+            (2, word("d")),
+            (2, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(
+            result,
+            vec![
+                (1, command(&[], &["a"])),
+                (1, Unit::Skip(SkipReason::Keyword)),
+                (1, Unit::Newline),
+                (2, command(&[], &["d"])),
+                (2, Unit::Newline),
+            ]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_glob_in_the_executable_position_is_a_skip() {
+        let tokens = vec![(1, glob_word("*.sh")), (1, word("arg")), (1, Token::Newline)];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, Unit::Skip(SkipReason::GlobInExecutable)), (1, Unit::Newline)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn braces_in_command_position_group_without_a_unit() {
+        let tokens = vec![
+            (1, word("{")),
+            (1, word("a")),
+            (1, Token::Separator),
+            (1, word("}")),
+            (1, Token::Separator),
+            (1, word("b")),
+            (1, Token::Newline),
+        ];
+
+        let result = units(tokens);
+
+        assert_eq!(result, vec![(1, command(&[], &["a"])), (1, command(&[], &["b"])), (1, Unit::Newline)]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn unbalanced_braces_are_skips() {
+        let stray_close = units(vec![(3, word("}")), (3, Token::Newline)]);
+        let left_open = units(vec![(2, word("{")), (2, Token::Newline)]);
+
+        assert_eq!(stray_close, vec![(3, Unit::Skip(SkipReason::UnbalancedBrace)), (3, Unit::Newline)]);
+        assert_eq!(left_open, vec![(2, Unit::Newline), (2, Unit::Skip(SkipReason::UnbalancedBrace))]);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::assembler::{Event, SkippedLine};
     use super::*;
+    use std::path::PathBuf;
 
     /// The collected form of a whole parse, for assertion convenience;
     /// production callers consume [`parse`] incrementally instead.
