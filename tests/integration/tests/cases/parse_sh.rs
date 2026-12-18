@@ -431,15 +431,17 @@ fn parse_sh_assignment_only_input_exits_zero_as_no_commands() -> Result<()> {
     Ok(())
 }
 
-// Requirements: input-shell-text, cli-exit-codes
+// Requirements: input-log-parsing
 #[test]
-fn parse_sh_non_utf8_input_fails_with_clear_error() -> Result<()> {
+fn parse_sh_non_utf8_input_is_read_lossily() -> Result<()> {
     let env = TestEnvironment::new("parse_sh_non_utf8")?;
 
-    let result = env.run_bear_with_stdin(&["parse-sh"], b"gcc \xff\xfe -c foo.c\n")?;
+    let result = env.run_bear_with_stdin(&["parse-sh", "--no-local-lookups"], b"gcc -c \xff.c\n")?;
 
-    result.assert_failure()?;
-    assert!(result.stderr().contains("UTF-8"), "stderr must name the encoding problem: {}", result.stderr());
+    result.assert_success()?;
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(1)?;
+    db.assert_contains(&CompilationEntryMatcher::new().file("\u{fffd}.c".to_string()))?;
 
     Ok(())
 }

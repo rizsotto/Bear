@@ -1195,4 +1195,34 @@ mod tests {
         assert_eq!(result.skipped[0].reason, SkipReason::UnbalancedBrace);
         assert_eq!(result.skipped[0].line, 2, "the skip cites the line the open brace was on");
     }
+
+    // Requirements: input-log-parsing
+    #[test]
+    fn a_crlf_continuation_joins_the_lines() {
+        let result = arguments_of("gcc -c \\\r\n foo.c\r\n");
+
+        assert_eq!(result, vec![args(&["gcc", "-c", "foo.c"])]);
+    }
+
+    // Requirements: input-log-parsing
+    #[test]
+    fn a_crlf_heredoc_terminator_ends_the_body() {
+        let input = "cat <<EOF\r\nsome text\r\nEOF\r\ngcc -c a.c\r\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-log-parsing
+    #[test]
+    fn a_backslash_on_the_last_line_is_dropped() {
+        let cases = ["gcc -c a.c \\", "gcc -c a.c \\\n", "gcc -c a.c \\\r\n"];
+
+        for input in cases {
+            let result = arguments_of(input);
+
+            assert_eq!(result, vec![args(&["gcc", "-c", "a.c"])], "case: {input:?}");
+        }
+    }
 }

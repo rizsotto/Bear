@@ -12,6 +12,7 @@
 //!
 //! No ambient I/O: the parser reads only the supplied reader.
 
+use crate::parse::Lines;
 use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -74,7 +75,7 @@ impl fmt::Display for SkipReason {
 /// item and ends the stream.
 pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<R> {
     Parser {
-        input,
+        input: Lines::new(input),
         initial_dir: context.working_dir.clone(),
         line: 0,
         first_pid: None,
@@ -102,7 +103,7 @@ struct Unfinished {
 }
 
 pub struct Parser<R> {
-    input: R,
+    input: Lines<R>,
     initial_dir: PathBuf,
     line: usize,
     first_pid: Option<Pid>,
@@ -136,20 +137,18 @@ impl<R: io::BufRead> Iterator for Parser<R> {
             if self.finished {
                 return None;
             }
-            let mut buffer = Vec::new();
-            match self.input.read_until(b'\n', &mut buffer) {
-                Err(error) => {
+            match self.input.next() {
+                Some(Err(error)) => {
                     self.finished = true;
                     return Some(Err(error));
                 }
-                Ok(0) => {
+                None => {
                     self.finished = true;
                     self.end_of_input();
                 }
-                Ok(_) => {
-                    self.line += 1;
-                    let text = String::from_utf8_lossy(&buffer);
-                    self.read_line(text.trim_end_matches(['\n', '\r']));
+                Some(Ok((number, text))) => {
+                    self.line = number;
+                    self.read_line(&text);
                 }
             }
         }
@@ -1053,5 +1052,16 @@ strace: Process 101 attached
         let result = skips(text);
 
         assert!(matches!(result.as_slice(), [(1, SkipReason::Unreadable(_))]), "{result:?}");
+    }
+
+    // Requirements: input-log-parsing
+    #[test]
+    fn crlf_line_ends_and_a_bad_byte_are_read() {
+        let text = b"100  execve(\"/usr/bin/gcc\", [\"gcc\", \"-c\", \"a\xff.c\"], [\"A=b\"]) = 0\r\n";
+
+        let result: Vec<Event> = parse(&text[..], &context()).map(|event| event.unwrap()).collect();
+
+        let expected = execution("/usr/bin/gcc", &["gcc", "-c", "a\u{fffd}.c"], "/work", &[("A", "b")]);
+        assert_eq!(result, vec![Event::Execution(expected)]);
     }
 }

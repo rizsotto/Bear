@@ -18,6 +18,7 @@
 //! the next [`Token::Newline`]). A [`TokenError::Io`] read failure is
 //! fatal: it is the stream's last item.
 
+use crate::parse::Lines;
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
@@ -127,9 +128,7 @@ impl fmt::Display for SkipReason {
 /// can never leak across a newline: an unclosed quote at end of line is an
 /// [`SkipReason::UnterminatedQuote`] skip, per the line-oriented contract.
 pub struct Tokenizer<R> {
-    input: R,
-    /// 1-based physical line of the next unread character.
-    line: usize,
+    input: Lines<R>,
     /// Tokens and skips already produced for the current logical line.
     pending: VecDeque<Result<Token, Skip>>,
     /// Delimiters of here-documents whose bodies start after the current
@@ -142,7 +141,12 @@ pub struct Tokenizer<R> {
 
 impl<R: io::BufRead> Tokenizer<R> {
     pub fn new(input: R) -> Self {
-        Self { input, line: 1, pending: VecDeque::new(), heredocs: VecDeque::new(), finished: false }
+        Self {
+            input: Lines::new(input),
+            pending: VecDeque::new(),
+            heredocs: VecDeque::new(),
+            finished: false,
+        }
     }
 
     /// Reads the next logical line: physical lines joined over
@@ -153,27 +157,21 @@ impl<R: io::BufRead> Tokenizer<R> {
     /// dry-run text this tokenizer targets, so the simpler unconditional
     /// rule wins over threading quote state through line assembly.
     fn next_logical_line(&mut self) -> io::Result<Option<(String, usize)>> {
-        let start = self.line;
+        let mut start = None;
         let mut text = String::new();
-        let mut read_any = false;
         loop {
-            let read = self.input.read_line(&mut text)?;
-            if read == 0 {
-                return Ok(if read_any { Some((text, start)) } else { None });
+            match self.input.next().transpose()? {
+                None => return Ok(start.map(|start| (text, start))),
+                Some((number, line)) => {
+                    start.get_or_insert(number);
+                    text.push_str(&line);
+                }
             }
-            read_any = true;
-            if !text.ends_with('\n') {
-                // Last line of the input, without a trailing newline; a
-                // trailing backslash here escapes nothing and stays.
-                return Ok(Some((text, start)));
-            }
-            text.pop();
-            self.line += 1;
             if text.ends_with('\\') {
                 text.pop();
-                continue;
+            } else {
+                return Ok(start.map(|start| (text, start)));
             }
-            return Ok(Some((text, start)));
         }
     }
 
