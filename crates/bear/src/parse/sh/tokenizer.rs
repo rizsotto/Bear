@@ -692,12 +692,12 @@ fn extract_quoted_path(rest: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse::Lines;
+    use crate::parse::NumberedLines;
 
     type Item = (usize, Token);
 
     fn tokens(input: &str) -> Vec<Item> {
-        let lines = Lines::new(input.as_bytes());
+        let lines = NumberedLines::new(input.as_bytes());
         Tokenizer::new(lines)
             .map(|item| {
                 let (line, token) = item.expect("an in-memory reader cannot fail");

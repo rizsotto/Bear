@@ -12,10 +12,10 @@
 //! one is joined to the tracked directory.
 //!
 //! No ambient I/O: the parser reads only the supplied reader, through
-//! `Lines` and the tokenizer.
+//! `NumberedLines` and the tokenizer.
 
 use super::tokenizer::{Call, Pid, SkipReason, Token, Tokenizer, is_exec};
-use crate::parse::Lines;
+use crate::parse::NumberedLines;
 use crate::path::lexical_normalize;
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -52,9 +52,9 @@ pub struct SkippedLine {
 
 /// Parses the `strace` log in `input`. A read failure surfaces as an `Err`
 /// item and ends the stream.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<Tokenizer<Lines<R>>> {
+pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<Tokenizer<NumberedLines<R>>> {
     Parser {
-        tokens: Tokenizer::new(Lines::new(input)),
+        tokens: Tokenizer::new(NumberedLines::new(input)),
         initial_dir: context.working_dir.clone(),
         first_pid: None,
         directories: HashMap::new(),

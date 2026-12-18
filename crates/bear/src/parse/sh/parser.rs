@@ -16,7 +16,7 @@
 //! mode layer is responsible for reading them from the real process.
 
 use super::tokenizer::{Marker, SkipReason, Token, Tokenizer, Word};
-use crate::parse::Lines;
+use crate::parse::NumberedLines;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -48,9 +48,9 @@ pub struct SkippedLine {
 /// `context.working_dir` and `context.environment`. Returns an iterator
 /// of [`Event`]s; a read failure surfaces as an `Err` item and ends the
 /// stream. Memory is bounded by the longest logical line.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<'_, Tokenizer<Lines<R>>> {
+pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<'_, Tokenizer<NumberedLines<R>>> {
     Parser {
-        tokens: Tokenizer::new(Lines::new(input)),
+        tokens: Tokenizer::new(NumberedLines::new(input)),
         working_dir: context.working_dir.clone(),
         previous_working_dir: None,
         directory_stack: Vec::new(),
