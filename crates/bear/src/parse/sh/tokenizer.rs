@@ -3,9 +3,9 @@
 //! The single tokenizer for the `parse sh` producer mode: the only code in
 //! this module that reads characters. It owns quotes and escapes (words are
 //! emitted fully assembled), comments, backslash-newline continuations,
-//! redirections (consumed, never tokens), here-documents (the pending
+//! redirections (consumed, never tokens), and here-documents (the pending
 //! delimiter queue and body consumption are internal; bodies are discarded,
-//! not stored), and the recursive-make directory markers. See
+//! not stored). See
 //! `specs/rationale/parse-sh-single-tokenizer.md` for why every lexical rule
 //! lives here and nowhere else.
 //!
@@ -34,8 +34,6 @@ pub enum Token {
     /// End of a logical line: ends the current command and bounds the
     /// reach of a skip (a skip poisons its whole line, nothing beyond).
     Newline,
-    /// A recursive-make `Entering directory` / `Leaving directory` line.
-    Marker(Marker),
     /// An unsupported construct, reported loudly per the contract. It
     /// poisons the rest of its line.
     Skip(SkipReason),
@@ -50,15 +48,6 @@ pub struct Word {
     /// the parser knows whether this word ends up in executable position,
     /// where an unexpanded glob would fabricate a wrong event.
     pub has_unquoted_glob: bool,
-}
-
-/// A recursive-make directory marker, recognized on its own line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Marker {
-    Entering(String),
-    /// The printed path is not carried: leaving pops back to whatever
-    /// directory was in effect on entry.
-    Leaving,
 }
 
 /// Why a line was skipped instead of parsed.
@@ -167,12 +156,6 @@ impl<I: Iterator<Item = io::Result<(usize, String)>>> Tokenizer<I> {
             if text.trim_start_matches('\t') == delimiter {
                 self.heredocs.pop_front();
             }
-            return;
-        }
-
-        if let Some(marker) = parse_make_marker(text) {
-            self.pending.push_back((start_line, Token::Marker(marker)));
-            self.pending.push_back((start_line, Token::Newline));
             return;
         }
 
@@ -635,60 +618,6 @@ impl LineScanner<'_> {
     }
 }
 
-/// Recognizes a make recursive-directory marker on an already
-/// continuation-joined logical line. Requires a `: ` immediately before
-/// `Entering directory ` / `Leaving directory `, with the optional `[<n>]`
-/// job-number suffix (`make[1]: ...`) allowed but not required. Real `make`
-/// prints these markers on their own line and never on a command line, so
-/// dry-run input is not misread; a hand-crafted line that embeds the exact
-/// `<prefix>: Entering directory '<path>'` shape (e.g. an `echo` of it)
-/// would be, but that is outside the supported dry-run contract.
-fn parse_make_marker(line: &str) -> Option<Marker> {
-    let trimmed = line.trim();
-
-    const ENTERING: &str = ": Entering directory ";
-    const LEAVING: &str = ": Leaving directory ";
-
-    if let Some(rest) = find_after_marker(trimmed, ENTERING) {
-        return extract_quoted_path(rest).map(Marker::Entering);
-    }
-    if let Some(rest) = find_after_marker(trimmed, LEAVING) {
-        return extract_quoted_path(rest).map(|_| Marker::Leaving);
-    }
-    None
-}
-
-/// Returns the text after `marker` when `line` starts with a program-name
-/// prefix (optionally followed by `[<n>]`) immediately followed by
-/// `marker`. The prefix itself is not validated beyond "non-empty,
-/// contains no ':'": `make`, `gmake`, `make[1]` all qualify.
-fn find_after_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
-    let idx = line.find(marker)?;
-    let prefix = &line[..idx];
-    if prefix.is_empty() || prefix.contains(':') {
-        return None;
-    }
-    Some(&line[idx + marker.len()..])
-}
-
-/// Strips one layer of quoting from the start of `rest`: `'...'`,
-/// `` `...' `` (older GNU make's backtick-open/single-close form), or
-/// `"..."`, and returns the inner path. Trailing text after the closing
-/// quote (there should be none) is ignored.
-fn extract_quoted_path(rest: &str) -> Option<String> {
-    let mut chars = rest.chars();
-    let open = chars.next()?;
-    let close = match open {
-        '\'' => '\'',
-        '`' => '\'',
-        '"' => '"',
-        _ => return None,
-    };
-    let body = chars.as_str();
-    let end = body.find(close)?;
-    Some(body[..end].to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1033,22 +962,5 @@ mod tests {
         assert!(matches!(sut.next(), Some(Ok((1, Token::Newline)))));
         assert!(matches!(sut.next(), Some(Err(_))));
         assert!(sut.next().is_none(), "the stream must be over after a read error");
-    }
-
-    // Requirements: input-shell-text
-    #[test]
-    fn emits_markers_for_recursive_make_directory_lines() {
-        let result =
-            tokens("make[1]: Entering directory '/build/lib'\nmake[1]: Leaving directory '/build/lib'\n");
-
-        assert_eq!(
-            result,
-            vec![
-                (1, Token::Marker(Marker::Entering("/build/lib".to_string()))),
-                nl(),
-                (2, Token::Marker(Marker::Leaving)),
-                nl(),
-            ]
-        );
     }
 }

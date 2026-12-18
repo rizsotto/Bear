@@ -4,8 +4,8 @@
 //! [`intercept::Execution`] values, as a streaming iterator: each event is
 //! yielded as soon as its line completes, nothing is accumulated across
 //! lines. The parser owns all interpreter state: the working directory
-//! (driven by `cd` and by the recursive-make `Entering/Leaving directory`
-//! markers), the per-command environment overlay, and the positional
+//! (driven by `cd`, `pushd` and `popd`, the last two also standing for
+//! the recursive-make `Entering/Leaving directory` lines), the per-command environment overlay, and the positional
 //! classification of words (leading `VAR=value` assignments, keywords and
 //! group braces in command position). It never looks at characters:
 //! everything lexical was resolved by the tokenizer.
@@ -15,7 +15,8 @@
 //! environment are inputs supplied by the caller through [`Context`]; the
 //! mode layer is responsible for reading them from the real process.
 
-use super::tokenizer::{Marker, SkipReason, Token, Tokenizer, Word};
+use super::make::MakePrintDirectoryFilter;
+use super::tokenizer::{SkipReason, Token, Tokenizer, Word};
 use crate::parse::NumberedLines;
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -48,9 +49,12 @@ pub struct SkippedLine {
 /// `context.working_dir` and `context.environment`. Returns an iterator
 /// of [`Event`]s; a read failure surfaces as an `Err` item and ends the
 /// stream. Memory is bounded by the longest logical line.
-pub fn parse<R: io::BufRead>(input: R, context: &Context) -> Parser<'_, Tokenizer<NumberedLines<R>>> {
+pub fn parse<R: io::BufRead>(
+    input: R,
+    context: &Context,
+) -> Parser<'_, Tokenizer<MakePrintDirectoryFilter<NumberedLines<R>>>> {
     Parser {
-        tokens: Tokenizer::new(NumberedLines::new(input)),
+        tokens: Tokenizer::new(MakePrintDirectoryFilter::new(NumberedLines::new(input))),
         working_dir: context.working_dir.clone(),
         previous_working_dir: None,
         directory_stack: Vec::new(),
@@ -83,10 +87,11 @@ pub struct Parser<'a, I> {
     /// The directory before the last `cd`, so `cd -` can restore it; the
     /// parse-time model of the shell's OLDPWD.
     previous_working_dir: Option<PathBuf>,
-    /// Directories pushed by `Entering directory` markers, popped by
-    /// `Leaving directory` markers; the best-effort recursive-make model.
+    /// Directories pushed by `pushd` (make's `Entering directory` lines
+    /// arrive as `pushd`), popped by `popd`; the best-effort
+    /// recursive-make model.
     directory_stack: Vec<PathBuf>,
-    /// Fallback for an unmatched `Leaving directory` (empty stack).
+    /// Fallback for a `popd` on an empty stack.
     initial_working_dir: PathBuf,
     base_environment: &'a HashMap<String, String>,
     /// Events completed and ready to be yielded, in input order.
@@ -167,7 +172,6 @@ impl<I> Parser<'_, I> {
                     self.finish_command();
                 }
             }
-            Token::Marker(marker) => self.apply_marker(marker),
             Token::Skip(reason) => self.skip_line(line, reason),
             Token::Word(word) => {
                 // Group braces are reserved words only in command position
@@ -269,10 +273,23 @@ impl<I> Parser<'_, I> {
             self.assignments.clear();
             return;
         }
-        if self.words[0] == "cd" {
-            self.apply_cd();
-            self.clear_command();
-            return;
+        match self.words[0].as_str() {
+            "cd" => {
+                self.apply_cd();
+                self.clear_command();
+                return;
+            }
+            "pushd" => {
+                self.apply_pushd();
+                self.clear_command();
+                return;
+            }
+            "popd" => {
+                self.apply_popd();
+                self.clear_command();
+                return;
+            }
+            _ => {}
         }
         let execution = self.build_execution();
         self.line_executions.push(execution);
@@ -316,17 +333,27 @@ impl<I> Parser<'_, I> {
         self.working_dir = resolve_path(&self.working_dir, target);
     }
 
-    fn apply_marker(&mut self, marker: Marker) {
-        match marker {
-            Marker::Entering(path) => {
-                self.directory_stack.push(self.working_dir.clone());
-                self.working_dir = PathBuf::from(path);
+    /// `pushd <dir>` saves the current directory and goes to `dir`. It
+    /// leaves the previous directory (`cd -`) alone. Other forms (bare,
+    /// `+N`, `-n`, several words) are a loud skip.
+    fn apply_pushd(&mut self) {
+        match self.words.as_slice() {
+            [_, target] if !target.starts_with(['-', '+']) => {
+                let target = resolve_path(&self.working_dir, target);
+                self.directory_stack.push(std::mem::replace(&mut self.working_dir, target));
             }
-            Marker::Leaving => {
-                self.working_dir =
-                    self.directory_stack.pop().unwrap_or_else(|| self.initial_working_dir.clone());
-            }
+            _ => self.skip_line(self.command_line, SkipReason::UnsupportedCd),
         }
+    }
+
+    /// A bare `popd` restores the saved directory, or the start directory
+    /// on an empty stack. It leaves the previous directory alone.
+    fn apply_popd(&mut self) {
+        if self.words.len() != 1 {
+            self.skip_line(self.command_line, SkipReason::UnsupportedCd);
+            return;
+        }
+        self.working_dir = self.directory_stack.pop().unwrap_or_else(|| self.initial_working_dir.clone());
     }
 }
 
@@ -825,6 +852,167 @@ mod tests {
         let result = interpret(input, &context("/build", &[]));
 
         assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build/lib", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_cd_before_entering_is_restored_after_leaving() {
+        let input = "cd /x\n\
+                     make[1]: Entering directory '/b/lib'\n\
+                     make[1]: Leaving directory '/b/lib'\n\
+                     gcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/x", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_sibling_entering_after_leaving_with_a_cd_between_goes_to_the_sibling() {
+        let input = "make[1]: Entering directory '/b/lib'\n\
+                     cd gen\n\
+                     make[1]: Leaving directory '/b/lib'\n\
+                     make[1]: Entering directory '/b/src'\n\
+                     gcc -c a.c\n";
+
+        let result = interpret(input, &context("/b", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/b/src", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn entering_and_leaving_with_no_command_between_change_nothing() {
+        let input = "make[1]: Entering directory '/b/lib'\n\
+                     make[1]: Leaving directory '/b/lib'\n\
+                     gcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn leaving_on_an_empty_stack_after_a_cd_goes_to_the_start_directory() {
+        let input = "cd /x\n\
+                     make[1]: Leaving directory '/b/lib'\n\
+                     gcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn markers_do_not_touch_the_previous_directory_of_cd_dash() {
+        let input = "cd /x\n\
+                     make[1]: Entering directory '/b/lib'\n\
+                     make[1]: Leaving directory '/b/lib'\n\
+                     cd -\n\
+                     gcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_marker_split_by_a_continuation_is_not_a_marker() {
+        let input = "make[1]: Entering \\\ndirectory '/a'\ngcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1, "the joined text is a command, here with a glob executable");
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_marker_line_after_a_continuation_is_joined_to_the_previous_command() {
+        let input = "gcc -c a.c \\\nmake[1]: Entering directory '/a b'\ngcc -c b.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(
+            result.executions,
+            vec![
+                execution("gcc", &["gcc", "-c", "a.c", "pushd", "/a b"], "/build", &[]),
+                execution("gcc", &["gcc", "-c", "b.c"], "/build", &[]),
+            ]
+        );
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn a_marker_inside_a_heredoc_body_stays_body_text() {
+        let input = "cat <<EOF\nmake[1]: Entering directory '/a'\nEOF\ngcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+        assert_eq!(result.skipped.len(), 1, "only the `<<` line itself is a loud skip");
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn pushd_and_popd_commands_move_the_working_directory() {
+        let input = "pushd /a\ngcc -c a.c\npushd sub\ngcc -c b.c\npopd\ngcc -c c.c\npopd\ngcc -c d.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(
+            result.executions,
+            vec![
+                execution("gcc", &["gcc", "-c", "a.c"], "/a", &[]),
+                execution("gcc", &["gcc", "-c", "b.c"], "/a/sub", &[]),
+                execution("gcc", &["gcc", "-c", "c.c"], "/a", &[]),
+                execution("gcc", &["gcc", "-c", "d.c"], "/build", &[]),
+            ]
+        );
+        assert!(result.skipped.is_empty());
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn popd_on_an_empty_stack_goes_to_the_start_directory() {
+        let input = "cd /x\npopd\ngcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn pushd_and_popd_leave_the_previous_directory_of_cd_dash_alone() {
+        let input = "cd /x\npushd /a\npopd\ncd -\ngcc -c a.c\n";
+
+        let result = interpret(input, &context("/build", &[]));
+
+        assert_eq!(result.executions, vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])]);
+    }
+
+    // Requirements: input-shell-text
+    #[test]
+    fn unsupported_pushd_and_popd_forms_are_skipped() {
+        for line in ["pushd", "pushd +1", "pushd -n x", "popd +1"] {
+            let input = format!("{line}\ngcc -c a.c\n");
+
+            let result = interpret(&input, &context("/build", &[]));
+
+            assert_eq!(result.skipped.len(), 1, "input: {line}");
+            assert_eq!(result.skipped[0].reason, SkipReason::UnsupportedCd, "input: {line}");
+            assert_eq!(result.skipped[0].line, 1, "input: {line}");
+            assert_eq!(
+                result.executions,
+                vec![execution("gcc", &["gcc", "-c", "a.c"], "/build", &[])],
+                "input: {line}"
+            );
+        }
     }
 
     // Requirements: input-shell-text
