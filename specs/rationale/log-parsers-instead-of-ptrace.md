@@ -38,16 +38,15 @@ The command takes the log format as a required word:
   which parser ran. Without a default it is only a word with more
   typing.
 
-`parse-sh` stays as an alias of `parse sh`. The alias is documented,
-not hidden, as [cli-and-config-design](cli-and-config-design.md)
-requires.
+The 4.x `parse-sh` command is removed. It gives a usage error that
+names `parse sh`
+([removed-run-mode-names](removed-run-mode-names.md)).
 
 ## Decision
 
 Bear does not add ptrace. `bear parse <FORMAT>` reads the log of a
 tool the user ran, and the format word is required. There is no
-sniffing and no `--from` flag. `parse-sh` remains a documented alias of
-`parse sh`.
+sniffing and no `--from` flag. `parse-sh` is removed.
 
 ## Consequences
 
@@ -64,4 +63,4 @@ sniffing and no `--from` flag. `parse-sh` remains a documented alias of
 - [input-shell-text](../requirements/input-shell-text.md), the contract of the `sh` format
 - [input-compilation-database](../requirements/input-compilation-database.md), the structured input `rewrite` tells apart
 - [parse-sh-producer](parse-sh-producer.md), why the shell-text parser exists
-- [cli-and-config-design](cli-and-config-design.md), the documented-alias rule
+- [removed-run-mode-names](removed-run-mode-names.md), why `parse-sh` is removed

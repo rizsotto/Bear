@@ -37,7 +37,7 @@ unrecognized call gives none in a build. A recognition hint keeps it.
   database that holds those objects as entries. Any other input is read
   as an events file, and the events rules apply to it. So shell text given to
   rewrite mode fails as non-conforming events; shell text is read by
-  parse-sh mode ([`input-shell-text`](input-shell-text.md)).
+  parse mode with the shell text format ([`input-shell-text`](input-shell-text.md)).
 - **Given** an entry whose `directory` is relative, **when** rewrite
   mode reads it from a file, **then** the directory is taken against
   the folder that holds that file, and against the current directory

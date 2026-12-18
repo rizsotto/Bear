@@ -98,8 +98,10 @@ is its own verb, not a mode of the rewriting verb. Options turned down:
   validates the file, and lint-style notes need data, which the check
   verb reads.
 
-Aliases for renamed verbs stay documented in `--help` and the man page.
-A hidden alias would make help, man page and completions disagree.
+A renamed verb gets no alias, hidden or documented. A hidden alias
+would make help, man page and completions disagree. The verbs renamed
+in 5.0 give a usage error that names the new verb, for a limited time
+([removed-run-mode-names](removed-run-mode-names.md)).
 
 ### A filter drops only what a list names
 

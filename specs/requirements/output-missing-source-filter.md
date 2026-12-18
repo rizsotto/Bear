@@ -41,7 +41,7 @@ writes the database. This is on by default.
   translation unit (`output-compilation-entries`), **when** the option
   is on, **then** the entry is kept or dropped as a unit, by the one
   source in its `file` field.
-- **Given** a parse-sh run on a log whose sources are not on this
+- **Given** a parse run on a shell-text log whose sources are not on this
   machine, and the option on, **when** Bear writes the database,
   **then** the database is an empty JSON array `[]`. The check applies
   in every mode; turning the option off gives a full database. When the
@@ -60,7 +60,7 @@ writes the database. This is on by default.
 - The check sees the file system when the entry is written, and that
   moment differs by mode. In combined mode, entries are written while
   the build runs, so a file the build deletes after compiling it
-  usually passes the check and is kept. In rewrite mode and parse-sh
+  usually passes the check and is kept. In rewrite mode and parse
   mode, the build is over before Bear runs, so the same file is
   dropped. Existing entries read when appending are checked after the
   build in every mode, so an appending run with a build that runs no

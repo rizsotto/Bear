@@ -44,7 +44,7 @@ does it.
   was doing with it and the cause (`bear: error: cannot write <file>: <cause>`).
   It does not name Bear's internal components or stages, and it does not
   repeat the same failure at several levels.
-- **Given** parse-sh mode reading shell text with an unsupported line and
+- **Given** parse mode reading shell text with an unsupported line and
   no opt-in to logging, **when** the user runs it, **then** the skip is
   reported on standard error as `bear: warning: <message>`, and standard
   output carries only the database.
@@ -61,7 +61,7 @@ does it.
   **when** Bear writes it, **then** Bear prints one line,
   `bear: error: cannot write <output>: <cause>`.
 - **Given** a named input file that does not exist, **when** rewrite
-  mode or parse-sh mode runs, **then** Bear prints one line,
+  mode or parse mode runs, **then** Bear prints one line,
   `bear: error: cannot read <input>: <cause>`.
 - **Given** a build command that cannot be started, **when** the user
   runs it under Bear, **then** Bear prints one line,

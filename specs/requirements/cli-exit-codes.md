@@ -18,6 +18,7 @@ requirements.
 |---|---|---|
 | any | help is requested | `0` |
 | any | the command line is malformed | non-zero, before any work runs |
+| any | the command names a run mode removed in Bear 5.0 | `2`, before any work runs |
 | any | an error of Bear's own (an input cannot be read, the output cannot be created or written, the build cannot start) | non-zero |
 | combined, intercept | the build exits on its own | the build's code |
 | combined, intercept | the build is killed by a signal (Unix) | Bear ends by the same signal, with core dumps turned off |
@@ -89,11 +90,11 @@ for the event-file usage errors.
   entry is written. A database that is an empty JSON array is an
   empty input, and Bear exits `0`. The input is owned by
   [`input-compilation-database`](input-compilation-database.md).
-- **Given** parse-sh mode reading shell text with at least one line in
+- **Given** parse mode reading shell text with at least one line in
   the supported subset, **when** it runs, **then** Bear exits `0`. This
   holds when the text names no compiler (a lone `mv` line), and the
   database is empty.
-- **Given** parse-sh mode reading non-empty input in which every line is
+- **Given** parse mode reading non-empty shell text in which every line is
   an unsupported construct, **when** it runs, **then** Bear exits
   non-zero.
 - **Given** parse mode with any format reading non-empty input in which
@@ -106,11 +107,16 @@ for the event-file usage errors.
 - **Given** check mode with no input named and no
   `compile_commands.json` in the current directory, **when** it runs,
   **then** Bear exits `1`.
-- **Given** rewrite mode or parse-sh mode with a named input file that
+- **Given** rewrite mode or parse mode with a named input file that
   does not exist, **when** it runs, **then** Bear exits non-zero.
 - **Given** a command line with no build command or with an unknown
   argument, **when** the user runs Bear, **then** it exits non-zero and
   prints the usage or the error before running anything.
+- **Given** the name of a run mode that Bear 5.0 removed, **when** the
+  user runs it, **then** Bear exits `2` before running anything, and
+  the error names the command that replaces it. The removed names are
+  not listed in the help. This holds until the end of 2027; after that
+  a removed name is an unknown argument like any other.
 - **Given** a request for help, for Bear or for one of its modes,
   **when** the user runs it, **then** Bear prints the usage and exits
   `0`.
@@ -131,3 +137,4 @@ The skip-and-continue rule for input lines is owned by
 
 - [End like the build](../rationale/end-like-the-build.md)
 - [An interrupted build and the output mode](../rationale/interrupted-build-and-output-mode.md)
+- [The old run mode names are removed in 5.0](../rationale/removed-run-mode-names.md)

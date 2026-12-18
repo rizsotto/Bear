@@ -120,8 +120,6 @@ Criteria:
 - The list reads no configuration file. Naming one, or giving a one-off
   override, is a malformed command line
   ([`cli-configuration-file`](cli-configuration-file.md)).
-- The older name of rewrite mode lists the same compilers
-  ([`cli-command-aliases`](cli-command-aliases.md)).
 
 ### Exit code
 

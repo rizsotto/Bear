@@ -108,5 +108,5 @@ persists.
 - [cli-and-config-design](cli-and-config-design.md), the wider CLI and configuration rules
 - [log-parsers-instead-of-ptrace](log-parsers-instead-of-ptrace.md), why `parse` takes a format word and ptrace was dropped
 
-`parse-sh` is the older name of `parse sh`, kept as a documented alias
-([cli-command-aliases](../requirements/cli-command-aliases.md)).
+`parse-sh` is the 4.x name of `parse sh`, removed in 5.0
+([removed-run-mode-names](removed-run-mode-names.md)).

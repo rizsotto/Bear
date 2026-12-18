@@ -8,7 +8,7 @@ would, with the default action, kill Bear and leave them behind. Their
 drops never run. This is also true for `SIGHUP` on a closed terminal,
 if Bear does not watch it.
 
-"No build runs" covers the semantic and parse-sh modes, the start of a
+"No build runs" covers the rewrite and parse sh modes, the start of a
 build run up to Bear's last check before the build is spawned, and the
 end of it while Bear writes. A signal that comes after that check and
 before the spawn is already queued when the build starts. Bear relays it
@@ -26,7 +26,7 @@ Options:
   needs the writer stack reshaped so the coordinator owns the file. A big
   refactor for the same result.
 - A clean unwind. Rejected: a blocked read is not interrupted by a
-  handled signal (the handlers restart system calls), so `bear semantic`
+  handled signal (the handlers restart system calls), so `bear rewrite`
   waiting on stdin cannot be told to stop. And the temp file belongs to
   the consumer thread, deep in the writer stack.
 

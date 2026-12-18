@@ -30,7 +30,7 @@ events file.
   mode, **when** Bear ends, **then** no temporary artifact is left
   behind: not the temporary file, not the wrapper directory.
 - **Given** an existing output and a termination signal that reaches
-  Bear while Bear writes the output, or in rewrite mode or parse-sh
+  Bear while Bear writes the output, or in rewrite mode or parse
   mode, **when** Bear ends, **then** the previous output is unchanged. If
   the rename already happened when the signal arrives, the new output is
   whole and in place. Whether a build interrupted while it runs publishes is owned by

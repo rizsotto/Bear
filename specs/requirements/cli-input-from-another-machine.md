@@ -36,7 +36,7 @@ Scope:
 
 Source files:
 
-- **Given** a parse-sh run on a log whose sources are not on this
+- **Given** a parse run on a shell-text log whose sources are not on this
   machine, no configuration file, and the option, **when** Bear writes
   the database, **then** it holds an entry for every compilation in the
   log.
@@ -69,7 +69,7 @@ Compilers:
 
 Environment:
 
-- **Given** a parse-sh run with the option, while Bear's own
+- **Given** a shell-text parse run with the option, while Bear's own
   environment sets a variable that the compiler reads for flags (an
   include path, for example), **when** Bear writes the database,
   **then** no entry holds a flag derived from that variable. A leading
@@ -104,7 +104,7 @@ Configuration that needs the build's files:
   entry is the same, except for a rare GCC argument whose spelling is
   also a Clang-only flag with another arity. A configured family avoids
   this.
-- In parse-sh mode, commands before the first directory change in the
+- In parse mode on shell text, commands before the first directory change in the
   log, and every command of a log without directory changes, run in
   the initial working directory. Unless the caller sets it to the
   directory as it was on the other machine, it is the directory Bear
