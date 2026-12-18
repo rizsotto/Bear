@@ -15,13 +15,9 @@ bear - generate a compilation database for Clang tooling
 
 **bear rewrite** [*OPTIONS*]
 
-**bear semantic** [*OPTIONS*]
-
 **bear parse sh** [*OPTIONS*]
 
 **bear parse strace** [*OPTIONS*]
-
-**bear parse-sh** [*OPTIONS*]
 
 **bear check** [*OPTIONS*]
 
@@ -66,8 +62,7 @@ try different output configurations.
 stream (from `bear intercept`, or any producer of the documented event
 format), or a compilation database (from CMake, Ninja, Meson, or Bear
 itself), and writes the compilation database. Combine it with intercept
-mode to re-generate the database without rebuilding. `bear semantic` is
-its older name and still works.
+mode to re-generate the database without rebuilding.
 
 **Check mode**
 : `bear check` runs no build and writes nothing. It asks one question of
@@ -86,7 +81,6 @@ from the database, or why an entry has the flags it has.
 commands a build ran, without executing anything. The log format is a
 required word after `parse`; Bear never guesses it. The formats are
 `sh`, shell command text, and `strace`, the log of a traced build.
-`bear parse-sh` is the older name of `bear parse sh` and still works.
 Typical input for `sh` is a build system's dry
 run (`make -n`) or a saved build log. It is a text parser and inherently
 lower fidelity than interception; reach for it when the build cannot be
@@ -385,17 +379,6 @@ The configuration is read as in the other modes, so `recognize` and
 `filter` shape the explanation as they shape a rewrite. Bear exits 0
 when it could read the input, whatever the outcome of each execution.
 
-## bear semantic
-
-The older name of `bear rewrite`, kept for a few releases. It takes the
-same options and reads the same input. It also takes
-`--print-compilers`, which prints the compilers Bear recognizes and
-exits, as `bear explain --compilers` does. That option consults no
-configuration, so it is not accepted with `--config`, `--set` or
-`--no-local-lookups`.
-
-**bear semantic** [*OPTIONS*]
-
 ## bear parse
 
 Produces the compilation database from a log of the commands a build
@@ -422,10 +405,6 @@ output, such as `make -n`, or a saved build log:
     make -n | bear parse sh
 
 **bear parse sh** [*OPTIONS*]
-
-`bear parse-sh` is the older name of `bear parse sh`, kept for a few
-releases. It takes the same options and gives the same result, with no
-warning.
 
 **-i, \-\-input** *FILE*
 : Path of the shell text to parse (default: `-`, standard input).
@@ -1022,6 +1001,12 @@ so a run that understood nothing cannot pass for a successful one.
 
 If Bear itself encounters an internal error, it exits non-zero
 regardless of the build command's status.
+
+Bear 5.0 removed two run modes: `bear semantic` is now `bear rewrite`,
+and `bear parse-sh` is now `bear parse sh`. The compiler list that
+`bear semantic --print-compilers` printed is `bear explain --compilers`.
+A command line that still uses an old name exits 2, and the error names
+the replacement. This message goes away after 2027.
 
 
 # SIGNALS

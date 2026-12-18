@@ -41,7 +41,7 @@ compiler:
 
 # Executable names this compiler is known by
 recognize:
-  - description: "GCC" # required: short human label, shown by --print-compilers
+  - description: "GCC" # required: short human label, shown by `bear explain --compilers`
     references:                 # required: non-empty list of http(s) doc URLs (validate-only)
       - "https://gcc.gnu.org/onlinedocs/gcc/Option-Summary.html"
     executables: ["gcc", "g++", "gfortran"]
@@ -193,7 +193,7 @@ Each entry specifies:
 - `versioned` -- if `true`, also matches names with a version suffix
   (e.g., `gcc-11`, `gcc11`, `gcc-11.2`)
 - `description` -- required short human label (e.g., `"GCC"`), emitted
-  into the generated recognition table and shown by `bear semantic --print-compilers`
+  into the generated recognition table and shown by `bear explain --compilers`
 - `references` -- required non-empty list of http(s) documentation URLs; validated
   at codegen time but never emitted into generated code
 

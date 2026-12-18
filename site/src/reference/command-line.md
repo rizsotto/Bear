@@ -14,18 +14,17 @@ through untouched.
 - **`bear intercept`** runs the build and only captures it, writing the
   raw event stream to a file for later analysis.
 - **`bear rewrite`** reads an event stream or a compilation database and
-  writes the compilation database, without running a build. `bear
-  semantic` is its older name. It is kept for a few releases, takes the
-  same options, and prints no warning. `bear semantic --print-compilers`
-  does what `bear explain --compilers` does.
+  writes the compilation database, without running a build.
 - **`bear explain`** shows how Bear reads each execution of an input.
 - **`bear parse FORMAT`** writes the compilation database from a log of
   the commands a build ran, without running anything. The format word is
   required. `sh` reads shell command text, such as a build's dry-run
   output or a saved build log. `strace` reads the log of `strace -f`.
-  `bear parse-sh` is the older name of
-  `bear parse sh`. It is kept for a few releases, takes the same
-  options, and prints no warning.
+
+Bear 5.0 removed two run modes. `bear semantic` is now `bear rewrite`,
+`bear parse-sh` is now `bear parse sh`, and `bear semantic
+--print-compilers` is now `bear explain --compilers`. An old name exits
+with status 2 and an error that names its replacement.
 
 `bear config init` is not a run mode. It prints a starter `bear.yml` to
 standard output and does nothing else. Save it with `bear config init >
@@ -53,12 +52,10 @@ Bear is a tool that generates a compilation database for clang tooling.
 |---|---|
 | `intercept` | intercepts command execution |
 | `rewrite` | run Bear's pipeline on events or a compilation database |
-| `semantic` | older name of rewrite, kept as an alias |
 | `check` | report what a rewrite would change in a compilation database |
 | `explain` | show how Bear reads each execution of an input, and what happens to it |
 | `config` | Print a starter bear.yml, or the effective configuration |
 | `parse` | build a database from a log of the commands a build ran |
-| `parse-sh` | older name of parse sh, kept as an alias |
 | `help` | Print this message or the help of the given subcommand(s) |
 
 ### Arguments
@@ -127,34 +124,6 @@ Reads a compilation database, or the event stream that `bear intercept` writes, 
 
 ```sh
 bear rewrite -i build/compile_commands.json
-```
-
-## bear semantic
-
-older name of rewrite, kept as an alias
-
-```
-bear semantic [OPTIONS]
-```
-
-### Options
-
-| Flag | Description | Default |
-|---|---|---|
-| `-i, --input <FILE>` | Path of a compilation database or event file to read; repeat to merge several | `-` |
-| `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Merge into the existing output file (the default) | - |
-| `--overwrite` | Replace the existing output file instead of merging into it | - |
-| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
-| `-c, --config <FILE>` | Path of the config file | - |
-| `--set <KEY=VALUE>` | Override a configuration key | - |
-| `--print-compilers` | Print the compilers Bear recognizes and exit | - |
-| `-h, --help` | Print help | - |
-
-The older name of `bear rewrite`, kept for a few releases. It takes the same options and gives the same result. `--print-compilers` does what `bear explain --compilers` does, e.g.:
-
-```sh
-bear semantic --input events.json
 ```
 
 ## bear check
@@ -294,34 +263,6 @@ strace -f -v -s 65535 -y -o build.log -e trace=execve,execveat,chdir,fchdir,clon
 
 ```sh
 bear parse strace -i build.log
-```
-
-## bear parse-sh
-
-older name of parse sh, kept as an alias
-
-```
-bear parse-sh [OPTIONS]
-```
-
-### Options
-
-| Flag | Description | Default |
-|---|---|---|
-| `-i, --input <FILE>` | Path of the shell text to parse | `-` |
-| `-o, --output <FILE>` | Path of the result file | `compile_commands.json` |
-| `-a, --append` | Merge into the existing output file (the default) | - |
-| `--overwrite` | Replace the existing output file instead of merging into it | - |
-| `-C, --directory <DIR>` | Initial working directory for the parsed commands | - |
-| `--no-local-lookups` | Input comes from another machine: do not look up files, programs, or environment on this machine | - |
-| `-c, --config <FILE>` | Path of the config file | - |
-| `--set <KEY=VALUE>` | Override a configuration key | - |
-| `-h, --help` | Print help | - |
-
-The older name of `bear parse sh`, kept for a few releases. It takes the same options and gives the same result, e.g.:
-
-```sh
-make -n | bear parse-sh
 ```
 
 ## bear config

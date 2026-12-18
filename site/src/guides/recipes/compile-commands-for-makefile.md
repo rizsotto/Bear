@@ -167,7 +167,7 @@ bear -o build/compile_commands.json -- make
 
 `-` (standard output) is not accepted for `-o` in combined mode, since
 standard output belongs to the build; see the [`bear(1)`
-man page][manpage] for the split `intercept`/`semantic` modes, which do
+man page][manpage] for the split `intercept`/`rewrite` modes, which do
 accept it.
 
 ## Related pages

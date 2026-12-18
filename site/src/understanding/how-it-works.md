@@ -9,7 +9,7 @@ stage produces a stream of execution events (program, arguments,
 working directory, environment); a semantic analysis stage turns the
 events it recognizes as compiler invocations into compilation-database
 entries. Combined mode runs both in one process; `bear intercept` and
-`bear semantic` run them as two separate steps over a file in between,
+`bear rewrite` run them as two separate steps over a file in between,
 and `bear parse sh` replaces capture entirely by reconstructing events
 from text instead of running anything. For the commands themselves see
 [Getting started with Bear](../tutorials/getting-started.md) and the
@@ -72,7 +72,7 @@ socket is usable. The [configuration
 reference](../reference/configuration.md#intercept) says where the
 socket goes and who may connect. This keeps the reporting side dependency-free and
 lets interception and semantic analysis live in separate processes when
-running as `bear intercept` and `bear semantic`, with the event stream
+running as `bear intercept` and `bear rewrite`, with the event stream
 as the file in between. The shared pieces of this runtime (the
 execution type, the wire encoding, environment-variable filtering) live
 in the `intercept` crate; the driver-side half that supervises the

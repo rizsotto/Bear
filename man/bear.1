@@ -11,13 +11,9 @@ bear \- generate a compilation database for Clang tooling
 .PP
 \f[B]bear rewrite\f[R] [\f[I]OPTIONS\f[R]]
 .PP
-\f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
-.PP
 \f[B]bear parse sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear parse strace\f[R] [\f[I]OPTIONS\f[R]]
-.PP
-\f[B]bear parse\-sh\f[R] [\f[I]OPTIONS\f[R]]
 .PP
 \f[B]bear check\f[R] [\f[I]OPTIONS\f[R]]
 .PP
@@ -65,7 +61,6 @@ documented event format), or a compilation database (from CMake, Ninja,
 Meson, or Bear itself), and writes the compilation database.
 Combine it with intercept mode to re\-generate the database without
 rebuilding.
-\f[CR]bear semantic\f[R] is its older name and still works.
 .TP
 \f[B]Check mode\f[R]
 \f[CR]bear check\f[R] runs no build and writes nothing.
@@ -88,8 +83,6 @@ The log format is a required word after \f[CR]parse\f[R]; Bear never
 guesses it.
 The formats are \f[CR]sh\f[R], shell command text, and
 \f[CR]strace\f[R], the log of a traced build.
-\f[CR]bear parse\-sh\f[R] is the older name of \f[CR]bear parse sh\f[R]
-and still works.
 Typical input for \f[CR]sh\f[R] is a build system\(cqs dry run
 (\f[CR]make \-n\f[R]) or a saved build log.
 It is a text parser and inherently lower fidelity than interception;
@@ -430,17 +423,6 @@ The configuration is read as in the other modes, so \f[CR]recognize\f[R]
 and \f[CR]filter\f[R] shape the explanation as they shape a rewrite.
 Bear exits 0 when it could read the input, whatever the outcome of each
 execution.
-.SS bear semantic
-The older name of \f[CR]bear rewrite\f[R], kept for a few releases.
-It takes the same options and reads the same input.
-It also takes \f[CR]\-\-print\-compilers\f[R], which prints the
-compilers Bear recognizes and exits, as
-\f[CR]bear explain \-\-compilers\f[R] does.
-That option consults no configuration, so it is not accepted with
-\f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R] or
-\f[CR]\-\-no\-local\-lookups\f[R].
-.PP
-\f[B]bear semantic\f[R] [\f[I]OPTIONS\f[R]]
 .SS bear parse
 Produces the compilation database from a log of the commands a build ran
 or would run, without running anything.
@@ -467,10 +449,6 @@ make \-n | bear parse sh
 .EE
 .PP
 \f[B]bear parse sh\f[R] [\f[I]OPTIONS\f[R]]
-.PP
-\f[CR]bear parse\-sh\f[R] is the older name of \f[CR]bear parse sh\f[R],
-kept for a few releases.
-It takes the same options and gives the same result, with no warning.
 .TP
 \f[B]\-i, \-\-input\f[R] \f[I]FILE\f[R]
 Path of the shell text to parse (default: \f[CR]\-\f[R], standard
@@ -1211,6 +1189,15 @@ run that understood nothing cannot pass for a successful one.
 .PP
 If Bear itself encounters an internal error, it exits non\-zero
 regardless of the build command\(cqs status.
+.PP
+Bear 5.0 removed two run modes: \f[CR]bear semantic\f[R] is now
+\f[CR]bear rewrite\f[R], and \f[CR]bear parse\-sh\f[R] is now
+\f[CR]bear parse sh\f[R].
+The compiler list that \f[CR]bear semantic \-\-print\-compilers\f[R]
+printed is \f[CR]bear explain \-\-compilers\f[R].
+A command line that still uses an old name exits 2, and the error names
+the replacement.
+This message goes away after 2027.
 .SH SIGNALS
 Bear stands in for the build.
 The build runs in Bear\(cqs process group and session, so the terminal

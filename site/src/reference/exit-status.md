@@ -9,15 +9,16 @@ transform data report whether Bear understood its input.
 |---|---|
 | `bear -- <build>` (combined) | The build's exit code, byte for byte: `0` on success, the same non-zero code otherwise. When a signal kills the build, Bear ends by the same signal. |
 | `bear intercept -- <build>` | Same as combined: the build's exit code. |
-| `bear rewrite` (and its older name `bear semantic`) | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. For a compilation database: `0` when at least one entry was valid, even if none is written, or when it is an empty array. Non-zero when it holds entries but no valid one, or breaks before its first entry. |
+| `bear rewrite` | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. For a compilation database: `0` when at least one entry was valid, even if none is written, or when it is an empty array. Non-zero when it holds entries but no valid one, or breaks before its first entry. |
 | `bear check` | `0` when a rewrite would leave the inputs alone. `3` when it would change at least one entry. `1` for an error of Bear's own, such as an input that cannot be read, and `2` for a malformed invocation, such as an events file as input. |
 | `bear explain` | `0` when the input could be read, whatever happened to each execution. Non-zero when it cannot be read. |
-| `bear parse sh` (and its older name `bear parse-sh`) | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
+| `bear parse sh` | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
 | `bear explain --compilers` | Always `0`. |
 | `bear config init` | `0` once the starter file is printed. |
 | `bear config show` | `0` once the configuration is printed. Non-zero, with nothing on standard output, when the configuration cannot be used. |
 | `bear --help` (or a subcommand's `--help`) | Always `0`. |
 | A malformed invocation (unknown flag, missing build command) | Non-zero (`2`), reported before anything runs. |
+| A run mode removed in 5.0 (`bear semantic`, `bear parse-sh`) | `2`, reported before anything runs. The error names the command that replaces it. |
 
 See [command-line options](command-line.md) for what each mode does.
 
@@ -48,7 +49,7 @@ Bear prints one warning on standard error that starts with
 `bear: warning: the build was interrupted;` and names the case. Run the
 build again to get a full database.
 
-**Empty input is not an error.** An empty `rewrite`, `semantic` or `parse sh` run
+**Empty input is not an error.** An empty `rewrite` or `parse sh` run
 writes an empty database, exits `0`, and prints a notice on standard
 error so an accidentally empty pipeline does not pass unnoticed. The
 same holds for `parse sh` input that parses cleanly but names no

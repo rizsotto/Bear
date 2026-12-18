@@ -55,7 +55,7 @@ e.g. `"GCC"`) and a mandatory `references` (a non-empty list of
 http(s) documentation URLs). Both are validated at codegen time -- the
 build fails if either is missing, blank, or `references` holds a
 non-http(s) entry. `description` is emitted into the generated
-`RECOGNITION_PATTERNS` table and shown by `bear semantic --print-compilers`;
+`RECOGNITION_PATTERNS` table and shown by `bear explain --compilers`;
 `references` is validate-only and is never emitted into generated code.
 
 ## Adding a new flag to an existing compiler

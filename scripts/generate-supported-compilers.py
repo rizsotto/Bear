@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Generate the enumerated tables on site/src/reference/supported-compilers.md
 # crates/semantic/compilers/*.yaml, the actual source of truth for compiler
-# recognition. Those YAML files already drive `bear semantic
-# --print-compilers` and the codegen recognition table; this script keeps
+# recognition. Those YAML files already drive `bear explain
+# --compilers` and the codegen recognition table; this script keeps
 # the site page from hand-copying (and silently drifting from) the same
 # data.
 #
