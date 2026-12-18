@@ -2,7 +2,7 @@
 
 //! The working directory the shell text runs in, as `cd`, `pushd` and
 //! `popd` move it. A directory Bear cannot follow is `Unknown`, and it
-//! stays unknown until a `cd`, `pushd` or `popd` makes it known again.
+//! stays unknown until a `cd`, `pushd` or `popd` can make it known again.
 //!
 //! The type knows nothing about words or variables: the caller expands a
 //! target first and passes in the text, or the reason it could not be
