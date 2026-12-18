@@ -160,11 +160,16 @@ than intercepting a real build, in specific, permanent ways:
   database will point at yours instead.
 - Only a documented subset of POSIX shell is understood: word splitting
   and quoting, the `;`, `&&`, `||`, `&`, and `|` separators, comments,
-  redirections, `cd`, brace groups, and make's directory markers.
-  Subshells, command substitution (what tripped the two lines above),
-  parameter expansion, globs in the executable position, here-documents,
-  and shell keywords such as `if` or `for` are all outside it and get
-  skipped, loudly, rather than guessed at. See `bear parse sh` in the
+  redirections, `cd`, `pushd`, `popd`, brace groups, simple variables
+  set earlier in the log, and make's directory markers. Subshells,
+  command substitution (what tripped the two lines above), a variable
+  with no known value, other parameter expansion, globs in the
+  executable position, here-documents, function definitions, and shell
+  keywords such as `if` or `for` are all outside it and get skipped,
+  loudly, rather than guessed at. A skip covers only its own command or
+  the rest of its line, so a compiler call before it on the same line
+  still counts. After a `cd` that cannot be followed, such as `cd $X`,
+  commands are skipped until an absolute `cd` or a make marker. See `bear parse sh` in the
   [`bear(1)` man page][manpage] for the exact list.
 
 Prefer `bear -- make` (see [Getting started with

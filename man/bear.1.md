@@ -443,17 +443,24 @@ compiler invocations (`ar`, `mv`, `mkdir`) simply produce no entries.
 
 It understands a documented subset of POSIX shell syntax: word splitting
 and quoting; the `;`, `&&`, `||`, `&`, and `|` separators; comments;
-redirections; `cd`; brace groups (`{ ...; }`, whose `cd` persists past
-the closing brace); and make's `Entering directory` / `Leaving
-directory` markers, which track the working directory across a
-recursive build. Sub-makes print these markers by default; run
-`make -nw` to have the top-level make print them too, so the log itself
-names the build root. A line using anything outside that subset
-is skipped and reported on standard error with its line number and
-reason. This covers subshells, command substitution, parameter
-expansion, globs in the executable position, here-documents,
-unterminated quotes, and shell keywords such as `if` or `for`. The run
-succeeds as long as at least one line parsed as a command.
+redirections; `cd`, `pushd` and `popd`; brace groups (`{ ...; }`, whose
+`cd` persists past the closing brace); simple variables (`NAME=value`,
+then `$NAME` or `${NAME}`, when the value is known for sure); and
+make's `Entering directory` / `Leaving directory` markers, which track
+the working directory across a recursive build. Sub-makes print these
+markers by default; run `make -nw` to have the top-level make print
+them too, so the log itself names the build root. Anything outside that
+subset is skipped and reported on standard error with its line number
+and reason. This covers subshells, command substitution, a `$NAME` with
+no known value, other parameter expansion, globs in the executable
+position, here-documents, unterminated quotes, function definitions, and
+shell keywords such as `if` or `for`. A skip covers the command it is
+in, or the rest of its line. A subshell or an unterminated quote skips
+the whole line. A command before the skip on the same line still counts.
+When a `cd` cannot be followed (`cd $X`, a bare `cd`), the working
+directory is unknown, and commands are skipped until an absolute `cd`
+or a make marker sets it again. The run succeeds as long as at least one
+line parsed as a command.
 
 Interception remains the higher-fidelity default: it observes the
 `exec()` calls a build really makes, while `bear parse sh` reconstructs

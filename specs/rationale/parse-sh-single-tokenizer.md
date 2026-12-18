@@ -44,14 +44,17 @@ Options considered:
 ## Decision
 
 The tokenizer is the only code that reads characters: quotes, escapes,
-comments, continuations, redirections, here-documents and the
-recursive-make directory markers. The parser reads its tokens and skip
-items and owns all interpreter state: the working directory, the
-directory stack, and the `VAR=value` overlay.
+comments, continuations, redirections and here-documents. Make's
+directory markers are not lexical: a make layer in front of the tokenizer
+rewrites them to `pushd` and `popd`
+([parse-layers-and-make-markers](parse-layers-and-make-markers.md)). The
+layers after the tokenizer read its tokens and skip items and own all
+interpreter state: the working directory, the directory stack, the
+variables, and the `VAR=value` overlay.
 
-After a skip the tokenizer keeps scanning the line, so a later `<<` is
-still seen, and the parser discards up to the next newline. Quote state
-resets at every newline, to match the line-oriented contract.
+After a line skip the tokenizer keeps scanning the line, so a later `<<`
+is still seen, and the parser discards up to the next newline. Quote
+state resets at every newline, to match the line-oriented contract.
 
 ## Consequences
 
@@ -60,8 +63,8 @@ resets at every newline, to match the line-oriented contract.
 - A skip cannot be dropped silently. Skips are a `Token::Skip` variant
   and the parser's `match` on `Token` has no wildcard arm, so a skip
   cannot be ignored. This is the loud-skip contract in the match.
-- Both stages are streaming state machines that hold at most one
-  logical line. A gigabyte build log streams through, and events reach
+- The layers are streaming state machines. The tokenizer holds at most
+  one logical line and the others hold less. A gigabyte build log streams through, and events reach
   the consumer as each line completes.
 - The grammar is still written by hand. Missing POSIX knowledge (the
   `>|` kind of bug) is not prevented, only cheaper to add in one place.

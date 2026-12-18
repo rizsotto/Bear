@@ -18,8 +18,10 @@ Options:
 
 ## Decision
 
-Both formats share one line reader. It replaces bad bytes with U+FFFD,
-drops trailing CR and LF, and counts physical lines from 1.
+Both formats share one reader. A byte-level `io::Read` adapter replaces
+bad bytes with U+FFFD and drops CRs before an LF and at the end of the
+input. A line layer on top splits lines, drops the LF, and counts
+physical lines from 1.
 
 ## Consequences
 

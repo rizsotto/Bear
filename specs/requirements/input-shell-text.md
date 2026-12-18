@@ -1,6 +1,6 @@
 ---
 title: Compilation database from shell command text
-status: accepted
+status: proposed
 ---
 
 ## Intent
@@ -80,14 +80,23 @@ page and the known limitations below must say so.
   `/opt/include`.
 - The working directory of each candidate is tracked and becomes the
   entry's directory. It starts at the mode's own working directory, or
-  at the caller-set one.
+  at the caller-set one. A candidate whose directory is unknown gives
+  nothing (see unknown directory).
 
 ### Shell subset
 
 The mode handles a small, fixed subset of POSIX `sh`. A construct marked
-skipped makes the whole line skipped: nothing on that line becomes a
-candidate, and the line is reported (see skip reporting). The mode never
-guesses at the meaning of a skipped construct.
+skipped is reported (see skip reporting), and the mode never guesses at
+its meaning. How much a skip covers depends on the construct. A skip
+never reaches back: a command that came before it on the same line still
+counts.
+
+- **Command skip.** Only that command gives nothing. Commands before and
+  after it on the line count.
+- **Skip from here on.** That command and the rest of the line give
+  nothing. Commands before it on the line count.
+- **Whole-line skip.** Nothing on the line gives anything, because the
+  text may belong to a quote or a subshell opened on an earlier line.
 
 | Construct | Handling |
 |---|---|
@@ -96,22 +105,71 @@ guesses at the meaning of a skipped construct.
 | Line continuation (backslash-newline) | Handled. The lines join into one |
 | Separators: newline, `;`, `&&`, `\|\|`, `&`, `\|` | Handled. Each command is a candidate, both sides of a pipe included |
 | Comments (`#` to end of line), blank lines | Handled. They produce nothing |
-| Leading `VAR=value` words | Handled. Environment for that command, never the executable |
-| Redirections (`>`, `>>`, `<`, `2>`, `2>&1`, `>/dev/null`, and the like) | Handled. Removed from the words. The target word is discarded unread, so an expansion or substitution inside it does not skip the line |
-| Unterminated quote or substitution in a redirection target | Skipped |
+| Leading `VAR=value` words | Handled. Environment for that command, never the executable. A value may use `$NAME` (see variables) |
+| A line of only `VAR=value` words | Handled. It sets the variable for later `$NAME` and gives no candidate (see variables) |
+| Redirections (`>`, `>>`, `<`, `2>`, `2>&1`, `>/dev/null`, and the like) | Handled. Removed from the words. The target word is discarded unread, so an expansion or substitution inside it does not skip the command |
+| Unterminated quote or substitution in a redirection target | Skipped, whole line |
 | Brace group `{ ...; }` in command position | Handled. The braces give no candidate. The commands inside share the shell state, so a `cd` inside persists after `}`, as in `sh`. Groups may nest and span lines |
-| `}` with no open group | Skipped, as unbalanced braces |
+| `}` with no open group | Skipped from here on, as unbalanced braces |
 | Input ending with a `{` still open | Reported as unbalanced braces against the line the `{` opened on. The commands inside the group are kept |
-| `cd <dir>` | Handled. Updates the working directory for later commands and gives no candidate, since `cd` is a builtin that interception never sees |
-| `cd -` | Handled when a previous directory is known: restores it. Skipped otherwise, with the working directory unchanged. The `-` is never a directory name |
-| make's `Entering directory '...'` and `Leaving directory '...'` markers | Handled, as an explicit extension to `sh`. They push and pop the working directory, so recursive `make -n -w` output tracks directories |
-| Subshell `( ... )` | Skipped. It runs in a child shell, unlike a brace group |
-| Command substitution (backticks, `$(...)`) | Skipped |
-| Parameter expansion (`$VAR`, `${...}`) | Skipped |
-| Glob in the executable word | Skipped |
-| Here-document | Skipped |
-| Shell keyword (`case`, `for`, `while`, `if`, and the like) in command position | Skipped |
-| Unterminated quote | Skipped |
+| `cd <dir>` | Handled when the directory word is fully known and has no glob. Updates the working directory for later commands and gives no candidate, since `cd` is a builtin that interception never sees. Otherwise the working directory becomes unknown (see unknown directory), and the command is skipped |
+| Bare `cd` | The working directory becomes unknown, since `sh` goes to `$HOME`. The command is skipped |
+| `cd -` | Handled when a previous directory is known: restores it. Otherwise the working directory becomes unknown, and the command is skipped. The `-` is never a directory name |
+| `pushd <dir>` and `popd` | Handled. `pushd` saves the working directory and goes to `<dir>`, resolved as for `cd`. `popd` goes back to the saved one. Neither gives a candidate, and neither changes what `cd -` goes back to. `popd` with nothing saved goes to the start directory, where `bash` would stay. Any other form (bare `pushd`, `pushd +N`, `pushd -n`, `popd` with arguments) makes the working directory unknown, and the command is skipped |
+| make's `Entering directory '...'` and `Leaving directory '...'` markers | Handled, as an explicit extension to `sh`. They act as `pushd` and `popd`, so recursive `make -n -w` output tracks directories |
+| Subshell `( ... )` | Skipped, whole line. It runs in a child shell, unlike a brace group |
+| Command substitution (backticks, `$(...)`) | Skipped, command |
+| Parameter expansion `$NAME`, `${NAME}` | Handled when the name has a known value (see variables). Otherwise skipped, command |
+| Other parameter expansion (`${NAME:-x}`, `$1`, `$@`, `$?`, and the like) | Skipped, command |
+| Glob in the executable word | Skipped, command |
+| Here-document | Skipped from here on |
+| Shell keyword (`case`, `for`, `while`, `if`, and the like) in command position | Skipped from here on |
+| Function definition (`function f`, `f() {`) | Skipped from here on |
+| Unterminated quote | Skipped, whole line |
+
+#### Unknown directory
+
+When Bear cannot follow a directory change, the working directory is
+unknown. This happens after a `cd` it cannot follow, a bare `cd`, a `cd -`
+with no known previous directory, and an unsupported form of `pushd` or
+`popd`. While it is unknown, a command that would give a candidate is
+skipped, with the unknown directory as the reason. A relative `cd` keeps
+it unknown. The directory is known again after an absolute `cd`, after a
+`pushd` to an absolute path (every make marker is one), and after a
+`popd` that restores a known directory.
+
+#### Variables
+
+`$NAME` and `${NAME}` are replaced by the text the name was set to
+earlier in the input. Bear does this on a best-effort basis, and it
+refuses whatever it cannot be sure of. It does not use its own
+environment: that may belong to another machine than the build.
+
+- A name is known when a `NAME=value` line set it, and every part of the
+  value was known. A value with an unknown name, or a substitution,
+  leaves the name unknown. A glob character in a value is plain text.
+- An unknown name skips the command that uses it.
+- An assignment that may not have run, or may have run in a child
+  process, is not trusted, and the name becomes unknown. This is an
+  assignment after `&&`, `||` or `|` (also from a line before), before
+  `|` or `&`, or inside a brace group.
+- An unquoted `$NAME` that is a whole word splits on whitespace into
+  several words. Quoted, it is one word as is. An unquoted `$NAME` next
+  to other text skips the command when its value has whitespace. An
+  unquoted `$NAME` whose value has a glob character skips the command.
+- After an assignment to `IFS`, an unquoted `$NAME` skips its command.
+- A command's words use the names as they were before its own leading
+  `VAR=value` words apply. Those words are read left to right, and each
+  can use the ones before it. They apply to that command only.
+- `unset NAME`, `read NAME` and `export`, `readonly` or `local` with
+  `NAME=value` make the name unknown, also when the command is skipped.
+  `.`, `source` and `eval` make every name unknown, and so does a name
+  list that does not resolve (`unset $X`).
+- Every name becomes unknown on a skipped line, on a make marker, on
+  `pushd` and `popd`, and after a function definition. After a function
+  definition, no name resolves for the rest of the input.
+
+#### Criteria
 
 - **Given** this input,
 
@@ -139,10 +197,15 @@ guesses at the meaning of a skipped construct.
   ```
 
   **when** the mode parses it, **then** the braces give no entry and
-  both compilations have directory `/build/sub`. A `}` with no open
-  group (`echo a; }`) skips its line, and an input that ends with a `{`
-  still open reports unbalanced braces against the line it opened on
-  and still keeps the commands inside the group.
+  both compilations have directory `/build/sub`. An input that ends with
+  a `{` still open reports unbalanced braces against the line it opened
+  on and still keeps the commands inside the group.
+- **Given** the line `gcc -c a.c; echo a; }` with no open group,
+  **when** the mode parses it, **then** `a.c` gives an entry and the line
+  is skipped as unbalanced braces from the `}` on.
+- **Given** the lines `{ gcc -c a.c` and `(x); }`, **when** the mode
+  parses them, **then** the second line is skipped whole, and its `}`
+  still closes the group, so no unbalanced braces are reported.
 - **Given** this input, starting in `/build`,
 
   ```sh
@@ -153,18 +216,115 @@ guesses at the meaning of a skipped construct.
   ```
 
   **when** the mode parses it, **then** neither `cd` line gives an
-  entry, `a.c` has directory `/build/sub`, and `b.c` has `/build`. An
-  input whose first command is `cd -` has that line skipped and the
-  working directory left unchanged.
+  entry, `a.c` has directory `/build/sub`, and `b.c` has `/build`.
 - **Given** a recursive-make log with `Entering directory` and
   `Leaving directory` markers around compiler lines without `cd`,
   **when** the mode parses it, **then** each entry's directory is the
   one in effect at that line.
+- **Given** this input, starting in `/build`,
+
+  ```text
+  cd /other
+  make: Entering directory '/sub'
+  make: Leaving directory '/sub'
+  gcc -c a.c
+  ```
+
+  **when** the mode parses it, **then** `a.c` has directory `/other`.
+- **Given** this input, starting in `/build`,
+
+  ```sh
+  pushd /build/sub
+  gcc -c a.c
+  popd
+  gcc -c b.c
+  ```
+
+  **when** the mode parses it, **then** neither `pushd` nor `popd` gives
+  an entry, `a.c` has directory `/build/sub`, and `b.c` has `/build`.
+- **Given** this input, starting in `/build`: `cd /a`, `pushd /b`,
+  `cd -`, `gcc -c x.c`, **when** the mode parses it, **then** `x.c` has
+  directory `/build`, because `pushd` leaves the previous directory
+  alone.
+- **Given** `popd` as the first command, starting in `/build`, then
+  `gcc -c a.c`, **when** the mode parses them, **then** `a.c` has
+  directory `/build`.
+- **Given** a bare `pushd` and then `gcc -c a.c`, **when** the mode
+  parses them, **then** the `pushd` is skipped and `a.c` is skipped as
+  an unknown directory.
+- **Given** `cd -` as the first command, then `gcc -c a.c`, **when** the
+  mode parses them, **then** the `cd` line is skipped, and `a.c` is
+  skipped as an unknown directory.
+- **Given** `cd $X` with `X` never set, then `gcc -c a.c`, **when** the
+  mode parses them, **then** both lines are skipped, the second as an
+  unknown directory. If `cd /abs` and `gcc -c b.c` follow, `b.c` gives
+  an entry with directory `/abs`.
+- **Given** a bare `cd`, then `cd sub`, then `gcc -c a.c`, **when** the
+  mode parses them, **then** all three are skipped, and a make marker
+  with an absolute path after them makes the next compiler line give an
+  entry again.
+- **Given** a bare `cd`, then `pushd /x`, `popd`, `gcc -c a.c`, **when**
+  the mode parses them, **then** `a.c` is skipped as an unknown
+  directory, because `popd` restores the unknown one.
+- **Given** the lines `gcc -c a.c; echo $(date); gcc -c b.c`, **when** the
+  mode parses them, **then** `a.c` and `b.c` give entries and the line
+  is reported once, as a skipped command substitution.
+- **Given** the line `gcc -c a.c; for f in *.c; do gcc -c $f; done`,
+  **when** the mode parses it, **then** `a.c` gives an entry, and the
+  line is skipped from the `for` on.
+- **Given** the line `gcc -c a.c; cat <<EOF`, **when** the mode parses
+  it, **then** `a.c` gives an entry and the here-document is skipped.
+- **Given** the lines `echo "x` and `gcc -c fake.c; echo y"`, **when** the
+  mode parses them, **then** neither gives an entry, and both lines are
+  skipped.
+- **Given** the line `gcc -c a.c; (cd x; gcc -c b.c)`, **when** the mode
+  parses it, **then** nothing on it gives an entry.
+- **Given** the lines `f() {` and `gcc -c a.c` and `}`, **when** the mode
+  parses them, **then** the first line is skipped as a function
+  definition, as the `function` keyword form is.
+- **Given** `OUT=/o`, then `gcc -c a.c -o $OUT/a.o` and
+  `gcc -c a.c -o ${OUT}/b.o`, **when** the mode parses them, **then** the
+  assignment line gives no entry, and the two entries have output
+  arguments `/o/a.o` and `/o/b.o`.
+- **Given** `gcc -c a.c -o $OUT/a.o` with `OUT` never set in the input,
+  while Bear's own environment has `OUT`, **when** the mode parses it,
+  **then** the line is skipped and the entry is not written.
+- **Given** `A=$UNSET` then `B=$A`, then `gcc -c $B.c`, **when** the mode
+  parses them, **then** the `gcc` line is skipped. The same holds when
+  the value is `$(date)`.
+- **Given** `false && CC=gcc`, then `$CC -c a.c`, **when** the mode
+  parses them, **then** `$CC -c a.c` is skipped. The same holds for `||`
+  and `|` before the assignment, `&` and `|` after it, an assignment
+  inside a brace group, and an `&&` at the end of the line before.
+- **Given** `FLAGS='-O2 -g'`, then `gcc $FLAGS -c a.c` and
+  `gcc "$FLAGS" -c a.c`, **when** the mode parses them, **then** the
+  first entry has the arguments `-O2` and `-g` as two words, and the
+  second has `-O2 -g` as one.
+- **Given** `D='a b'`, then `gcc -I$D/inc -c a.c`, **when** the mode
+  parses them, **then** the `gcc` line is skipped. The same holds for an
+  unquoted `$G` whose value is `*.c`, and not for `"$G"`.
+- **Given** `IFS=:`, `FLAGS=-O2`, then `gcc $FLAGS -c a.c`, **when** the
+  mode parses them, **then** the `gcc` line is skipped.
+- **Given** `CC=gcc` then `CC=clang $CC -c a.c`, **when** the mode parses
+  them, **then** the entry's compiler is `gcc`. The next line `$CC -c b.c`
+  also gives `gcc`, because a leading assignment applies to its own
+  command only. **Given** `a=1 b=$a gcc -c a.c`, **then** the command's
+  environment holds `a=1` and `b=1`.
+- **Given** `CC=gcc` and then one of `unset CC`, `read CC`,
+  `export CC=cc`, `readonly CC=cc`, `local CC=cc`, then `$CC -c a.c`,
+  **when** the mode parses them, **then** the last line is skipped. The
+  same holds after `. ./env.sh`, `source env.sh`, `eval "..."` and
+  `unset $X`, for any name.
+- **Given** `CC=gcc`, then a skipped line such as
+  `for CC in a b; do :; done`, then `$CC -c a.c`, **when** the mode
+  parses them, **then** the last line is skipped. The same holds after a
+  make marker, a `pushd` or a `popd`, and after a function definition for
+  the rest of the input.
 
 ### Skip reporting
 
 - Each skipped line is reported on standard error as a warning, with its
-  line number and reason. When any line is skipped, a summary warning
+  line number and reason. A line with several skips is reported once. When any line is skipped, a summary warning
   counts the commands parsed and the lines skipped. Warnings are shown
   by default; levels are owned by
   [`cli-diagnostic-format`](cli-diagnostic-format.md).
@@ -206,6 +366,16 @@ dry-run text itself. The man page must state them too.
   from another machine keeps the mode's own environment out of the
   entries, but does not rebuild the real one
   (`cli-input-from-another-machine`).
+- A `cd` or `pushd` inside a skipped line (`if x; then cd a; fi`) is not
+  seen, so the directory after it may be wrong.
+- A log without make markers that has one `cd` Bear cannot follow gives
+  no entries after it until an absolute `cd`. The warnings name the
+  reason.
+- `popd` with nothing saved goes to the start directory, where `bash`
+  would stay.
+- Variables are tracked across the whole input and are not scoped to
+  functions or subshells, and at most 1024 names are kept. A name over
+  the cap becomes unknown.
 - Input is POSIX `sh` text only. Other shells and Windows `cmd` are out
   of scope. A saved full-build log works only as far as its lines are
   `sh` commands. Interleaved compiler output is skipped like any other
@@ -219,4 +389,7 @@ dry-run text itself. The man page must state them too.
 
 - [parse sh: a quarantined, best-effort parser whose only product is the database](../rationale/parse-sh-producer.md)
 - [A single streaming tokenizer for parse-sh](../rationale/parse-sh-single-tokenizer.md)
+- [A skip never reaches back, and an unknown directory skips commands](../rationale/skips-never-reach-back.md)
+- [Resolve simple shell variables, best effort](../rationale/shell-variables-best-effort.md)
+- [parse-sh is a chain of small layers, and make markers become pushd and popd](../rationale/parse-layers-and-make-markers.md)
 - [Read a tracer's log with `bear parse <FORMAT>` instead of adding ptrace](../rationale/log-parsers-instead-of-ptrace.md)

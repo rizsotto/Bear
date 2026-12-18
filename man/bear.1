@@ -495,18 +495,27 @@ Parsed commands that are not compiler invocations (\f[CR]ar\f[R],
 It understands a documented subset of POSIX shell syntax: word splitting
 and quoting; the \f[CR];\f[R], \f[CR]&&\f[R], \f[CR]||\f[R],
 \f[CR]&\f[R], and \f[CR]|\f[R] separators; comments; redirections;
-\f[CR]cd\f[R]; brace groups (\f[CR]{ ...; }\f[R], whose \f[CR]cd\f[R]
-persists past the closing brace); and make\(cqs
+\f[CR]cd\f[R], \f[CR]pushd\f[R] and \f[CR]popd\f[R]; brace groups
+(\f[CR]{ ...; }\f[R], whose \f[CR]cd\f[R] persists past the closing
+brace); simple variables (\f[CR]NAME=value\f[R], then \f[CR]$NAME\f[R]
+or \f[CR]${NAME}\f[R], when the value is known for sure); and make\(cqs
 \f[CR]Entering directory\f[R] / \f[CR]Leaving directory\f[R] markers,
 which track the working directory across a recursive build.
 Sub\-makes print these markers by default; run \f[CR]make \-nw\f[R] to
 have the top\-level make print them too, so the log itself names the
 build root.
-A line using anything outside that subset is skipped and reported on
-standard error with its line number and reason.
-This covers subshells, command substitution, parameter expansion, globs
-in the executable position, here\-documents, unterminated quotes, and
-shell keywords such as \f[CR]if\f[R] or \f[CR]for\f[R].
+Anything outside that subset is skipped and reported on standard error
+with its line number and reason.
+This covers subshells, command substitution, a \f[CR]$NAME\f[R] with no
+known value, other parameter expansion, globs in the executable
+position, here\-documents, unterminated quotes, function definitions,
+and shell keywords such as \f[CR]if\f[R] or \f[CR]for\f[R].
+A skip covers the command it is in, or the rest of its line.
+A subshell or an unterminated quote skips the whole line.
+A command before the skip on the same line still counts.
+When a \f[CR]cd\f[R] cannot be followed (\f[CR]cd $X\f[R], a bare
+\f[CR]cd\f[R]), the working directory is unknown, and commands are
+skipped until an absolute \f[CR]cd\f[R] or a make marker sets it again.
 The run succeeds as long as at least one line parsed as a command.
 .PP
 Interception remains the higher\-fidelity default: it observes the

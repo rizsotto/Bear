@@ -1,6 +1,6 @@
 ---
 title: Compilation database from a build log
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -71,8 +71,10 @@ Each format has its own requirement for which lines become executions:
   error that names the input, the line number, and the reason. The run
   goes on. Warnings are shown by default
   ([`cli-diagnostic-format`](cli-diagnostic-format.md)).
-- Per line: a skipped line gives nothing. Bear never writes an entry
-  from a guess at a line it could not fully read.
+- Per skip: a skip covers the command it is in, or the rest of its line,
+  or the whole line, as each format's requirement says. It never reaches
+  back to an earlier command on the line that Bear read in full. Bear
+  never writes an entry from a guess at text it could not fully read.
 - **Given** a log in which at least one line is read, **when** parse
   mode runs, **then** it exits `0`, also when no entry is written.
 - **Given** a non-empty log in which every line is skipped, **when**
@@ -84,3 +86,4 @@ Each format has its own requirement for which lines become executions:
 - [Read a tracer's log instead of adding ptrace](../rationale/log-parsers-instead-of-ptrace.md)
 - [Read log lines lossily and drop the carriage return](../rationale/log-lines-read-lossily.md)
 - [parse-sh produces a database, not events](../rationale/parse-sh-producer.md)
+- [A skip never reaches back, and an unknown directory skips commands](../rationale/skips-never-reach-back.md)
