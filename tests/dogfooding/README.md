@@ -87,11 +87,33 @@ run failed, else 3 on any ERROR, else 2 on any INCONCLUSIVE, else 0.
 ```sh
 tests/dogfooding/suite.sh --label rc1          # zlib, curl, nasm, openmpi
 tests/dogfooding/suite.sh --label rc1 --slow   # also ffmpeg and the kernel
-
-# Parity: compare one target's captures from two labeled runs, for example
-# the last release (run from a worktree of its tag) against the candidate.
-tests/dogfooding/compare-labels.sh zlib rel-default rc1-default
 ```
+
+### Parity with an older release
+
+`compare-labels.sh` reads only this checkout's `results/<target>/<label>/`.
+This harness needs Bear 5 (`bear config show`, `bear check`), so it cannot
+run a 4.x Bear. Capture the baseline with that release's own harness, from a
+worktree of its tag, then copy the capture here.
+
+```sh
+git worktree add --detach ../bear-4.3 4.3.1
+cp tests/dogfooding/suite.sh ../bear-4.3/tests/dogfooding/   # if it lacks one
+(cd ../bear-4.3 && tests/dogfooding/suite.sh --label base43)
+mkdir -p tests/dogfooding/results/zlib
+cp -r ../bear-4.3/tests/dogfooding/results/zlib/base43-* tests/dogfooding/results/zlib/
+tests/dogfooding/suite.sh --label rc1
+tests/dogfooding/compare-labels.sh zlib base43-default rc1-default
+```
+
+- For one run, use `run.sh --label base43-default zlib` in the worktree.
+- Determinism runs: add `--file compile_commands.run1.json`.
+- Harnesses older than commit 00535a5c mount results at `/run`. Podman 6.2+
+  rejects that, so their gates end in ERROR. The capture is copied out before
+  the gates run, so it is still good for parity.
+- Labels match `[A-Za-z0-9_-]`, so no dots.
+- The compare runs in the image of this checkout's HEAD. Use `--image` to
+  pick another.
 
 ```sh
 # Default validation for a target (golden for zlib, oracle for curl).
