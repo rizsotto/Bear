@@ -30,7 +30,6 @@ curl default
 zlib determinism
 zlib split
 curl parse-strace
-zlib parse-sh
 zlib remap
 curl consumer
 nasm invariants
@@ -39,6 +38,7 @@ curl default --wrapper
 '
 SLOW_RUNS='
 ffmpeg invariants
+ffmpeg parse-sh
 kernel invariants
 '
 
