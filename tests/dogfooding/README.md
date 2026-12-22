@@ -72,6 +72,19 @@ run takes a few minutes.
 
 All commands are run from the repo root.
 
+Before a release, run the suite: one run per area on the cheap targets,
+then one table of outcomes. It keeps going past a FAIL and exits 1 if any
+run failed, else 3 on any ERROR, else 2 on any INCONCLUSIVE, else 0.
+
+```sh
+tests/dogfooding/suite.sh --label rc1          # zlib, curl, nasm, openmpi
+tests/dogfooding/suite.sh --label rc1 --slow   # also ffmpeg and the kernel
+
+# Parity: compare one target's captures from two labeled runs, for example
+# the last release (run from a worktree of its tag) against the candidate.
+tests/dogfooding/compare-labels.sh zlib rel-default rc1-default
+```
+
 ```sh
 # Default validation for a target (golden for zlib, oracle for curl).
 tests/dogfooding/run.sh                 # zlib is the default target
