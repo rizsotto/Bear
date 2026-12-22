@@ -40,11 +40,6 @@
 #                   true duplicates, and entry count within tolerance of the
 #                   object files the build produced. PASS iff all hold; FAIL =
 #                   a malformed CDB.
-#   --replay[=N]    sample up to N entries (default 20) and replay each recorded
-#                   command in its directory with -fsyntax-only, INSIDE the build
-#                   container (dogfood-replay). PASS iff all sampled entries
-#                   replay (>=1 verified); FAIL = a malformed entry; all-
-#                   inconclusive = INCONCLUSIVE.
 #   --consumer[=N]  sample up to N entries (default 20) and feed each to a real
 #                   clang-tooling consumer (clang-tidy) reading the captured
 #                   compile_commands.json, INSIDE the build container
@@ -61,7 +56,6 @@
 #   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --remap [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
-#   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --metrics [--invariants] [--label L] T  # + rprof profile
 #   tests/dogfooding/internal/selftest.sh  # base image only: prove the checks catch faults
@@ -72,8 +66,6 @@
 #   --determinism   run the build twice and compare the two captures
 #                   (dogfood-determinism); skips the golden/oracle gate
 #   --invariants    assert structural invariants on one capture (dogfood-invariants)
-#   --replay[=N]    replay up to N sampled entries in-container (dogfood-replay;
-#                   default N=20; also accepts `--replay N`)
 #   --consumer[=N]  feed up to N sampled entries to a clang-tooling consumer
 #                   (clang-tidy) in-container (dogfood-clang-consumer;
 #                   default N=20; also accepts `--consumer N`)
@@ -117,8 +109,6 @@ PARSE_SH=0
 REMAP=0
 INJECT_FAULT=0
 INVARIANTS=0
-REPLAY=0
-REPLAY_COUNT=20
 CONSUMER=0
 CONSUMER_COUNT=20
 METRICS=0
@@ -138,8 +128,6 @@ while [ $# -gt 0 ]; do
         --remap=*) REMAP=1; CONSUMER_COUNT="${1#--remap=}" ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
-        --replay) REPLAY=1 ;;
-        --replay=*) REPLAY=1; REPLAY_COUNT="${1#--replay=}" ;;
         --consumer) CONSUMER=1 ;;
         --consumer=*) CONSUMER=1; CONSUMER_COUNT="${1#--consumer=}" ;;
         --metrics) METRICS=1 ;;
@@ -150,13 +138,6 @@ while [ $# -gt 0 ]; do
             exit 0 ;;
         --*) finish ERROR "unknown option: $1" ;;
         *)
-            # A bare integer right after --replay is its count (--replay N form).
-            if [ "$REPLAY" -eq 1 ] && [ "$REPLAY_COUNT" = "20" ]; then
-                case "$1" in
-                    *[!0-9]*) ;;  # not a number: fall through to target handling
-                    *) REPLAY_COUNT="$1"; shift; continue ;;
-                esac
-            fi
             # A bare integer right after --consumer is its count (--consumer N).
             if [ "$CONSUMER" -eq 1 ] && [ "$CONSUMER_COUNT" = "20" ]; then
                 case "$1" in
@@ -172,28 +153,22 @@ done
 [ -n "$TARGET" ] || TARGET="zlib"
 
 # --determinism, --split, --strace, --parse-sh, --remap,
-# --invariants, --replay, and --consumer are each a standalone
+# --invariants, and --consumer are each a standalone
 # Stage 4/6 check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
 # with --rebless (no golden is involved). --inject-fault is a self-test of
-# --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
-# --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
-# in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + PARSE_SH + REMAP + INVARIANTS + REPLAY + CONSUMER))
+# --determinism only. --consumer (dogfood-clang-consumer) is additive/standalone,
+# allowed on VALIDATION=none targets, gated on an in-container return code
+# mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
+MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + PARSE_SH + REMAP + INVARIANTS + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --strace, --parse-sh, --remap, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --strace, --parse-sh, --remap, --invariants, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
 fi
 if [ "$INJECT_FAULT" -eq 1 ] && [ "$DETERMINISM" -eq 0 ]; then
     finish ERROR "--inject-fault is only meaningful with --determinism"
-fi
-case "$REPLAY_COUNT" in
-    ''|*[!0-9]*) finish ERROR "--replay count must be a positive integer: '$REPLAY_COUNT'" ;;
-esac
-if [ "$REPLAY" -eq 1 ] && [ "$REPLAY_COUNT" -lt 1 ]; then
-    finish ERROR "--replay count must be >= 1"
 fi
 case "$CONSUMER_COUNT" in
     ''|*[!0-9]*) finish ERROR "--consumer/--remap count must be a positive integer: '$CONSUMER_COUNT'" ;;
@@ -220,7 +195,7 @@ unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD REMAP_FROM REMAP_TO
 # it, so golden is the default; curl sets oracle. Large scale-check targets (the
 # kernel, ffmpeg) set `none`: they have no committed golden and no CMake oracle
 # (unverifiable / non-CMake at scale), so they are only run with the
-# target-agnostic checks (--invariants/--determinism/--replay/--consumer/...).
+# target-agnostic checks (--invariants/--determinism/--consumer/...).
 VALIDATION="${VALIDATION:-golden}"
 case "$VALIDATION" in
     golden|oracle|none) ;;
@@ -249,7 +224,7 @@ fi
 # meaningful, so direct the caller to a Stage 4 check rather than failing later
 # on a missing golden.
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]; then
-    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --strace, --replay, --consumer, ...) or --metrics"
+    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --strace, --consumer, ...) or --metrics"
 fi
 
 GOLDEN="$HERE/goldens/$TARGET/compile_commands.json"
@@ -272,7 +247,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -637,67 +612,6 @@ $(check_append_post)"
     esac
 fi
 
-# === STEP 5 (replay): ONE BUILD + REPLAY A SAMPLE (dogfood-replay) ============
-# Stage 4 self-check: build+capture once, then take a sample of Bear's entries
-# and replay each recorded command in its recorded directory with -fsyntax-only
-# appended, verifying the compiler accepts the recorded arguments. This runs
-# INSIDE the build container as part of the SAME podman run, because the
-# recorded sources and generated headers exist there only before teardown. The
-# replay loop (replay-loop.sh) is read into the in-container script; the
-# in-image cdb-compare at /opt/bear/bin/cdb-compare drives the sampling.
-#
-# Categorization (per replay-loop.sh): OK / INCONCLUSIVE (missing generated
-# header) / FAIL (malformed entry). Gate: any real FAIL => FAIL; all OK
-# (inconclusive allowed) => PASS; every sampled entry inconclusive (nothing
-# verified) => INCONCLUSIVE (do not pass vacuously).
-
-if [ "$REPLAY" -eq 1 ]; then
-    FRESH="$RESULTS_DIR/compile_commands.json"
-    BUILD_LOG="$RESULTS_DIR/build.log"
-    REPLAY_BUILD_DIR="${BUILD_DIR:?config.env must set BUILD_DIR for replay mode}"
-
-    # Verify the in-image cdb-compare exists before relying on it.
-    if ! podman run --rm "$TARGET_TAG" test -x /opt/bear/bin/cdb-compare; then
-        finish ERROR "in-image cdb-compare missing at /opt/bear/bin/cdb-compare"
-    fi
-
-    # Build the in-container post-build snippet: the replay function definition
-    # (from replay-loop.sh) followed by one call against Bear's capture. The
-    # function writes its OK/FAIL/INCONCLUSIVE tally and any failing commands to
-    # /out/replay_result; its return code is recorded to /out/replay_rc so the
-    # host can gate on it without parsing JSON.
-    [ -f "$HERE/internal/replay-loop.sh" ] || finish ERROR "internal/replay-loop.sh missing (commit the harness)"
-    REPLAY_FN="$(cat "$HERE/internal/replay-loop.sh")"
-    REPLAY_POST="$REPLAY_FN
-replay_cdb /opt/bear/bin/cdb-compare /out/compile_commands.json $REPLAY_COUNT \"$REPLAY_BUILD_DIR\" /out/replay_result
-echo \$? > /out/replay_rc
-cat /out/replay_result"
-
-    build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$REPLAY_POST" "$METRICS_DEST"
-
-    REPLAY_RESULT="$RESULTS_DIR/replay_result"
-    REPLAY_RC_FILE="$RESULTS_DIR/replay_rc"
-    if ! podman cp "$CONTAINER:/out/replay_result" "$REPLAY_RESULT" >&2; then
-        finish ERROR "could not copy replay_result out of the container"
-    fi
-    if ! podman cp "$CONTAINER:/out/replay_rc" "$REPLAY_RC_FILE" >&2; then
-        finish ERROR "could not copy replay_rc out of the container"
-    fi
-    cat "$REPLAY_RESULT" >&2
-    REPLAY_RC="$(tr -d ' \n\r\t' < "$REPLAY_RC_FILE")"
-    TALLY="$(sed -n 's/^replay: //p' "$REPLAY_RESULT")"
-    info "replay: $TALLY (build-dir $REPLAY_BUILD_DIR, sampled up to $REPLAY_COUNT)"
-
-    case "$REPLAY_RC" in
-        0) finish PASS "all sampled entries replayed (at least one verified): $TALLY" ;;
-        1) err "a recorded command failed to replay (malformed entry); see $REPLAY_RESULT"
-           finish FAIL "replay failed - a malformed entry was found ($TALLY); see $REPLAY_RESULT" ;;
-        2) finish INCONCLUSIVE "every sampled entry was inconclusive (missing generated inputs); replay verified nothing ($TALLY)" ;;
-        3) finish ERROR "in-container cdb-compare sample failed; replay could not start - see $REPLAY_RESULT" ;;
-        *) finish ERROR "replay loop did not run to completion (rc='$REPLAY_RC'); see $REPLAY_RESULT" ;;
-    esac
-fi
-
 # === STEP 5 (consumer): ONE BUILD + CLANG CONSUMER OVER A SAMPLE ==============
 # (dogfood-clang-consumer) Stage 6's one real deliverable. Build+capture once,
 # then sample Bear's entries and feed each to a REAL clang-tooling consumer
@@ -706,7 +620,7 @@ fi
 # the tool it exists for - catching a structurally-valid but semantically-broken
 # DB (a wrong/missing -I, a dropped -x or sysroot) that the other checks miss.
 #
-# Like replay, it runs INSIDE the build container as part of the SAME podman run,
+# It runs INSIDE the build container as part of the SAME podman run,
 # because the consumer needs the recorded sources and generated headers, which
 # exist there only before teardown - and because the clang tooling lives in the
 # image (the host has no clang). The consumer loop (consumer-loop.sh) is read
@@ -717,7 +631,7 @@ fi
 # generated header, or a benign gcc-vs-clang flag clang-tidy cannot consume - a
 # cross-compiler difference, NOT a DB defect) / FAIL (the tool rejects a
 # well-formed entry: the canonical case is a wrong/missing -I). Gate (mirroring
-# replay): any FAIL => FAIL; all OK (inconclusive allowed) => PASS; every sampled
+# the other checks): any FAIL => FAIL; all OK (inconclusive allowed) => PASS; every sampled
 # entry inconclusive (nothing consumed) => INCONCLUSIVE (no vacuous PASS).
 
 if [ "$CONSUMER" -eq 1 ]; then

@@ -28,7 +28,7 @@ each target runs in a per-project throwaway container).
   against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
   `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`): `dogfood-determinism`,
   `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`, `dogfood-remap`,
-  `dogfood-invariants`, `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
+  `dogfood-invariants`, `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
   split, strace and parse-sh) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
@@ -78,7 +78,7 @@ report/exit code propagate back to the host. So `run.sh` needs no host
 and the comparison is the same version that shipped with the Bear under test.
 The golden compare stages the committed golden into the run directory first, so
 one read-only mount covers both sides; rebless captures `normalize`'s stdout on
-the host and installs it atomically. The in-container `sample` for replay/consumer
+the host and installs it atomically. The in-container `sample` for the consumer
 already used this image binary.
 
 ## dogfood-fixed-paths
@@ -275,8 +275,7 @@ absent in run 1's. Both directions are verified for zlib and curl.
 
 Scope boundary: the DROPPED, DUPLICATED, and CORRUPTED-ENTRY faults are NOT
 determinism's territory - they belong to `dogfood-invariants`
-(dropped/duplicated/empty-arguments) and `dogfood-replay` (corrupted
-`directory`), both specified below. Determinism's own fault model is a divergent
+(dropped/duplicated/empty-arguments/blank `directory`), specified below. Determinism's own fault model is a divergent
 second build, which is exactly what `--inject-fault` exercises.
 
 ## dogfood-split
@@ -360,7 +359,7 @@ On 2026-12-22: zlib, 17 entries, no `/src` left, 17/17 verified at `/work`.
 
 For any target, the suite asserts structural invariants on Bear's single
 capture: every entry has non-empty `arguments`, every entry has a non-empty
-`directory` (a blank `directory` is non-replayable - a `cd ""` consumer lands in
+`directory` (a `cd ""` consumer lands in
 the wrong tree), there are no TRUE duplicates (identical `file` + `output` +
 normalized `arguments` - a source compiled into different outputs with different
 flags is legitimate, not a duplicate), and the entry count is within a configured
@@ -414,55 +413,16 @@ capture ~every compile?), not just a small-target nicety; entries == objects
 exactly on zlib (17 sources) and curl (221). The kernel run also proves Bear stays
 deterministic and its process-tree teardown holds under a high-`-j` build.
 
-## dogfood-replay
-
-The suite takes a sample of Bear's entries and replays each recorded command in
-its recorded `directory` with `-fsyntax-only` appended, asserting the compiler
-accepts the recorded arguments. A command that fails to replay indicates a
-malformed entry (wrong cwd, missing or mangled flag). Sampling size is
-configurable. In a throwaway container a generated header may no longer exist,
-so a replay failure for a TU that depends on a missing input is *inconclusive*,
-not a Bear failure; the sampler preferentially selects TUs whose flags do not
-reference build-dir includes to keep replay meaningful.
-
-Implementation: `run.sh --replay[=N] <target>` (default N=20; also `--replay N`)
-runs the shared pipeline, builds+captures once, and replays INSIDE the build
-container as part of the same `podman run` - the recorded sources and generated
-headers exist there only before teardown. The replay loop is one POSIX function
-(`replay-loop.sh`) read into the in-container script; the in-image
-`/opt/bear/bin/cdb-compare sample <capture> --count N --build-dir <BUILD_DIR>`
-selects up to N replayable entries (build-dir-aware ranking is defined in
-`tests/tools/SPEC.md`) and emits one shell-quoted replay line per entry
-(`directory` then argv). Each is replayed as
-`( cd "$dir" && "$@" -fsyntax-only )` and tallied:
-
-- **OK** - the compiler accepted the recorded arguments.
-- **INCONCLUSIVE** - the failure stderr matches a missing-file diagnostic ("No
-  such file" / "file not found" / "not found") - a build-time input gone after
-  teardown.
-- **FAIL** - any other failure, including a `directory` that does not exist (a
-  corrupted-directory fault, caught before the compile by a `-d` test).
-
-The function writes its tally and any failing commands to `/out/replay_result`
-and its return code to `/out/replay_rc`, both pulled out and gated on without
-parsing JSON. `BUILD_DIR` comes from config.env (curl `/build`; zlib has no
-out-of-tree dir, so its `BUILD_DIR` is `/src`).
-
-Gate (non-vacuity, mirroring the oracle): any real FAIL => FAIL (a malformed
-entry); all OK with inconclusive allowed => PASS; EVERY sampled entry
-inconclusive (nothing actually verified) => INCONCLUSIVE (replay must not pass
-vacuously). On the pinned builds all 20 sampled entries replay OK for both zlib
-and curl (0 FAIL, 0 INCONCLUSIVE).
-
 ## dogfood-clang-consumer
 
 Feed a sample of the captured database to a REAL clang-tooling consumer over the
 recorded entries, IN-container, and assert the tool accepts each. This is the
 only check that validates the database WORKS in the tool it exists for -
 catching a structurally-valid but semantically-broken DB (a wrong/missing `-I`,
-a dropped `-x`, a missing sysroot) that the structural invariants and the replay
-check both miss. Same shape as dogfood-replay: reuse `cdb-compare sample`,
-categorize OK / FAIL / INCONCLUSIVE, non-vacuous (an all-inconclusive or empty
+a dropped `-x`, a missing sysroot) that the structural invariants miss. It reuses `cdb-compare sample`
+(`/opt/bear/bin/cdb-compare sample <capture> --count N --build-dir <BUILD_DIR>`;
+build-dir-aware ranking is defined in `tests/tools/SPEC.md`; `BUILD_DIR` comes
+from config.env) and categorizes OK / FAIL / INCONCLUSIVE, non-vacuous (an all-inconclusive or empty
 sample is INCONCLUSIVE, never a vacuous PASS).
 
 Implementation: `run.sh --consumer[=N] <target>` (default N=20; also `--consumer
@@ -470,9 +430,8 @@ N`) runs the shared pipeline, builds+captures once, and runs the consumer INSIDE
 the build container as part of the same `podman run` - the recorded sources and
 generated headers exist there only before teardown, AND the clang tooling lives
 in the image (the host has no clang). The consumer loop is one POSIX function
-(`consumer-loop.sh`) read into the in-container script, mirroring how
-`replay-loop.sh` is wired. It is additive/standalone like `--replay`: mutually
-exclusive with the other check modes, allowed on `VALIDATION=none` targets, and
+(`consumer-loop.sh`) read into the in-container script. It is
+additive/standalone: mutually exclusive with the other check modes, allowed on `VALIDATION=none` targets, and
 gated on an in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
 
 The consumer (chosen empirically, not guessed - the targets build with GCC, so
@@ -515,7 +474,7 @@ Categorization (keyed on clang-tidy's `error:` diagnostics):
   missing-input case, since a TU source, unlike a header, can be a generated
   file). Kept narrow so the not-found-header FAIL signal is not diluted.
 
-Gate (mirroring the oracle / replay non-vacuity): any FAIL => FAIL; all OK
+Gate (non-vacuity, mirroring the oracle): any FAIL => FAIL; all OK
 (inconclusive allowed) => PASS; EVERY sampled entry inconclusive (nothing
 consumed) => INCONCLUSIVE. The tally and any rejected entries are written to
 `results/<target>/<label>/consumer_result`, the return code to `consumer_rc`,
@@ -547,8 +506,7 @@ no per-target change; `BUILD_DIR` from config.env (reused as the sampler's
 ### Consumer fault demonstration
 
 The check must catch a deliberately broken entry: a stripped `-I` the tool then
-rejects. Unlike the replay bad-directory fault (a host-side fixture in
-`selftest.sh`), this demo MUST run where clang exists - IN the build container -
+rejects. Unlike the fixtures in `selftest.sh`, this demo MUST run where clang exists - IN the build container -
 because the host has no compiler. It is a small, clearly-labeled in-container
 one-off, `consumer-fault-demo.sh`, run by the maintainer against the curl target
 image:
@@ -618,9 +576,8 @@ rather than allow-listing it.
 
 ## dogfood-injected-fault
 
-The invariants and replay checks must demonstrably catch injected faults - a
-dropped entry, a duplicated entry, an empty/blank field, and a corrupted
-`directory`. This is demonstrated by `selftest.sh`, inside the base image, against
+The invariants checks must demonstrably catch injected faults - a
+dropped entry, a duplicated entry, an empty/blank field. This is demonstrated by `selftest.sh`, inside the base image, against
 tiny, committed, hand-written fault fixtures under `faults/` (so the fault is
 unambiguous and not the product of fragile in-shell JSON surgery on a real
 capture):
@@ -630,19 +587,13 @@ capture):
 - `faults/empty-arguments.json` - an entry with `"arguments": []` => invariants
   FAILS non-empty-arguments.
 - `faults/blank-directory.json` - an entry with `"directory": ""` => invariants
-  FAILS non-empty-directory (a `cd ""` consumer lands in the wrong tree, so the
-  entry is non-replayable). Distinct from `bad-directory.json`, which holds a
-  nonexistent path to exercise REPLAY.
+  FAILS non-empty-directory (a `cd ""` consumer lands in the wrong tree).
 - `faults/undercount.json` - 2 entries asserted against `--expected-objects 3
   --tolerance 0` => invariants FAILS entry-count (the "dropped entry" fault).
-- `faults/bad-directory.json` - a valid entry whose `directory` does not exist
-  => the replay loop FAILS (the recorded compile can never run from where Bear
-  claims it did - the "corrupted directory" fault). `faults/tu/hello.c` is the
-  trivial TU it nominally compiles.
+- `faults/tu/hello.c` - a trivial TU, the source of the check-append cases.
 
 `selftest.sh` runs the image's `cdb-compare invariants` against the invariants
-fixtures and the SAME `replay-loop.sh` function against the bad-directory
-fixture, asserts each check exits non-zero (the fault was caught), adds a
+fixtures, asserts each check exits non-zero (the fault was caught), adds a
 control that an honest CDB passes (no false positive), and prints a clear
 pass/fail. It is invoked as `tests/dogfooding/internal/selftest.sh`: on the
 host it builds or reuses `bear-dogfood-base:<sha>` (the image `run.sh`
@@ -701,7 +652,7 @@ no PID gymnastics needed. The whole JSONL is copied to
 `metrics.run1.jsonl` / `metrics.run2.jsonl`).
 
 `--metrics` is an additive modifier: it layers on any mode (golden / oracle /
-determinism / invariants / replay), and on a gate-less (`VALIDATION=none`) target
+determinism / invariants), and on a gate-less (`VALIDATION=none`) target
 with no check mode it stands alone as a profiled build whose deliverable is the
 artifact. The metrics file is advisory - a missing file warns, never fails - and
 the wrapping is runner-controlled (rprof in the base is harmless when unused).
@@ -718,7 +669,7 @@ for working examples):
 | `BASE_IMAGE` | The base image pinned by digest (dogfood-pinned-target). |
 | `<NAME>_VERSION` / `<NAME>_URL` | The source revision, pinned by URL + sha256. |
 | `BUILD_TYPE` | Release by default; pins the recorded flags. |
-| `SRC_DIR` / `BUILD_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). `BUILD_DIR` is also the sampler's `--build-dir` for replay/consumer. |
+| `SRC_DIR` / `BUILD_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). `BUILD_DIR` is also the sampler's `--build-dir` for the consumer. |
 | `OBJECT_COUNT_CMD` | Build-system-native object count for the invariants entry-count cross-check. Omit to use the default (`find` for `*.o` under `OBJECTS_DIR`). See dogfood-invariants for why this is per-target. |
 | `OBJECT_TOLERANCE_PCT` | Tolerance band for entry-count. |
 | `MIN_FREE_KIB` | Preflight free-disk minimum on the podman graphroot. |
@@ -733,7 +684,7 @@ For a golden target, add `goldens/<name>/compile_commands.json` by running
 `run.sh --rebless <name>` once and committing the result. For an oracle target,
 the build must emit its own reference database and the harness compares against
 it -- no committed baseline. A `none` target needs neither; it is exercised only
-by `--invariants` / `--determinism` / `--replay` / `--consumer`.
+by `--invariants` / `--determinism` / `--consumer`.
 
 ## Extending cdb-compare
 

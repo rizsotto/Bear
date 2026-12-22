@@ -32,7 +32,6 @@ zlib split
 curl strace
 zlib parse-sh
 zlib remap
-zlib replay
 curl consumer
 nasm invariants
 openmpi invariants

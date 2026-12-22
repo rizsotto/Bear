@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Fault demonstration for the clang-consumer check (dogfood-clang-consumer exit
-# criterion: "catches a deliberately broken entry"). Unlike the replay
-# bad-directory fault - a fixture selftest.sh checks in the base image - this
+# criterion: "catches a deliberately broken entry"). Unlike the
+# fixtures selftest.sh checks in the base image, this
 # demo needs a built target, so it runs IN the target's build container. It is
 # therefore a small, clearly-labeled in-container one-off, run by the
 # maintainer against the curl target image:

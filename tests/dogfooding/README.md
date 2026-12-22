@@ -38,7 +38,6 @@ so zlib):
 | `--parse-sh` | (zlib, ffmpeg) a dry run read with `bear parse sh` gives the same database as a combined run |
 | `--remap[=N]` | (zlib) a capture remapped with `entry.paths.remap` still works in clang-tidy after the tree moves |
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
-| `--replay[=N]` | the compiler re-accepts a sample of recorded commands |
 | `--consumer[=N]` | a real clang tool (clang-tidy) can parse a sample of entries |
 
 `ffmpeg`, `kernel`, `nasm`, and `openmpi` have no default gate (no golden, no
@@ -125,8 +124,6 @@ tests/dogfooding/run.sh --strace curl          # strace + parse strace vs combin
 tests/dogfooding/run.sh --parse-sh zlib        # make -nw | bear parse sh vs combined
 tests/dogfooding/run.sh --remap zlib           # remap /src to /work, use it there
 tests/dogfooding/run.sh --invariants curl      # structural well-formedness
-tests/dogfooding/run.sh --replay zlib          # replay 20 recorded commands
-tests/dogfooding/run.sh --replay=30 curl       # replay a sample of 30
 tests/dogfooding/run.sh --consumer curl        # feed 20 entries to clang-tidy
 tests/dogfooding/run.sh --invariants kernel    # scale target, checks only
 
@@ -170,7 +167,6 @@ On a FAIL, start there:
 | Parse-sh | a dry run + `bear parse sh` gave a different database than combined mode (beyond the bare compiler name), or the parse failed. | `parse-sh-diff.txt` (parse output in `build.run2.log`) |
 | Remap | the remapped capture still names the old path, or clang-tidy rejected entries at the new place. | `consumer_result`, and the capture itself |
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |
-| Replay | A recorded command would not replay -- a malformed entry (wrong cwd or mangled flag). | `replay_result` |
 | Consumer | clang-tidy rejected a well-formed entry -- a semantically broken database (e.g. a wrong or missing `-I`). | `consumer_result` |
 | Check-append (in every default run and `--invariants`) | `bear check` found something wrong in a database Bear just wrote, or a rebuild that appends changed the database. | `check-append-report.txt` (rebuild output in `check-append-build.log`) |
 

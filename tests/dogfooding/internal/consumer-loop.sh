@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The clang-consumer loop (dogfood-clang-consumer), factored into a single POSIX
-# sh function. It is the SAME SHAPE as replay-loop.sh's replay_cdb, but instead
-# of re-running the recorded compiler it feeds each sampled entry to a real
+# sh function. It feeds each sampled entry to a real
 # clang-tooling consumer and asks "can the tool build the AST from Bear's
 # database?". That is the one check that validates the database WORKS in the tool
 # it exists for, not merely that it looks structurally right.
@@ -10,8 +9,7 @@
 # It runs INSIDE the build container only (concatenated into run.sh's `podman run
 # sh -c` script): the consumer reads the CAPTURED compile_commands.json and needs
 # the recorded sources and generated headers, which exist there only before
-# teardown. Unlike replay's bad-directory fault (a selftest.sh fixture, run in
-# the base image), the clang-consumer fault demo needs a built target, so it
+# teardown. The clang-consumer fault demo needs a built target, so it
 # runs in the target image (see consumer-fault-demo.sh).
 #
 # consumer_cdb <cdb-compare> <CDB> <count> <build-dir> <summary-out>
@@ -21,8 +19,8 @@
 #                  containing directory is passed to the consumer as `-p`)
 #   <count>        max entries to sample
 #   <build-dir>    passed to `sample --build-dir` so the sampler prefers TUs
-#                  whose flags do not reference build-dir includes (the same
-#                  build-dir-aware selection replay uses)
+#                  whose flags do not reference build-dir includes (build-dir-aware
+#                  selection)
 #   <summary-out>  file to write the OK/FAIL/INCONCLUSIVE tally and any rejected
 #                  entries to
 #
@@ -84,7 +82,7 @@
 # such a target appears, narrow the FAIL rule to "not-found header NOT reachable
 # from a build-dir include" rather than blanket-INCONCLUSIVE-ing not-found.
 #
-# Exit status mirrors replay_cdb so run.sh reuses the same gate mapping:
+# Exit status, mapped by run.sh to a gate result:
 #   0  PASS          no FAIL and at least one OK (non-vacuous: an all-inconclusive
 #                    or empty sample validated nothing and must NOT pass)
 #   1  FAIL          at least one entry indicts the database

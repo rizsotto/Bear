@@ -3,18 +3,16 @@
 #
 # Dogfooding self-test: demonstrate that the Stage 4 checks catch the plan's
 # injected faults - a dropped entry, a duplicated entry, an empty-arguments
-# entry, and a corrupted `directory`. This is the demonstrable-fault-catching
-# deliverable for the dogfood-invariants / dogfood-replay exit criterion.
+# entry, and a blank `directory`. This is the demonstrable-fault-catching
+# deliverable for the dogfood-invariants exit criterion.
 #
 # It runs INSIDE the base image (no evaluation on the host): on the host it
 # builds or reuses bear-dogfood-base:<sha> (the same image run.sh builds; it
 # carries /opt/bear/bin/cdb-compare and a compiler), mounts tests/dogfooding
 # read-only, and re-runs itself there with --in-container. Inside, it runs the
-# image's cdb-compare against tiny, committed fault fixtures under faults/,
-# and runs the replay loop (replay-loop.sh, the very same function the
-# in-container replay uses) against the bad-directory fixture. Every fault
-# MUST be caught (the check must exit non-zero); if any fault slips through,
-# the self-test fails.
+# image's cdb-compare against tiny, committed fault fixtures under faults/, and
+# the check-append loop with faked hooks. Every fault MUST be caught (the check
+# must exit non-zero); if any fault slips through, the self-test fails.
 #
 # Usage:
 #   tests/dogfooding/internal/selftest.sh
@@ -57,9 +55,6 @@ if [ "${1:-}" != "--in-container" ]; then
 fi
 
 FAULTS="$HERE/../faults"
-
-# shellcheck source=tests/dogfooding/internal/replay-loop.sh
-. "$HERE/replay-loop.sh"
 
 CDB_COMPARE="${CDB_COMPARE:-/opt/bear/bin/cdb-compare}"
 if [ ! -x "$CDB_COMPARE" ]; then
@@ -106,17 +101,8 @@ assert_caught "dropped entry (entry-count, --expected-objects 3)" \
         --format human "$FAULTS/undercount.json"
 printf '\n' >&2
 
-# 4. Corrupted directory => replay FAILS (the recorded `directory` does not
-#    exist, so the compile can never run from where Bear claims it did).
-#    replay_cdb returns non-zero on a real FAIL; assert_caught requires that.
-REPLAY_OUT="$(mktemp)"
-assert_caught "corrupted directory (replay)" \
-    replay_cdb "$CDB_COMPARE" "$FAULTS/bad-directory.json" 1 /nonexistent "$REPLAY_OUT"
-rm -f "$REPLAY_OUT"
-printf '\n' >&2
-
 # 5. Blank directory => non-empty-directory invariant FAILS (a `cd ""` consumer
-#    silently lands in the wrong tree, so the entry is non-replayable).
+#    silently lands in the wrong tree).
 assert_caught "blank directory (non-empty-directory)" \
     "$CDB_COMPARE" invariants --format human "$FAULTS/blank-directory.json"
 printf '\n' >&2

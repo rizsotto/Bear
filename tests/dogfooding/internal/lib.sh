@@ -277,11 +277,11 @@ finish_gate() {
 #   $4  value for INJECT_CFLAGS passed into the container (empty for a normal
 #       run; a perturbing flag for the --inject-fault determinism self-test)
 #   $5  optional post-build snippet run INSIDE the same container AFTER the
-#       build, with `set +e` (so its own failing commands - e.g. replay's
-#       deliberate failing compiles - do not abort the script). It runs in the
+#       build, with `set +e` (so its own failing commands do not abort the
+#       script). It runs in the
 #       same shell as the build, so it keeps the build's working directory.
-#       Used by invariants mode (write /out/object_count) and replay mode (run
-#       the replay loop and write /out/replay_result), which both need the
+#       Used by invariants mode (write /out/object_count) and consumer mode (run
+#       the consumer loop and write /out/consumer_result), which both need the
 #       container's source/object tree still present before teardown.
 #   $6  optional host path for the rprof metrics artifact (dogfood-metrics-
 #       collect). When non-empty, the build is profiled with rprof and
@@ -328,7 +328,7 @@ build_and_capture() {
         $_bac_capture
         ${TARGET_FINISH_CMD:-:}
         { grep -c '\"file\"' /out/compile_commands.json || :; } > /out/entry_count
-        # Post-build step (invariants/replay) runs without set -e so its own
+        # Post-build step (invariants/consumer) runs without set -e so its own
         # expected failures do not abort the container; it writes result files
         # under /out that the caller pulls out and gates on.
         set +e

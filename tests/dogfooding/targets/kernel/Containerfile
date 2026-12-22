@@ -8,7 +8,7 @@
 # image build stays free of any Bear invocation.
 #
 # This target exists ONLY to exercise the target-agnostic Stage 4 checks
-# (--invariants / --determinism / --replay) at LLVM/kernel scale: a defconfig
+# (--invariants / --determinism) at LLVM/kernel scale: a defconfig
 # x86_64 build is tens of thousands of translation units. It has no committed
 # golden and no oracle (VALIDATION=none in config.env).
 
