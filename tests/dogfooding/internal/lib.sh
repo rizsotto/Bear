@@ -161,15 +161,70 @@ cdb_compare() {
 #   $1  capture mode: `combined` (bear -- BUILD, writes /out/compile_commands.json)
 #   $2  rprof prefix: empty, or `rprof run -o FILE --` to profile bear-driver
 #       (dogfood-metrics-collect; rprof ignores the compiler descendants)
+#   $3  output file (default /out/compile_commands.json)
 #
 # Reads from the caller's environment: TARGET_BUILD_CMD, BEAR_ARGS.
 capture_cmd() {
     case "$1" in
         combined)
-            printf '%s bear %s --output /out/compile_commands.json -- %s' \
-                "$2" "${BEAR_ARGS:-}" "$TARGET_BUILD_CMD" ;;
+            printf '%s bear %s --output %s -- %s' \
+                "$2" "${BEAR_ARGS:-}" "${3:-/out/compile_commands.json}" "$TARGET_BUILD_CMD" ;;
         *) finish ERROR "unknown capture mode: $1" ;;
     esac
+}
+
+# --- check and append (dogfood-check-append) ---------------------------------
+#
+# Print the in-container post-build snippet that runs check_append
+# (internal/check-append.sh) on the fresh capture. The hooks it calls are
+# defined here from capture_cmd, so the loop never spells Bear's command line.
+# Its verdict lands in /out/c1_result and /out/c1_rc.
+#
+# Reads from the caller's environment: HERE, BEAR_ARGS, TARGET_BUILD_CMD.
+check_append_post() {
+    printf 'c1_check() { bear %s check -i "$1"; }\n' "${BEAR_ARGS:-}"
+    printf 'c1_rerun() { %s; }\n' "$(capture_cmd combined "" /out/c1-rerun.json)"
+    cat "$HERE/internal/check-append.sh"
+    printf '\ncheck_append /opt/bear/bin/cdb-compare /out/compile_commands.json /out/c1_result\n'
+    printf 'echo $? > /out/c1_rc\n'
+}
+
+# Copy the check-append verdict out of the stopped container and set
+# C1_OUTCOME / C1_REASON for finish_gate. A missing verdict is ERROR.
+#   $1  container name
+#
+# Reads from the caller's environment: RESULTS_DIR.
+check_append_collect() {
+    C1_RESULT="$RESULTS_DIR/check-append-report.txt"
+    if ! podman cp "$1:/out/c1_result" "$C1_RESULT" >&2 \
+            || ! podman cp "$1:/out/c1_rc" "$RESULTS_DIR/c1_rc" >&2; then
+        C1_OUTCOME=ERROR
+        C1_REASON="check-append verdict missing from the container"
+        return 0
+    fi
+    podman cp "$1:/out/c1-build.log" "$RESULTS_DIR/check-append-build.log" >/dev/null 2>&1 || true
+    cat "$C1_RESULT" >&2
+    _c1_tally="$(sed -n 's/^check-append: //p' "$C1_RESULT")"
+    case "$(tr -d ' \n\r\t' < "$RESULTS_DIR/c1_rc")" in
+        0) C1_OUTCOME=PASS ;;
+        1) C1_OUTCOME=FAIL ;;
+        2) C1_OUTCOME=INCONCLUSIVE ;;
+        *) C1_OUTCOME=ERROR ;;
+    esac
+    C1_REASON="check-append $C1_OUTCOME (${_c1_tally:-no tally}; see $C1_RESULT)"
+    info "$C1_REASON"
+}
+
+# finish, folding in the check-append verdict when one was collected: the
+# worse outcome wins (FAIL > ERROR > INCONCLUSIVE > PASS) and the reason names
+# both parts.
+finish_gate() {
+    if [ -z "${C1_OUTCOME:-}" ]; then finish "$1" "$2"; fi
+    _fg_rank() { case "$1" in FAIL) echo 3 ;; ERROR) echo 2 ;; INCONCLUSIVE) echo 1 ;; *) echo 0 ;; esac; }
+    if [ "$(_fg_rank "$C1_OUTCOME")" -gt "$(_fg_rank "$1")" ]; then
+        finish "$C1_OUTCOME" "$C1_REASON; gate: $1 - $2"
+    fi
+    finish "$1" "$2; $C1_REASON"
 }
 
 # --- build-and-capture (dogfood-run-containerized + dogfood-fixed-paths) ------

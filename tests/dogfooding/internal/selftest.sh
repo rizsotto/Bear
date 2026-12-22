@@ -132,6 +132,51 @@ else
 fi
 printf '\n' >&2
 
+# 7-9. check-append (dogfood-check-append), with the hooks faked so no build
+#      is needed. A one-entry database over a real source and output.
+# shellcheck source=tests/dogfooding/internal/check-append.sh
+. "$HERE/check-append.sh"
+mkdir -p /out /tmp/c1tu
+cp "$FAULTS/tu/hello.c" /tmp/c1tu/
+: >/tmp/c1tu/hello.o
+printf '[\n  {\n    "file": "hello.c",\n    "arguments": [\n      "cc",\n      "-c",\n      "hello.c"\n    ],\n    "directory": "/tmp/c1tu",\n    "output": "hello.o"\n  }\n]\n' >/tmp/c1tu/cdb.json
+
+# Run check_append and require exactly the expected return code. $1 label,
+# $2 expected code.
+assert_check_append() {
+    # Inside `if`, set -e is off for the whole call, as in the build container.
+    if check_append "$CDB_COMPARE" /tmp/c1tu/cdb.json /tmp/c1tu/result >/dev/null 2>&1; then
+        _aca_rc=0
+    else
+        _aca_rc=$?
+    fi
+    if [ "$_aca_rc" -eq "$2" ]; then
+        printf 'OK     %s (exit %s)\n' "$1" "$_aca_rc" >&2
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        printf 'MISS   %s (exit %s, want %s)\n' "$1" "$_aca_rc" "$2" >&2
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    sed 's/^/      /' /tmp/c1tu/result >&2
+}
+
+# 7. Control: a clean check and a rebuild that keeps the database => PASS.
+c1_check() { return 0; }
+c1_rerun() { touch /tmp/c1tu/hello.o; }
+assert_check_append "check-append control (clean database)" 0
+printf '\n' >&2
+
+# 8. A rebuild whose append loses the entries => FAIL.
+c1_rerun() { touch /tmp/c1tu/hello.o; printf '[]\n' >/out/c1-rerun.json; }
+assert_check_append "append lost entries (check-append)" 1
+printf '\n' >&2
+
+# 9. Findings from bear check on a fresh database => FAIL.
+c1_check() { echo "fake finding"; return 3; }
+c1_rerun() { touch /tmp/c1tu/hello.o; }
+assert_check_append "check findings (check-append)" 1
+printf '\n' >&2
+
 printf '== self-test result: %s checks ok, %s failed ==\n' "$PASS_COUNT" "$FAIL_COUNT" >&2
 if [ "$FAIL_COUNT" -gt 0 ]; then
     printf 'SELF-TEST FAILED: a fault was not caught (or a control misfired)\n' >&2

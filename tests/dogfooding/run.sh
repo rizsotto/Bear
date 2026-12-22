@@ -6,6 +6,10 @@
 # a pinned target, and passes/fails the captured compilation database against a
 # committed golden (dogfood-golden-regression).
 #
+# Every default run and --invariants also run the check-and-append test
+# (dogfood-check-append): `bear check` on the fresh capture, then a no-op and a
+# one-source rebuild that append, which must leave the database equivalent.
+#
 # Two validation modes, selected per-target by VALIDATION in config.env:
 #   golden  (zlib, Stage 2): gate the capture against a committed golden CDB.
 #   oracle  (curl, Stage 3): gate the capture against the database CMake itself
@@ -108,7 +112,7 @@ while [ $# -gt 0 ]; do
         --metrics) METRICS=1 ;;
         --keep) KEEP=1 ;;
         -h|--help)
-            sed -n '4,60p' "$HERE/run.sh" >&2
+            sed -n '4,/^set -eu/{/^#/p}' "$HERE/run.sh" >&2
             exit 0 ;;
         --*) finish ERROR "unknown option: $1" ;;
         *)
@@ -423,11 +427,17 @@ if [ "$INVARIANTS" -eq 1 ]; then
     OBJECT_COUNT_CMD="${OBJECT_COUNT_CMD:-find \"$OBJECTS_DIR\" -name '*.o' 2>/dev/null | wc -l}"
     INV_POST="{ $OBJECT_COUNT_CMD ; } > /out/object_count 2>/dev/null"
 
+    # The check-and-append test (dogfood-check-append) runs after the object
+    # count, on copies; the invariants below still read the first capture.
+    INV_POST="$INV_POST
+$(check_append_post)"
+
     build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$INV_POST" "$METRICS_DEST"
+    check_append_collect "$CONTAINER"
 
     OBJ_COUNT_FILE="$RESULTS_DIR/object_count"
     if ! podman cp "$CONTAINER:/out/object_count" "$OBJ_COUNT_FILE" >&2; then
-        finish ERROR "could not copy object_count out of the container"
+        finish_gate ERROR "could not copy object_count out of the container"
     fi
     OBJ_COUNT="$(tr -d ' \n\r\t' < "$OBJ_COUNT_FILE")"
     # ENTRY_COUNT was counted in the container by build_and_capture.
@@ -458,10 +468,10 @@ if [ "$INVARIANTS" -eq 1 ]; then
     cat "$REPORT" >&2
 
     case "$INV_RC" in
-        0) finish PASS "structural invariants hold (entries=$ENTRY_COUNT objects=$OBJ_COUNT); see $REPORT" ;;
+        0) finish_gate PASS "structural invariants hold (entries=$ENTRY_COUNT objects=$OBJ_COUNT); see $REPORT" ;;
         1) err "an invariant failed; see $REPORT"
-           finish FAIL "Bear produced a malformed CDB (invariant violated) - see $REPORT" ;;
-        *) finish ERROR "cdb-compare invariants failed to run (exit $INV_RC); see $REPORT" ;;
+           finish_gate FAIL "Bear produced a malformed CDB (invariant violated) - see $REPORT" ;;
+        *) finish_gate ERROR "cdb-compare invariants failed to run (exit $INV_RC); see $REPORT" ;;
     esac
 fi
 
@@ -618,14 +628,19 @@ fi
 FRESH="$RESULTS_DIR/compile_commands.json"
 BUILD_LOG="$RESULTS_DIR/build.log"
 
-build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "" "$METRICS_DEST"
+# The check-and-append test (dogfood-check-append) runs in the same container
+# after the capture, on copies, so the gate below reads the first capture. A
+# rebless only rewrites the golden, so it skips the test.
+if [ "$REBLESS" -eq 1 ]; then GATE_POST=""; else GATE_POST="$(check_append_post)"; fi
+build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$GATE_POST" "$METRICS_DEST"
+[ "$REBLESS" -eq 1 ] || check_append_collect "$CONTAINER"
 
 # For oracle targets, also pull CMake's own database (the reference oracle the
 # in-container build wrote to /out/oracle.json).
 ORACLE="$RESULTS_DIR/oracle.json"
 if [ "$VALIDATION" = "oracle" ]; then
     if ! podman cp "$CONTAINER:/out/oracle.json" "$ORACLE" >&2; then
-        finish ERROR "could not copy oracle.json (CMake's database) out of the container"
+        finish_gate ERROR "could not copy oracle.json (CMake's database) out of the container"
     fi
     # An empty oracle is caught by the gate's matched=0 guard below (ERROR);
     # no evaluation of the database happens on the host.
@@ -670,7 +685,7 @@ if [ "$VALIDATION" = "oracle" ]; then
     # 1 for that too), so treat a missing summary as an infra ERROR, not a FAIL.
     SUMMARY="$(sed -n 's/^summary: //p' "$REPORT")"
     if [ -z "$SUMMARY" ]; then
-        finish ERROR "cdb-compare did not produce an oracle comparison; see $REPORT"
+        finish_gate ERROR "cdb-compare did not produce an oracle comparison; see $REPORT"
     fi
     info "oracle: $SUMMARY"
     info "full divergence report: $REPORT (machine-readable: $REPORT_JSON)"
@@ -680,15 +695,15 @@ if [ "$VALIDATION" = "oracle" ]; then
     # is slated to enforce this itself; until then the harness refuses it.
     MATCHED="$(printf '%s' "$SUMMARY" | sed -n 's/^matched=\([0-9]*\) .*/\1/p')"
     if [ -z "$MATCHED" ] || [ "$MATCHED" -eq 0 ]; then
-        finish ERROR "oracle matched 0 translation units - nothing was compared (matching broken?); see $REPORT"
+        finish_gate ERROR "oracle matched 0 translation units - nothing was compared (matching broken?); see $REPORT"
     fi
 
     case "$ORACLE_RC" in
-        0) finish PASS "matched TUs equivalent to the CMake oracle ($SUMMARY)" ;;
+        0) finish_gate PASS "matched TUs equivalent to the CMake oracle ($SUMMARY)" ;;
         1) err "oracle mismatch: matched TUs diverge from CMake's database"
            err "see the 'matched but differing' section of $REPORT (and $REPORT_JSON)"
-           finish FAIL "oracle mismatch - matched TUs differ from the CMake oracle; see $REPORT" ;;
-        *) finish ERROR "cdb-compare failed during the oracle comparison (exit $ORACLE_RC); see $REPORT" ;;
+           finish_gate FAIL "oracle mismatch - matched TUs differ from the CMake oracle; see $REPORT" ;;
+        *) finish_gate ERROR "cdb-compare failed during the oracle comparison (exit $ORACLE_RC); see $REPORT" ;;
     esac
 fi
 
@@ -717,7 +732,7 @@ fi
 
 if [ ! -f "$GOLDEN" ]; then
     err "no golden at $GOLDEN; produce one with: $0 --rebless $TARGET"
-    finish ERROR "missing golden (run --rebless first)"
+    finish_gate ERROR "missing golden (run --rebless first)"
 fi
 
 info "gating fresh CDB against golden"
@@ -734,12 +749,12 @@ GOLDEN_RC=$?
 set -e
 cat "$DIFF_HUMAN" >&2
 if [ "$GOLDEN_RC" -eq 0 ]; then
-    finish PASS "fresh CDB matches golden (no regression)"
+    finish_gate PASS "fresh CDB matches golden (no regression)"
 elif [ "$GOLDEN_RC" -ne 1 ]; then
-    finish ERROR "cdb-compare did not run (exit $GOLDEN_RC); see $DIFF_HUMAN"
+    finish_gate ERROR "cdb-compare did not run (exit $GOLDEN_RC); see $DIFF_HUMAN"
 else
     # Save a machine-readable diff alongside the human one for review.
     cdb_compare compare --format json /results/golden.json "/results/${FRESH##*/}" >"$DIFF_JSON" 2>&1 || true
     err "golden mismatch; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
-    finish FAIL "fresh CDB differs from golden (regression) - see $DIFF_HUMAN"
+    finish_gate FAIL "fresh CDB differs from golden (regression) - see $DIFF_HUMAN"
 fi

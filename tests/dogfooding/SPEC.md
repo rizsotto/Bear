@@ -22,6 +22,8 @@ each target runs in a per-project throwaway container).
 - **Per-target default validation** -- chosen by a `VALIDATION` selector in the
   target's `config.env`: `golden` (zlib) or `oracle` (curl). `none` (ffmpeg,
   kernel) means no default gate; the target is run only with an on-demand check.
+- **Check and append** -- `dogfood-check-append`, folded into every default
+  run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
   against any target: `dogfood-determinism`, `dogfood-invariants`,
   `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice
@@ -486,6 +488,42 @@ bad:  rc=1 (ok=0 fail=1 inconclusive=0)
   diag: /src/lib/curl_setup.h:330:10: error: 'curl/system.h' file not found
 DEMO PASSED
 ```
+
+## dogfood-check-append
+
+Bear 5.0 appends to an existing database by default, so the second `make` is
+the case every user hits. This test runs in the same container as the capture,
+right after it, while the tree is still there, in every default (golden,
+oracle) run and in `--invariants`. A rebless skips it.
+
+1. `bear check` on the fresh database must report no findings. Requirement
+   `cli-check-database`: a database Bear just wrote, with every source present,
+   has none. Since `check` means "would rewrite change this database", this also
+   covers rewrite idempotence on a real capture.
+2. A no-op rebuild, appending to a copy of the capture, must leave it
+   equivalent (`output-append`: nothing is lost on a rerun).
+3. Touch the first entry's source, rebuild, appending to a copy: the entry's
+   `output` must be newer than a marker taken before the rebuild (otherwise the
+   step tested nothing and is INCONCLUSIVE), and the database must still be
+   equivalent (a partial rebuild keeps the rest).
+
+Every step works on a copy; the main gate reads the first capture. Outcomes:
+check findings or a changed database => FAIL; `bear check` or `cdb-compare`
+failing to run, or no source to pick => ERROR; a rebuild that fails or does not
+rebuild the touched output => INCONCLUSIVE. The run's OUTCOME is the worse of
+the gate and this test (FAIL > ERROR > INCONCLUSIVE > PASS); the reason names
+both. Artifacts: `check-append-report.txt`, `check-append-build.log`.
+
+The loop lives in `internal/check-append.sh` and never spells Bear's command
+line: it calls two hooks, `c1_check` and `c1_rerun`, that `check_append_post` in
+`internal/lib.sh` defines from `capture_cmd`. The source is picked from Bear's
+pretty-printed output (one key per line); a layout it cannot read gives ERROR,
+never a pass. `selftest.sh` fakes the hooks to show the loop passes a clean
+database and FAILs on lost entries and on check findings.
+
+Known limit: a build that deletes a source after compiling it gives check
+findings by design (the requirement exempts it). Record such a target here
+rather than allow-listing it.
 
 ## dogfood-injected-fault
 

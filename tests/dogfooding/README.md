@@ -135,6 +135,7 @@ On a FAIL, start there:
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |
 | Replay | A recorded command would not replay -- a malformed entry (wrong cwd or mangled flag). | `replay_result` |
 | Consumer | clang-tidy rejected a well-formed entry -- a semantically broken database (e.g. a wrong or missing `-I`). | `consumer_result` |
+| Check-append (in every default run and `--invariants`) | `bear check` found something wrong in a database Bear just wrote, or a rebuild that appends changed the database. | `check-append-report.txt` (rebuild output in `check-append-build.log`) |
 
 ## Reblessing the golden
 
