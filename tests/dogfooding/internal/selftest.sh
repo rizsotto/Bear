@@ -162,7 +162,7 @@ assert_check_append() {
 
 # 7. Control: a clean check and a rebuild that keeps the database => PASS.
 c1_check() { return 0; }
-c1_rerun() { touch /tmp/c1tu/hello.o; }
+c1_rerun() { touch /tmp/c1tu/hello.o; cp /tmp/c1tu/cdb.json /out/c1-rerun.json; }
 assert_check_append "check-append control (clean database)" 0
 printf '\n' >&2
 
@@ -171,9 +171,15 @@ c1_rerun() { touch /tmp/c1tu/hello.o; printf '[]\n' >/out/c1-rerun.json; }
 assert_check_append "append lost entries (check-append)" 1
 printf '\n' >&2
 
+# 8b. A rebuild that rebuilds the output but never adds the entry back (Bear
+#     ignored the new entry) => FAIL. The no-op step passes, the touch step not.
+c1_rerun() { touch /tmp/c1tu/hello.o; }
+assert_check_append "new entry ignored (check-append)" 1
+printf '\n' >&2
+
 # 9. Findings from bear check on a fresh database => FAIL.
 c1_check() { echo "fake finding"; return 3; }
-c1_rerun() { touch /tmp/c1tu/hello.o; }
+c1_rerun() { touch /tmp/c1tu/hello.o; cp /tmp/c1tu/cdb.json /out/c1-rerun.json; }
 assert_check_append "check findings (check-append)" 1
 printf '\n' >&2
 

@@ -607,24 +607,29 @@ oracle) run and in `--invariants`. A rebless skips it.
    covers rewrite idempotence on a real capture.
 2. A no-op rebuild, appending to a copy of the capture, must leave it
    equivalent (`output-append`: nothing is lost on a rerun).
-3. Touch the first entry's source, rebuild, appending to a copy: the entry's
-   `output` must be newer than a marker taken before the rebuild (otherwise the
-   step tested nothing and is INCONCLUSIVE), and the database must still be
-   equivalent (a partial rebuild keeps the rest).
+3. Drop the first entry from a copy of the capture (`cdb-compare` must see the
+   copy differ, else ERROR), touch that entry's source, rebuild, appending to
+   the copy: the entry's `output` must be newer than a marker taken before the
+   rebuild (otherwise the step tested nothing and is INCONCLUSIVE), and the
+   copy must be equivalent to the capture again. Bear must add the newest
+   invocation back (`output-append`: it replaces the stale entry); a Bear
+   that ignores it FAILs.
 
 Every step works on a copy; the main gate reads the first capture. Outcomes:
 check findings or a changed database => FAIL; `bear check` or `cdb-compare`
-failing to run, or no source to pick => ERROR; a rebuild that fails or does not
+failing to run, no source to pick, or an entry that cannot be dropped =>
+ERROR; a rebuild that fails or does not
 rebuild the touched output => INCONCLUSIVE. The run's OUTCOME is the worse of
 the gate and this test (FAIL > ERROR > INCONCLUSIVE > PASS); the reason names
 both. Artifacts: `check-append-report.txt`, `check-append-build.log`.
 
 The loop lives in `internal/check-append.sh` and never spells Bear's command
 line: it calls two hooks, `c1_check` and `c1_rerun`, that `check_append_post` in
-`internal/lib.sh` defines from `capture_cmd`. The source is picked from Bear's
-pretty-printed output (one key per line); a layout it cannot read gives ERROR,
-never a pass. `selftest.sh` fakes the hooks to show the loop passes a clean
-database and FAILs on lost entries and on check findings.
+`internal/lib.sh` defines from `capture_cmd`. The entry is picked and dropped
+with `python3 -I` reading the JSON, so Bear's layout does not matter; nothing
+to pick gives ERROR, never a pass. `selftest.sh` fakes the hooks to show the
+loop passes a clean database and FAILs on lost entries, on an ignored new
+entry and on check findings.
 
 Known limit: a build that deletes a source after compiling it gives check
 findings by design (the requirement exempts it). Record such a target here
