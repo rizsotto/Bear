@@ -6,31 +6,65 @@
 # entry, and a corrupted `directory`. This is the demonstrable-fault-catching
 # deliverable for the dogfood-invariants / dogfood-replay exit criterion.
 #
-# It needs NO container: it runs the HOST cdb-compare against tiny, committed
-# fault fixtures under faults/, and runs the replay loop (replay-loop.sh, the
-# very same function the in-container replay uses) against the bad-directory
-# fixture. Every fault MUST be caught (the check must exit non-zero); if any
-# fault slips through, the self-test fails.
+# It runs INSIDE the base image (no evaluation on the host): on the host it
+# builds or reuses bear-dogfood-base:<sha> (the same image run.sh builds; it
+# carries /opt/bear/bin/cdb-compare and a compiler), mounts tests/dogfooding
+# read-only, and re-runs itself there with --in-container. Inside, it runs the
+# image's cdb-compare against tiny, committed fault fixtures under faults/,
+# and runs the replay loop (replay-loop.sh, the very same function the
+# in-container replay uses) against the bad-directory fixture. Every fault
+# MUST be caught (the check must exit non-zero); if any fault slips through,
+# the self-test fails.
 #
 # Usage:
 #   tests/dogfooding/internal/selftest.sh
 #
-# Exit 0 = every fault was caught; exit 1 = a fault was missed (or infra error).
+# Exit 0 = every fault was caught; exit 1 = a fault was missed; exit 3 =
+# harness error (podman, image build).
 
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+
+if [ "${1:-}" != "--in-container" ]; then
+    REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+    # shellcheck source=tests/dogfooding/internal/lib.sh
+    . "$HERE/lib.sh"
+    # The base image pin is the same for every target; take zlib's.
+    # shellcheck source=tests/dogfooding/targets/zlib/config.env
+    . "$HERE/../targets/zlib/config.env"
+    require_podman
+    BASE_TAG="bear-dogfood-base:$(cd "$REPO_ROOT" && git rev-parse --short HEAD)"
+    if ! podman image exists "$BASE_TAG"; then
+        preflight_image "$BASE_IMAGE" || finish ERROR "pinned base image unavailable: $BASE_IMAGE"
+        ARCHIVE_DIR="$(mktemp -d)"
+        trap 'rm -rf "$ARCHIVE_DIR"' EXIT INT TERM
+        build_base_image "$ARCHIVE_DIR" "$BASE_IMAGE" "$BASE_TAG"
+        rm -rf "$ARCHIVE_DIR"
+        trap - EXIT INT TERM
+    fi
+    info "running the self-test in $BASE_TAG"
+    set +e
+    podman run --rm -v "$HERE/..":/dogfooding:ro,z "$BASE_TAG" \
+        sh /dogfooding/internal/selftest.sh --in-container
+    RC=$?
+    set -e
+    case "$RC" in
+        0) finish PASS "every injected fault was caught" ;;
+        1) finish FAIL "a fault was not caught (or a control misfired)" ;;
+        *) finish ERROR "the self-test did not run (exit $RC)" ;;
+    esac
+fi
+
 FAULTS="$HERE/../faults"
 
 # shellcheck source=tests/dogfooding/internal/replay-loop.sh
 . "$HERE/replay-loop.sh"
 
-CDB_COMPARE="$REPO_ROOT/target/release/cdb-compare"
+CDB_COMPARE="${CDB_COMPARE:-/opt/bear/bin/cdb-compare}"
 if [ ! -x "$CDB_COMPARE" ]; then
-    printf 'ERROR: host cdb-compare not found at %s\n' "$CDB_COMPARE" >&2
-    printf 'build it with: cargo build --release -p bear-test-tools --bin cdb-compare\n' >&2
-    exit 1
+    printf 'ERROR: cdb-compare not found at %s (run without --in-container)\n' "$CDB_COMPARE" >&2
+    exit 3
 fi
 
 PASS_COUNT=0

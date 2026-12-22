@@ -3,10 +3,10 @@
 #
 # Fault demonstration for the clang-consumer check (dogfood-clang-consumer exit
 # criterion: "catches a deliberately broken entry"). Unlike the replay
-# bad-directory fault - a host-side fixture in selftest.sh - this demo MUST run
-# where clang exists, i.e. IN the build container, because the host has no
-# compiler. It is therefore a small, clearly-labeled in-container one-off, run by
-# the maintainer against the curl target image:
+# bad-directory fault - a fixture selftest.sh checks in the base image - this
+# demo needs a built target, so it runs IN the target's build container. It is
+# therefore a small, clearly-labeled in-container one-off, run by the
+# maintainer against the curl target image:
 #
 #   podman run --rm \
 #       -v tests/dogfooding/internal/consumer-loop.sh:/consumer-loop.sh:ro,Z \

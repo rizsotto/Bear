@@ -10,9 +10,9 @@
 # It runs INSIDE the build container only (concatenated into run.sh's `podman run
 # sh -c` script): the consumer reads the CAPTURED compile_commands.json and needs
 # the recorded sources and generated headers, which exist there only before
-# teardown. Unlike replay's bad-directory fault (a host-side selftest.sh
-# fixture), the clang-consumer fault demo also runs in-container, because the
-# host has no clang (see consumer-fault-demo.sh).
+# teardown. Unlike replay's bad-directory fault (a selftest.sh fixture, run in
+# the base image), the clang-consumer fault demo needs a built target, so it
+# runs in the target image (see consumer-fault-demo.sh).
 #
 # consumer_cdb <cdb-compare> <CDB> <count> <build-dir> <summary-out>
 #

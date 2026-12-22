@@ -103,9 +103,8 @@ tests/dogfooding/run.sh --label rc1 curl       # name the run (results/curl/rc1/
 tests/dogfooding/run.sh --keep                 # keep the container for inspection
 tests/dogfooding/run.sh --metrics ffmpeg       # also profile bear-driver (see below)
 
-# Prove the checks actually catch faults, without a container (fast).
-# This one runs the comparator on the host, so build it first:
-#   cargo build --release -p bear-test-tools --bin cdb-compare
+# Prove the checks actually catch faults (fast: runs in the base image,
+# no target build). Nothing is evaluated on the host.
 tests/dogfooding/internal/selftest.sh
 ```
 

@@ -5,7 +5,7 @@
 #   - INSIDE the build container (run.sh's replay mode reads this file into the
 #     `podman run sh -c` script, because the recorded sources and generated
 #     headers only exist there before teardown), and
-#   - on the HOST in selftest.sh, against the committed bad-directory fault
+#   - in the base image by selftest.sh, against the committed bad-directory fault
 #     fixture, to demonstrate the check catches a corrupted `directory`.
 #
 # It is sourced (host) or concatenated into the in-container script (container);

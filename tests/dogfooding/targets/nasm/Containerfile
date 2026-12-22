@@ -41,7 +41,7 @@ RUN mkdir -p "${SRC_DIR}" \
 # Bear config that adds `arguments` to the duplicate match key so x264's 8-bit
 # and 10-bit double-compiles are BOTH captured (see bear.yaml and config.env).
 # The build context is this target dir (run.sh builds with -f Containerfile
-# TARGET_DIR), so bear.yaml is COPYable from here. config.env's TARGET_BUILD_CMD
+# TARGET_DIR), so bear.yaml is COPYable from here. config.env's BEAR_ARGS
 # passes it to bear with --config.
 COPY bear.yaml /opt/bear-config/duplicates.yaml
 

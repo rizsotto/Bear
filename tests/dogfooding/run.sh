@@ -42,7 +42,7 @@
 #   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --metrics [--invariants] [--label L] T  # + rprof profile
-#   tests/dogfooding/internal/selftest.sh  # no container: prove the checks catch faults
+#   tests/dogfooding/internal/selftest.sh  # base image only: prove the checks catch faults
 #
 #   --label L       name the per-run results subdirectory (default: local)
 #   --rebless       regenerate the committed golden from this run instead of
@@ -172,6 +172,9 @@ TARGET_DIR="$HERE/targets/$TARGET"
 [ -d "$TARGET_DIR" ] || finish ERROR "unknown target '$TARGET' (no $TARGET_DIR)"
 
 # shellcheck source=tests/dogfooding/targets/zlib/config.env
+# Optional target fields must come from config.env, never from the caller's
+# environment.
+unset BEAR_ARGS TARGET_FINISH_CMD
 . "$TARGET_DIR/config.env"
 
 # Per-target validation selector. zlib's config predates this selector and omits
@@ -257,24 +260,7 @@ cleanup_archive() { rm -rf "$ARCHIVE_DIR"; }
 # Chain archive cleanup onto the container cleanup.
 trap 'cleanup; cleanup_archive' EXIT INT TERM
 
-info "exporting committed tree (git archive HEAD) to $ARCHIVE_DIR"
-(cd "$REPO_ROOT" && git archive HEAD | tar -x -C "$ARCHIVE_DIR")
-
-# 'git archive HEAD' inherently carries only committed files (never the dirty
-# working tree, target/, or uncommitted scratch files). Assert positively
-# that the harness itself made it in, rather than blocklisting scratch names that
-# could one day be legitimately committed.
-[ -f "$ARCHIVE_DIR/tests/dogfooding/run.sh" ] || \
-    finish ERROR "git archive is missing tests/dogfooding (commit the harness before building)"
-
-info "building base image $BASE_TAG"
-if ! podman build \
-        --build-arg "BASE_IMAGE=$BASE_IMAGE" \
-        -f "$ARCHIVE_DIR/tests/dogfooding/base/Containerfile" \
-        -t "$BASE_TAG" \
-        "$ARCHIVE_DIR" >&2; then
-    finish ERROR "base image build failed (Bear build or install)"
-fi
+build_base_image "$ARCHIVE_DIR" "$BASE_IMAGE" "$BASE_TAG"
 cleanup_archive
 trap cleanup EXIT INT TERM
 
@@ -303,23 +289,42 @@ fi
 # (dogfood-preflight + dogfood-run-containerized) Before the real build, prove
 # interception actually works: a wrong libexec/INTERCEPT_LIBDIR layout makes
 # Bear run yet capture nothing. Empty capture => ERROR.
+#
+# Also prove Bear reads the configuration the target means: at the image's
+# working directory (where the build starts), `bear config show` must name no
+# file when the target has no BEAR_ARGS, so a stray bear.yml found by walking
+# up (or in ~/.config) cannot change the capture silently; with BEAR_ARGS it
+# must name the file given with --config. Both verdicts are decided in the
+# container; the host only reads the verdict words.
 
-info "smoke: verifying Bear captures a trivial compile"
-SMOKE_OUT="$(podman run --rm --systemd=always "$TARGET_TAG" sh -c '
-    set -e
+info "smoke: verifying Bear captures a trivial compile and reads the intended configuration"
+SMOKE_OUT="$(podman run --rm --systemd=always --env "BEAR_ARGS=${BEAR_ARGS:-}" "$TARGET_TAG" sh -c '
+    first="$(bear $BEAR_ARGS config show 2>&1 | head -n 1)"
+    if [ -z "$BEAR_ARGS" ]; then
+        case "$first" in "# file: none"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac
+    else
+        case "$first" in *"named with --config"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac
+    fi
     d="$(mktemp -d)"
     cd "$d"
     printf "int main(void){return 0;}\n" > smoke.c
     bear --output cc.json -- gcc -c smoke.c -o smoke.o >/dev/null 2>&1
-    cat cc.json
+    if grep -q smoke.c cc.json 2>/dev/null; then echo SMOKE_OK; else echo SMOKE_EMPTY; fi
 ' 2>/dev/null)" || SMOKE_OUT=""
 
 case "$SMOKE_OUT" in
-    *smoke.c*) info "smoke: capture OK" ;;
+    *SMOKE_OK*) info "smoke: capture OK" ;;
     *)
         err "smoke capture empty or missing smoke.c"
         err "diagnostic: libexec/INTERCEPT_LIBDIR mismatch: Bear ran but captured nothing"
         finish ERROR "non-empty-capture smoke failed (interception not working)"
+        ;;
+esac
+case "$SMOKE_OUT" in
+    *CONFIG_OK*) info "smoke: configuration OK" ;;
+    *)
+        err "unexpected configuration: $(printf '%s\n' "$SMOKE_OUT" | sed -n 's/^CONFIG_BAD //p')"
+        finish ERROR "Bear did not read the intended configuration (stray bear.yml, or BEAR_ARGS not honored)"
         ;;
 esac
 
@@ -425,7 +430,7 @@ if [ "$INVARIANTS" -eq 1 ]; then
         finish ERROR "could not copy object_count out of the container"
     fi
     OBJ_COUNT="$(tr -d ' \n\r\t' < "$OBJ_COUNT_FILE")"
-    ENTRY_COUNT="$(grep -c '"file"' "$FRESH" 2>/dev/null || echo 0)"
+    # ENTRY_COUNT was counted in the container by build_and_capture.
     # The entry-count cross-check is opt-in and DEGRADES GRACEFULLY: the
     # always-on structural invariants (non-empty-arguments, no-true-duplicates)
     # must not be blocked just because a per-target object-count instrument could
@@ -602,7 +607,6 @@ fi
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ]; then
     FRESH="$RESULTS_DIR/compile_commands.json"
     build_and_capture "$CONTAINER" "$FRESH" "$RESULTS_DIR/build.log" "" "" "$METRICS_DEST"
-    ENTRY_COUNT="$(grep -c '"file"' "$FRESH" 2>/dev/null || echo 0)"
     finish PASS "metrics-only run: $ENTRY_COUNT entries captured; rprof metrics at $METRICS_DEST"
 fi
 
@@ -623,10 +627,8 @@ if [ "$VALIDATION" = "oracle" ]; then
     if ! podman cp "$CONTAINER:/out/oracle.json" "$ORACLE" >&2; then
         finish ERROR "could not copy oracle.json (CMake's database) out of the container"
     fi
-    if ! grep -q '"file"' "$ORACLE" 2>/dev/null; then
-        err "CMake oracle DB has no entries: $ORACLE"
-        finish ERROR "empty CMake oracle database (configure did not export compile_commands)"
-    fi
+    # An empty oracle is caught by the gate's matched=0 guard below (ERROR);
+    # no evaluation of the database happens on the host.
     info "captured oracle CDB: $ORACLE"
 fi
 

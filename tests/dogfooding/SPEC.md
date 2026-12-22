@@ -27,18 +27,22 @@ each target runs in a per-project throwaway container).
   `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice
   for determinism) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
-  `dogfood-injected-fault` (host-side `selftest.sh`) and the in-container
-  consumer fault demo.
+  `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
+  in-container consumer fault demo.
 - **Metrics** -- `dogfood-metrics-collect`, an additive profiling modifier.
 
 All comparison, normalization, and gating is done by `cdb-compare` (package
 `bear-test-tools`), so the harness needs no `jq`. `run.sh` runs the copy that
 ships inside the target image (dogfood-run-containerized), so it needs no host
 binary and there is no glibc-mismatch risk from copying the image's dynamically
-linked comparator onto an arbitrary host. The one exception is `selftest.sh`,
-which never builds an image and so runs a locally built
-`target/release/cdb-compare` on the host -- built and run in the same
-environment, so no cross-libc concern.
+linked comparator onto an arbitrary host. No evaluation runs on the host:
+the host orchestrates (`git archive`, `podman build/run/cp`) and reads the
+verdicts (exit codes, rc files, `OUTCOME:` and `summary:` lines) that
+container steps wrote. Entry counts are taken in the container too.
+
+Targets never call Bear themselves. `config.env` describes the build;
+`capture_cmd` in `internal/lib.sh` is the one place that spells Bear's
+command line, so a CLI change touches that function only.
 
 ## dogfood-run-containerized
 
@@ -487,7 +491,7 @@ DEMO PASSED
 
 The invariants and replay checks must demonstrably catch injected faults - a
 dropped entry, a duplicated entry, an empty/blank field, and a corrupted
-`directory`. This is demonstrated WITHOUT a container by `selftest.sh` against
+`directory`. This is demonstrated by `selftest.sh`, inside the base image, against
 tiny, committed, hand-written fault fixtures under `faults/` (so the fault is
 unambiguous and not the product of fragile in-shell JSON surgery on a real
 capture):
@@ -507,19 +511,15 @@ capture):
   claims it did - the "corrupted directory" fault). `faults/tu/hello.c` is the
   trivial TU it nominally compiles.
 
-`selftest.sh` runs the host `cdb-compare invariants` against the invariants
-fixtures and the SAME `replay-loop.sh` function (host-side) against the
-bad-directory fixture, asserts each check exits non-zero (the fault was caught),
-adds a control that an honest CDB passes (no false positive), and prints a clear
-pass/fail. It needs no container, so it is fast. It is invoked as
-`tests/dogfooding/internal/selftest.sh`.
-
-Unlike the containerized gates, this is the one path that never builds an image,
-so it runs a locally built `target/release/cdb-compare` on the host (built with
-`cargo build --release -p bear-test-tools --bin cdb-compare`) - the sole host-
-binary user in the harness. Because it is built and run in the same environment,
-there is no cross-libc concern; if the binary is missing it exits with that build
-hint.
+`selftest.sh` runs the image's `cdb-compare invariants` against the invariants
+fixtures and the SAME `replay-loop.sh` function against the bad-directory
+fixture, asserts each check exits non-zero (the fault was caught), adds a
+control that an honest CDB passes (no false positive), and prints a clear
+pass/fail. It is invoked as `tests/dogfooding/internal/selftest.sh`: on the
+host it builds or reuses `bear-dogfood-base:<sha>` (the image `run.sh`
+builds), mounts `tests/dogfooding` read-only, and re-runs itself there with
+`--in-container`. No target build is needed, so it is fast once the base image
+exists.
 
 ## dogfood-metrics-collect
 
@@ -567,7 +567,10 @@ for working examples):
 | `OBJECT_COUNT_CMD` | Build-system-native object count for the invariants entry-count cross-check. Omit to use the default (`find` for `*.o` under `OBJECTS_DIR`). See dogfood-invariants for why this is per-target. |
 | `OBJECT_TOLERANCE_PCT` | Tolerance band for entry-count. |
 | `MIN_FREE_KIB` | Preflight free-disk minimum on the podman graphroot. |
-| `TARGET_BUILD_CMD` | The in-container build command; thread `${INJECT_CFLAGS:-}` into its compiler flags so `--inject-fault` works (dogfood-determinism). |
+| `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags here (or in the build) so `--inject-fault` works (dogfood-determinism). Runs in the same shell as the build, so its `cd` and exports hold. |
+| `TARGET_BUILD_CMD` | The build alone (`make -j"$(nproc)"`, `cmake --build /build`). The harness wraps it with Bear; never call `bear` here. |
+| `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
+| `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads that file, and that a target without it reads no file. |
 
 For a golden target, add `goldens/<name>/compile_commands.json` by running
 `run.sh --rebless <name>` once and committing the result. For an oracle target,

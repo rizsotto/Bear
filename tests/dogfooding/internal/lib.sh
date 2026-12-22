@@ -94,6 +94,43 @@ preflight_image() {
     return 0
 }
 
+# --- base image (dogfood-run-containerized) ----------------------------------
+#
+# Build Bear-under-test inside the base image from a 'git archive HEAD'
+# context (committed files ONLY; the dirty working tree, uncommitted scratch,
+# target/ never reach the image). The caller owns the scratch directory and
+# its cleanup trap. A failure here is ERROR (harness / Bear build).
+#
+#   $1  empty scratch directory for the archive
+#   $2  pinned upstream base image (BASE_IMAGE)
+#   $3  tag for the built image (bear-dogfood-base:<sha>)
+#
+# Reads from the caller's environment: REPO_ROOT.
+build_base_image() {
+    _bbi_dir="$1"
+    _bbi_image="$2"
+    _bbi_tag="$3"
+
+    info "exporting committed tree (git archive HEAD) to $_bbi_dir"
+    (cd "$REPO_ROOT" && git archive HEAD | tar -x -C "$_bbi_dir") || \
+        finish ERROR "git archive HEAD failed"
+
+    # 'git archive HEAD' inherently carries only committed files. Assert
+    # positively that the harness itself made it in, rather than blocklisting
+    # scratch names that could one day be legitimately committed.
+    [ -f "$_bbi_dir/tests/dogfooding/run.sh" ] || \
+        finish ERROR "git archive is missing tests/dogfooding (commit the harness before building)"
+
+    info "building base image $_bbi_tag"
+    if ! podman build \
+            --build-arg "BASE_IMAGE=$_bbi_image" \
+            -f "$_bbi_dir/tests/dogfooding/base/Containerfile" \
+            -t "$_bbi_tag" \
+            "$_bbi_dir" >&2; then
+        finish ERROR "base image build failed (Bear build or install)"
+    fi
+}
+
 # --- cdb_compare (dogfood-run-containerized) ----------------------------------
 #
 # Run the release cdb-compare that ships inside the target image, against files
@@ -114,6 +151,27 @@ cdb_compare() {
         "$TARGET_TAG" /opt/bear/bin/cdb-compare "$@"
 }
 
+# --- capture command (dogfood-run-containerized) ------------------------------
+#
+# The one place that spells Bear's command line. Targets describe only their
+# build (TARGET_PREPARE_CMD, TARGET_BUILD_CMD, TARGET_FINISH_CMD, BEAR_ARGS in
+# config.env); the harness wraps the build here, so a CLI change touches this
+# function, not every target.
+#
+#   $1  capture mode: `combined` (bear -- BUILD, writes /out/compile_commands.json)
+#   $2  rprof prefix: empty, or `rprof run -o FILE --` to profile bear-driver
+#       (dogfood-metrics-collect; rprof ignores the compiler descendants)
+#
+# Reads from the caller's environment: TARGET_BUILD_CMD, BEAR_ARGS.
+capture_cmd() {
+    case "$1" in
+        combined)
+            printf '%s bear %s --output /out/compile_commands.json -- %s' \
+                "$2" "${BEAR_ARGS:-}" "$TARGET_BUILD_CMD" ;;
+        *) finish ERROR "unknown capture mode: $1" ;;
+    esac
+}
+
 # --- build-and-capture (dogfood-run-containerized + dogfood-fixed-paths) ------
 #
 # Run the real target build wrapped by Bear in a fresh throwaway container and
@@ -129,17 +187,21 @@ cdb_compare() {
 #       run; a perturbing flag for the --inject-fault determinism self-test)
 #   $5  optional post-build snippet run INSIDE the same container AFTER the
 #       build, with `set +e` (so its own failing commands - e.g. replay's
-#       deliberate failing compiles - do not abort the script). Empty for a
-#       normal / determinism run, so those paths are byte-for-byte unchanged.
+#       deliberate failing compiles - do not abort the script). It runs in the
+#       same shell as the build, so it keeps the build's working directory.
 #       Used by invariants mode (write /out/object_count) and replay mode (run
 #       the replay loop and write /out/replay_result), which both need the
 #       container's source/object tree still present before teardown.
 #   $6  optional host path for the rprof metrics artifact (dogfood-metrics-
-#       collect). When non-empty, the build is profiled with rprof (via the
-#       RPROF_PREFIX env the target's TARGET_BUILD_CMD expands before `bear`) and
+#       collect). When non-empty, the build is profiled with rprof and
 #       /out/metrics.jsonl is copied here. Empty => plain bear, no profiling.
 #
-# Reads from the caller's environment: TARGET_TAG, TARGET_BUILD_CMD.
+# Reads from the caller's environment: TARGET_TAG, TARGET_PREPARE_CMD,
+# TARGET_BUILD_CMD, TARGET_FINISH_CMD, BEAR_ARGS.
+#
+# The entry count is taken INSIDE the container (no evaluation on the host)
+# and written to /out/entry_count; it lands next to the capture as
+# <capture>.entry_count and in ENTRY_COUNT for the caller.
 #
 # Outcome taxonomy (calls finish, which exits the whole run):
 #   container never started      -> ERROR  (host/cgroup/image infra)
@@ -154,26 +216,24 @@ build_and_capture() {
     _bac_post="${5:-}"
     _bac_metrics="${6:-}"
 
-    # When a metrics dest is given, profile bear-driver with rprof: the target's
-    # TARGET_BUILD_CMD expands ${RPROF_PREFIX:-} immediately before `bear`, so a
-    # non-empty value turns `bear -- <build>` into `rprof run -o ... -- bear --
-    # <build>`. rprof profiles the single bear/bear-driver process and ignores
-    # the compiler descendants. Empty => plain bear.
     if [ -n "$_bac_metrics" ]; then
         _bac_rprof="rprof run -o /out/metrics.jsonl --"
     else
         _bac_rprof=""
     fi
+    _bac_capture="$(capture_cmd combined "$_bac_rprof")"
 
     info "running real build in container $_bac_container"
     set +e
     podman run --systemd=always --name "$_bac_container" \
         --env "INJECT_CFLAGS=$_bac_inject" \
-        --env "RPROF_PREFIX=$_bac_rprof" \
         "$TARGET_TAG" sh -c "
         set -e
         mkdir -p /out
-        $TARGET_BUILD_CMD
+        $TARGET_PREPARE_CMD
+        $_bac_capture
+        ${TARGET_FINISH_CMD:-:}
+        { grep -c '\"file\"' /out/compile_commands.json || :; } > /out/entry_count
         # Post-build step (invariants/replay) runs without set -e so its own
         # expected failures do not abort the container; it writes result files
         # under /out that the caller pulls out and gates on.
@@ -201,13 +261,19 @@ build_and_capture() {
     if ! podman cp "$_bac_container:/out/compile_commands.json" "$_bac_dest" >&2; then
         finish ERROR "could not copy compile_commands.json out of the container"
     fi
+    _bac_count_file="${_bac_dest%.json}.entry_count"
+    if ! podman cp "$_bac_container:/out/entry_count" "$_bac_count_file" >&2; then
+        finish ERROR "could not copy entry_count out of the container"
+    fi
+    ENTRY_COUNT="$(tr -d ' \n\r\t' < "$_bac_count_file")"
 
     # Empty / entry-less capture => ERROR (Bear ran but captured nothing).
-    if ! grep -q '"file"' "$_bac_dest" 2>/dev/null; then
-        err "captured CDB has no entries: $_bac_dest"
-        finish ERROR "empty capture from real build (interception produced nothing)"
-    fi
-    info "captured CDB: $_bac_dest"
+    case "$ENTRY_COUNT" in
+        ''|*[!0-9]*|0)
+            err "captured CDB has no entries: $_bac_dest"
+            finish ERROR "empty capture from real build (interception produced nothing)" ;;
+    esac
+    info "captured CDB: $_bac_dest ($ENTRY_COUNT entries)"
 
     # Pull the full rprof JSONL out when profiling was enabled. A missing file is
     # a warning, not a failure: the build + capture already succeeded and metrics

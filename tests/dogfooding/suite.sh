@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Release suite: run a fixed set of dogfooding checks, one run per area, keep
-# going past failures, and print one table of outcomes. Every check runs in
-# containers through run.sh; this script only reads each run's exit code and
-# its OUTCOME line.
+# Release suite: run the self-test, then a fixed set of dogfooding checks, one
+# run per area; keep going past failures, and print one table of outcomes.
+# Every check runs in containers; this script only reads each run's exit code
+# and its OUTCOME line.
 #
 # Usage:
 #   tests/dogfooding/suite.sh [--label L] [--slow] [--metrics]
@@ -98,6 +98,21 @@ if [ "$SLOW" -eq 1 ]; then
     PLAN="$PLAN
 $(run_list "$SLOW_RUNS" "$SLOW_EXTRA")"
 fi
+
+# The self-test first: fast, no target build, and it proves the checks the
+# runs below rely on still catch faults.
+printf '[suite] selftest\n' >&2
+set +e
+"$HERE/internal/selftest.sh" >"$LOG_DIR/selftest.log" 2>&1
+_rc=$?
+set -e
+case "$_rc" in
+    0) _outcome=PASS ;;
+    1) _outcome=FAIL; ANY_FAIL=1 ;;
+    *) _outcome=ERROR; ANY_ERROR=1 ;;
+esac
+printf '%-8s %-12s %-12s %s\n' "-" "selftest" "$_outcome" "see $LOG_DIR/selftest.log" >>"$TABLE"
+printf '[suite] -> %s\n' "$_outcome" >&2
 
 OLD_IFS="$IFS"
 IFS='
