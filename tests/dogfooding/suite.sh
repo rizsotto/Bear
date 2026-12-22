@@ -27,6 +27,7 @@ RUNS='
 zlib default
 curl default
 zlib determinism
+zlib split
 zlib replay
 curl consumer
 nasm invariants

@@ -25,7 +25,7 @@ each target runs in a per-project throwaway container).
 - **Check and append** -- `dogfood-check-append`, folded into every default
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
-  against any target: `dogfood-determinism`, `dogfood-invariants`,
+  against any target: `dogfood-determinism`, `dogfood-split`, `dogfood-invariants`,
   `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice
   for determinism) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
@@ -272,6 +272,24 @@ determinism's territory - they belong to `dogfood-invariants`
 (dropped/duplicated/empty-arguments) and `dogfood-replay` (corrupted
 `directory`), both specified below. Determinism's own fault model is a divergent
 second build, which is exactly what `--inject-fault` exercises.
+
+## dogfood-split
+
+Requirement `input-events-format`: recording a build with `bear intercept` and
+turning the events into a database with `bear rewrite` gives the same database
+as combined mode. `--split` builds the target twice in two fresh containers off
+the same image, once in combined mode and once with intercept then rewrite
+(`capture_cmd split`), and compares the two captures with no normalization. It
+shares the two-run machinery with dogfood-determinism (`two_runs_compare`).
+
+PASS iff equivalent. FAIL = the two paths disagree, or `bear rewrite` exited
+non-zero on the events (its exit code is recorded in `/out/verb_rc`, so a
+failing Bear verb is told apart from a failing build, which stays
+INCONCLUSIVE). Artifact: `split-diff.txt`.
+
+Known limit, from the requirement: a build that deletes a source or response
+file after compiling it can make the two differ, since rewrite reads the file
+system later. Record such a target here rather than allow-listing it.
 
 ## dogfood-invariants
 

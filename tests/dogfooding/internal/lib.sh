@@ -158,7 +158,12 @@ cdb_compare() {
 # config.env); the harness wraps the build here, so a CLI change touches this
 # function, not every target.
 #
-#   $1  capture mode: `combined` (bear -- BUILD, writes /out/compile_commands.json)
+#   $1  capture mode:
+#         combined  bear -- BUILD
+#         split     bear intercept -- BUILD, then bear rewrite on the events
+#                   (dogfood-split). The rewrite's exit code goes to
+#                   /out/verb_rc, so a failing Bear verb is told apart from a
+#                   failing build.
 #   $2  rprof prefix: empty, or `rprof run -o FILE --` to profile bear-driver
 #       (dogfood-metrics-collect; rprof ignores the compiler descendants)
 #   $3  output file (default /out/compile_commands.json)
@@ -169,6 +174,9 @@ capture_cmd() {
         combined)
             printf '%s bear %s --output %s -- %s' \
                 "$2" "${BEAR_ARGS:-}" "${3:-/out/compile_commands.json}" "$TARGET_BUILD_CMD" ;;
+        split)
+            printf '%s bear %s intercept -o /out/events.json -- %s; if bear %s rewrite -i /out/events.json -o %s; then echo 0 > /out/verb_rc; else echo $? > /out/verb_rc; fi' \
+                "$2" "${BEAR_ARGS:-}" "$TARGET_BUILD_CMD" "${BEAR_ARGS:-}" "${3:-/out/compile_commands.json}" ;;
         *) finish ERROR "unknown capture mode: $1" ;;
     esac
 }
@@ -250,6 +258,7 @@ finish_gate() {
 #   $6  optional host path for the rprof metrics artifact (dogfood-metrics-
 #       collect). When non-empty, the build is profiled with rprof and
 #       /out/metrics.jsonl is copied here. Empty => plain bear, no profiling.
+#   $7  optional capture mode for capture_cmd (default: combined)
 #
 # Reads from the caller's environment: TARGET_TAG, TARGET_PREPARE_CMD,
 # TARGET_BUILD_CMD, TARGET_FINISH_CMD, BEAR_ARGS.
@@ -261,6 +270,7 @@ finish_gate() {
 # Outcome taxonomy (calls finish, which exits the whole run):
 #   container never started      -> ERROR  (host/cgroup/image infra)
 #   build exited non-zero        -> INCONCLUSIVE (target's own configure/make)
+#   a Bear verb after the build (rewrite) exited non-zero -> FAIL (Bear's bug)
 #   capture missing / empty      -> ERROR  (interception produced nothing)
 # On success it returns 0 and leaves the capture at $2.
 build_and_capture() {
@@ -270,13 +280,14 @@ build_and_capture() {
     _bac_inject="$4"
     _bac_post="${5:-}"
     _bac_metrics="${6:-}"
+    _bac_mode="${7:-combined}"
 
     if [ -n "$_bac_metrics" ]; then
         _bac_rprof="rprof run -o /out/metrics.jsonl --"
     else
         _bac_rprof=""
     fi
-    _bac_capture="$(capture_cmd combined "$_bac_rprof")"
+    _bac_capture="$(capture_cmd "$_bac_mode" "$_bac_rprof")"
 
     info "running real build in container $_bac_container"
     set +e
@@ -310,6 +321,17 @@ build_and_capture() {
         fi
         err "target build exited $_bac_rc; see $_bac_log"
         finish INCONCLUSIVE "target build failed (configure/make) - log at $_bac_log"
+    fi
+
+    # A Bear verb that ran after the build (split mode's rewrite) records its
+    # exit code in /out/verb_rc; non-zero is Bear's failure, not the build's.
+    _bac_verb_rc_file="${_bac_dest%.json}.verb_rc"
+    if podman cp "$_bac_container:/out/verb_rc" "$_bac_verb_rc_file" >/dev/null 2>&1; then
+        _bac_verb_rc="$(tr -d ' \n\r\t' < "$_bac_verb_rc_file")"
+        if [ "$_bac_verb_rc" != 0 ]; then
+            err "the Bear verb after the build exited '$_bac_verb_rc'; see $_bac_log"
+            finish FAIL "Bear failed after the build ($_bac_mode mode, exit $_bac_verb_rc) - log at $_bac_log"
+        fi
     fi
 
     # Copy the captured CDB out of the stopped container (sidesteps SELinux relabel).

@@ -21,6 +21,9 @@
 #   --determinism   run the build twice and compare the two captures
 #                   (dogfood-determinism). PASS iff equivalent; FAIL = real
 #                   non-determinism / a race in Bear itself.
+#   --split         build once in combined mode and once with `bear intercept`
+#                   then `bear rewrite`, and compare (dogfood-split). PASS iff
+#                   equivalent; FAIL = the two paths disagree or rewrite failed.
 #   --invariants    assert structural invariants on the single capture with
 #                   cdb-compare (dogfood-invariants): non-empty arguments, no
 #                   true duplicates, and entry count within tolerance of the
@@ -42,6 +45,7 @@
 # Usage:
 #   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [zlib|curl]
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
+#   tests/dogfooding/run.sh --split [--label L] [--keep] T
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
 #   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
@@ -88,6 +92,7 @@ LABEL="local"
 REBLESS=0
 KEEP=0
 DETERMINISM=0
+SPLIT=0
 INJECT_FAULT=0
 INVARIANTS=0
 REPLAY=0
@@ -103,6 +108,7 @@ while [ $# -gt 0 ]; do
         --label=*) LABEL="${1#--label=}" ;;
         --rebless) REBLESS=1 ;;
         --determinism) DETERMINISM=1 ;;
+        --split) SPLIT=1 ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
         --replay) REPLAY=1 ;;
@@ -144,9 +150,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
 # --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
 # in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + INVARIANTS + REPLAY + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + INVARIANTS + REPLAY + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --invariants, --replay, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -219,7 +225,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -350,13 +356,44 @@ esac
 # two captures legitimately diverge and the check is shown to FAIL. We do NOT
 # edit captured JSON by hand; the fault is a real, different second build.
 
-if [ "$DETERMINISM" -eq 1 ]; then
+# Two fresh containers off the same image, two captures, one comparison with
+# no normalization. Shared by --determinism (combined vs combined) and --split
+# (combined vs intercept+rewrite, dogfood-split). The second run's mode and
+# INJECT_CFLAGS vary; the build-failure taxonomy lives in build_and_capture.
+#   $1  capture mode of run 2      $2  INJECT_CFLAGS for run 2
+#   $3  check name (artifact prefix: <name>-diff.txt)
+#   $4  PASS reason                $5  FAIL reason
+two_runs_compare() {
     RUN1="$RESULTS_DIR/compile_commands.run1.json"
     RUN2="$RESULTS_DIR/compile_commands.run2.json"
-    LOG1="$RESULTS_DIR/build.run1.log"
-    LOG2="$RESULTS_DIR/build.run2.log"
     if [ "$METRICS" -eq 1 ]; then M1="$RESULTS_DIR/metrics.run1.jsonl"; M2="$RESULTS_DIR/metrics.run2.jsonl"; else M1=""; M2=""; fi
 
+    info "$3 run 1/2: combined (container $CONTAINER)"
+    build_and_capture "$CONTAINER" "$RUN1" "$RESULTS_DIR/build.run1.log" "" "" "$M1" combined
+    info "$3 run 2/2: $1 (container $CONTAINER2)"
+    build_and_capture "$CONTAINER2" "$RUN2" "$RESULTS_DIR/build.run2.log" "$2" "" "$M2" "$1"
+
+    DIFF_HUMAN="$RESULTS_DIR/$3-diff.txt"
+    DIFF_JSON="$RESULTS_DIR/$3-diff.json"
+
+    info "comparing the two captures (cdb-compare compare, no normalization)"
+    set +e
+    cdb_compare compare "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1
+    TWO_RC=$?
+    set -e
+    cat "$DIFF_HUMAN" >&2
+    if [ "$TWO_RC" -eq 0 ]; then
+        finish PASS "$4"
+    elif [ "$TWO_RC" -ne 1 ]; then
+        finish ERROR "cdb-compare did not run (exit $TWO_RC); see $DIFF_HUMAN"
+    else
+        cdb_compare compare --format json "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
+        err "the two captures differ; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
+        finish FAIL "$5 - see $DIFF_HUMAN"
+    fi
+}
+
+if [ "$DETERMINISM" -eq 1 ]; then
     INJECT2=""
     if [ "$INJECT_FAULT" -eq 1 ]; then
         # A perturbing extra macro definition. config.env threads INJECT_CFLAGS
@@ -365,30 +402,21 @@ if [ "$DETERMINISM" -eq 1 ]; then
         INJECT2="-DBEAR_DOGFOOD_INJECTED_FAULT=1"
         warn "inject-fault: second build perturbed with INJECT_CFLAGS='$INJECT2'"
     fi
+    two_runs_compare combined "$INJECT2" determinism \
+        "the two captures are equivalent (no non-determinism)" \
+        "captures differ across two identical builds (Bear non-determinism)"
+fi
 
-    info "determinism run 1/2 (container $CONTAINER)"
-    build_and_capture "$CONTAINER" "$RUN1" "$LOG1" "" "" "$M1"
-    info "determinism run 2/2 (container $CONTAINER2)"
-    build_and_capture "$CONTAINER2" "$RUN2" "$LOG2" "$INJECT2" "" "$M2"
+# === STEP 5 (split): COMBINED VS INTERCEPT + REWRITE (dogfood-split) ==========
+# Requirement input-events-format: recording events with `bear intercept` and
+# turning them into a database with `bear rewrite` gives the same database as
+# combined mode. Two fresh containers, no normalization. FAIL = the two paths
+# disagree, or `bear rewrite` failed on the events.
 
-    DIFF_HUMAN="$RESULTS_DIR/determinism-diff.txt"
-    DIFF_JSON="$RESULTS_DIR/determinism-diff.json"
-
-    info "comparing the two captures (cdb-compare compare, no normalization)"
-    set +e
-    cdb_compare compare "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1
-    DET_RC=$?
-    set -e
-    cat "$DIFF_HUMAN" >&2
-    if [ "$DET_RC" -eq 0 ]; then
-        finish PASS "the two captures are equivalent (no non-determinism)"
-    elif [ "$DET_RC" -ne 1 ]; then
-        finish ERROR "cdb-compare did not run (exit $DET_RC); see $DIFF_HUMAN"
-    else
-        cdb_compare compare --format json "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
-        err "the two captures differ; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
-        finish FAIL "captures differ across two identical builds (Bear non-determinism) - see $DIFF_HUMAN"
-    fi
+if [ "$SPLIT" -eq 1 ]; then
+    two_runs_compare split "" split \
+        "intercept + rewrite gives the same database as combined mode" \
+        "intercept + rewrite gives a different database than combined mode"
 fi
 
 # === STEP 5 (invariants): ONE BUILD + STRUCTURAL INVARIANTS (dogfood-invariants)
