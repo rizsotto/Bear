@@ -34,7 +34,7 @@ so zlib):
 |---|---|
 | `--determinism` | two identical builds produce equivalent captures |
 | `--split` | `bear intercept` then `bear rewrite` gives the same database as a combined run |
-| `--strace` | the build recorded with `strace -f` and read with `bear parse strace` gives the same database as a combined run |
+| `--parse-strace` | the build recorded with `strace -f` and read with `bear parse strace` gives the same database as a combined run |
 | `--parse-sh` | (zlib, ffmpeg) a dry run read with `bear parse sh` gives the same database as a combined run |
 | `--remap[=N]` | (zlib) a capture remapped with `entry.paths.remap` still works in clang-tidy after the tree moves |
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
@@ -120,7 +120,7 @@ tests/dogfooding/run.sh curl
 # On-demand checks (any target; these skip the golden/oracle gate).
 tests/dogfooding/run.sh --determinism zlib     # build twice, compare
 tests/dogfooding/run.sh --split curl           # intercept + rewrite vs combined
-tests/dogfooding/run.sh --strace curl          # strace + parse strace vs combined
+tests/dogfooding/run.sh --parse-strace curl    # strace + parse strace vs combined
 tests/dogfooding/run.sh --parse-sh zlib        # make -nw | bear parse sh vs combined
 tests/dogfooding/run.sh --remap zlib           # remap /src to /work, use it there
 tests/dogfooding/run.sh --invariants curl      # structural well-formedness
@@ -163,7 +163,7 @@ On a FAIL, start there:
 | Oracle | Matched units diverge from CMake's own database. | the `matched but differing` section of `oracle-report.txt` |
 | Determinism | Two identical builds produced different captures -- real non-determinism or a race in Bear. | `determinism-diff.txt` |
 | Split | intercept + rewrite gave a different database than combined mode, or `bear rewrite` failed. | `split-diff.txt` (rewrite output in `build.run2.log`) |
-| Strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `strace-diff.txt` (parse output in `build.run2.log`) |
+| Strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `parse-strace-diff.txt` (parse output in `build.run2.log`) |
 | Parse-sh | a dry run + `bear parse sh` gave a different database than combined mode (beyond the bare compiler name), or the parse failed. | `parse-sh-diff.txt` (parse output in `build.run2.log`) |
 | Remap | the remapped capture still names the old path, or clang-tidy rejected entries at the new place. | `consumer_result`, and the capture itself |
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |

@@ -73,7 +73,7 @@ ENV PATH=/opt/bear/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/
 # toolchain-only builder. Every per-target image layers on this base, so the
 # clang-consumer check needs no per-target change. The base grows by the clang
 # install (accepted: it is the tool the database exists to feed).
-# strace records the build for the parse-strace check (dogfood-strace).
+# strace records the build for the parse-strace check (dogfood-parse-strace).
 RUN dnf -y install clang clang-tools-extra strace \
     && dnf -y clean all \
     && rm -rf /var/cache/dnf

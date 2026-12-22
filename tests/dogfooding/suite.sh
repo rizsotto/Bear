@@ -29,7 +29,7 @@ zlib default
 curl default
 zlib determinism
 zlib split
-curl strace
+curl parse-strace
 zlib parse-sh
 zlib remap
 curl consumer

@@ -27,9 +27,9 @@ each target runs in a per-project throwaway container).
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
   against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
   `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`): `dogfood-determinism`,
-  `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`, `dogfood-remap`,
+  `dogfood-split`, `dogfood-parse-strace`, `dogfood-parse-sh`, `dogfood-remap`,
   `dogfood-invariants`, `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
-  split, strace and parse-sh) and skips the golden/oracle gate.
+  split, parse-strace and parse-sh) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
   in-container consumer fault demo.
@@ -296,21 +296,21 @@ Known limit, from the requirement: a build that deletes a source or response
 file after compiling it can make the two differ, since rewrite reads the file
 system later. Record such a target here rather than allow-listing it.
 
-## dogfood-strace
+## dogfood-parse-strace
 
 Requirement `input-strace-log`: Bear builds the database from the log of
-`strace -f`. `--strace` builds the target twice in two fresh containers off the
+`strace -f`. `--parse-strace` builds the target twice in two fresh containers off the
 same image: once in combined mode, once under the man page's strace recipe
 (`strace -f -v -s 65535 -y -o /out/build.strace -e
 trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork`) followed by
 `bear parse strace` on the log, in the same working directory
-(`capture_cmd strace`). The two captures are compared with no normalization,
+(`capture_cmd parse-strace`). The two captures are compared with no normalization,
 through `two_runs_compare`. strace runs under rootless Podman's default
 seccomp profile; no extra capability is needed.
 
 PASS iff equivalent. FAIL = they disagree, or `bear parse strace` exited
 non-zero (`/out/verb_rc`). A build that fails under strace is INCONCLUSIVE.
-Artifact: `strace-diff.txt`.
+Artifact: `parse-strace-diff.txt`.
 
 If a target shows a real, documented difference (strace cutting a long
 environment variable, say), record it here and add a named normalization to
@@ -605,7 +605,7 @@ exists.
 
 Every run uses the preload mechanism (the Linux default) unless `--wrapper` is
 given (requirement `interception-wrapper-mechanism`). `--wrapper` layers on any
-mode but `--strace` and `--parse-sh` (they do not build under Bear; `run.sh`
+mode but `--parse-strace` and `--parse-sh` (they do not build under Bear; `run.sh`
 rejects them): after the smoke step, Bear's options get `--set intercept.mode=wrapper`,
 and `TARGET_PREPARE_CMD` runs under Bear too (`wrapper_prepare` in
 `internal/lib.sh`; its database is thrown away). That is the man page's advice:

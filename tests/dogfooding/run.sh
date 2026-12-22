@@ -17,16 +17,16 @@
 #           (dogfood-oracle-cmake, dogfood-divergence-report).
 #
 # The modes below each build+capture once (twice, for determinism, split,
-# strace and parse-sh) and SKIP the golden/oracle gate:
+# parse-strace and parse-sh) and SKIP the golden/oracle gate:
 #   --determinism   run the build twice and compare the two captures
 #                   (dogfood-determinism). PASS iff equivalent; FAIL = real
 #                   non-determinism / a race in Bear itself.
 #   --split         build once in combined mode and once with `bear intercept`
 #                   then `bear rewrite`, and compare (dogfood-split). PASS iff
 #                   equivalent; FAIL = the two paths disagree or rewrite failed.
-#   --strace        build once in combined mode and once under strace -f, read
+#   --parse-strace  build once in combined mode and once under strace -f, read
 #                   the log with `bear parse strace`, and compare
-#                   (dogfood-strace). PASS iff equivalent.
+#                   (dogfood-parse-strace). PASS iff equivalent.
 #   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
 #                   and once read the dry run's shell text with `bear parse
 #                   sh`, and compare (dogfood-parse-sh). PASS iff equivalent.
@@ -52,7 +52,7 @@
 #   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [TARGET]
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
-#   tests/dogfooding/run.sh --strace [--label L] [--keep] T
+#   tests/dogfooding/run.sh --parse-strace [--label L] [--keep] T
 #   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --remap [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
@@ -76,7 +76,7 @@
 #   --wrapper       use Bear's wrapper mechanism instead of preload
 #                   (dogfood-wrapper): Bear's options get
 #                   --set intercept.mode=wrapper, and the configure step runs
-#                   under Bear too. Layers on any mode except --strace and
+#                   under Bear too. Layers on any mode except --parse-strace and
 #                   --parse-sh; not for a target whose configure step exports.
 #   --inject-fault  with --determinism, perturb the SECOND build with an extra
 #                   compiler flag so the captures legitimately diverge - a
@@ -104,7 +104,7 @@ REBLESS=0
 KEEP=0
 DETERMINISM=0
 SPLIT=0
-STRACE=0
+PARSE_STRACE=0
 PARSE_SH=0
 REMAP=0
 INJECT_FAULT=0
@@ -122,7 +122,7 @@ while [ $# -gt 0 ]; do
         --rebless) REBLESS=1 ;;
         --determinism) DETERMINISM=1 ;;
         --split) SPLIT=1 ;;
-        --strace) STRACE=1 ;;
+        --parse-strace) PARSE_STRACE=1 ;;
         --parse-sh) PARSE_SH=1 ;;
         --remap) REMAP=1 ;;
         --remap=*) REMAP=1; CONSUMER_COUNT="${1#--remap=}" ;;
@@ -152,7 +152,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TARGET" ] || TARGET="zlib"
 
-# --determinism, --split, --strace, --parse-sh, --remap,
+# --determinism, --split, --parse-strace, --parse-sh, --remap,
 # --invariants, and --consumer are each a standalone
 # Stage 4/6 check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
@@ -160,9 +160,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is additive/standalone,
 # allowed on VALIDATION=none targets, gated on an in-container return code
 # mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + PARSE_SH + REMAP + INVARIANTS + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + PARSE_STRACE + PARSE_SH + REMAP + INVARIANTS + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --strace, --parse-sh, --remap, --invariants, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --parse-strace, --parse-sh, --remap, --invariants, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -206,8 +206,8 @@ esac
 # an export there would not reach the build; strace and parse sh do not build
 # under Bear, so the wrappers would be missing or meaningless.
 if [ "$WRAPPER" -eq 1 ]; then
-    if [ "$STRACE" -eq 1 ] || [ "$PARSE_SH" -eq 1 ]; then
-        finish ERROR "--wrapper does not apply to --strace or --parse-sh (they do not build under Bear)"
+    if [ "$PARSE_STRACE" -eq 1 ] || [ "$PARSE_SH" -eq 1 ]; then
+        finish ERROR "--wrapper does not apply to --parse-strace or --parse-sh (they do not build under Bear)"
     fi
     case "$TARGET_PREPARE_CMD" in
         *export\ *) finish ERROR "--wrapper needs a TARGET_PREPARE_CMD without exports ($TARGET runs: $TARGET_PREPARE_CMD)" ;;
@@ -224,7 +224,7 @@ fi
 # meaningful, so direct the caller to a Stage 4 check rather than failing later
 # on a missing golden.
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]; then
-    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --strace, --consumer, ...) or --metrics"
+    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --parse-strace, --consumer, ...) or --metrics"
 fi
 
 GOLDEN="$HERE/goldens/$TARGET/compile_commands.json"
@@ -247,7 +247,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT parse_strace=$PARSE_STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -390,8 +390,8 @@ fi
 
 # Two fresh containers off the same image, two captures, one comparison
 # (no normalization unless a caller names one). Shared by --determinism
-# (combined vs combined), --split (intercept+rewrite, dogfood-split), --strace
-# (strace+parse, dogfood-strace) and --parse-sh (dry run+parse sh,
+# (combined vs combined), --split (intercept+rewrite, dogfood-split), --parse-strace
+# (strace+parse, dogfood-parse-strace) and --parse-sh (dry run+parse sh,
 # dogfood-parse-sh). With --metrics, run 2 profiles only its Bear step
 # (intercept, or the parse), so its profile is not comparable. The second
 # run's mode and INJECT_CFLAGS vary; the build-failure taxonomy lives in
@@ -460,13 +460,13 @@ if [ "$SPLIT" -eq 1 ]; then
         "intercept + rewrite gives a different database than combined mode"
 fi
 
-# === STEP 5 (strace): COMBINED VS STRACE + PARSE (dogfood-strace) ============
+# === STEP 5 (parse-strace): COMBINED VS STRACE + PARSE (dogfood-parse-strace) ===
 # The build recorded with the man page's strace recipe and read back with
 # `bear parse strace` must give the same database as combined mode. Two fresh
 # containers, no normalization. FAIL = they disagree, or parse strace failed.
 
-if [ "$STRACE" -eq 1 ]; then
-    two_runs_compare strace "" strace \
+if [ "$PARSE_STRACE" -eq 1 ]; then
+    two_runs_compare parse-strace "" parse-strace \
         "strace + parse gives the same database as combined mode" \
         "strace + parse gives a different database than combined mode"
 fi
