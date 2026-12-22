@@ -34,6 +34,11 @@
 #   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
 #                   and once read the dry run's shell text with `bear parse
 #                   sh`, and compare (dogfood-parse-sh). PASS iff equivalent.
+#   --remap[=N]     targets with REMAP_FROM/REMAP_TO only: capture with
+#                   entry.paths.remap set through --set, move the tree to the
+#                   new place, and feed up to N sampled entries (default 20)
+#                   to clang-tidy there (dogfood-remap). PASS iff no old path
+#                   is left and the consumer verifies every sampled entry.
 #   --invariants    assert structural invariants on the single capture with
 #                   cdb-compare (dogfood-invariants): non-empty arguments, no
 #                   true duplicates, and entry count within tolerance of the
@@ -59,6 +64,7 @@
 #   tests/dogfooding/run.sh --strace [--label L] [--keep] T
 #   tests/dogfooding/run.sh --rewrite-foreign [--label L] [--keep] curl
 #   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
+#   tests/dogfooding/run.sh --remap [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
 #   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
@@ -109,6 +115,7 @@ SPLIT=0
 STRACE=0
 REWRITE_FOREIGN=0
 PARSE_SH=0
+REMAP=0
 INJECT_FAULT=0
 INVARIANTS=0
 REPLAY=0
@@ -128,6 +135,8 @@ while [ $# -gt 0 ]; do
         --strace) STRACE=1 ;;
         --rewrite-foreign) REWRITE_FOREIGN=1 ;;
         --parse-sh) PARSE_SH=1 ;;
+        --remap) REMAP=1 ;;
+        --remap=*) REMAP=1; CONSUMER_COUNT="${1#--remap=}" ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
         --replay) REPLAY=1 ;;
@@ -169,9 +178,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
 # --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
 # in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + REWRITE_FOREIGN + PARSE_SH + INVARIANTS + REPLAY + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + REWRITE_FOREIGN + PARSE_SH + REMAP + INVARIANTS + REPLAY + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --strace, --rewrite-foreign, --parse-sh, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --strace, --rewrite-foreign, --parse-sh, --remap, --invariants, --replay, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -186,10 +195,10 @@ if [ "$REPLAY" -eq 1 ] && [ "$REPLAY_COUNT" -lt 1 ]; then
     finish ERROR "--replay count must be >= 1"
 fi
 case "$CONSUMER_COUNT" in
-    ''|*[!0-9]*) finish ERROR "--consumer count must be a positive integer: '$CONSUMER_COUNT'" ;;
+    ''|*[!0-9]*) finish ERROR "--consumer/--remap count must be a positive integer: '$CONSUMER_COUNT'" ;;
 esac
-if [ "$CONSUMER" -eq 1 ] && [ "$CONSUMER_COUNT" -lt 1 ]; then
-    finish ERROR "--consumer count must be >= 1"
+if { [ "$CONSUMER" -eq 1 ] || [ "$REMAP" -eq 1 ]; } && [ "$CONSUMER_COUNT" -lt 1 ]; then
+    finish ERROR "--consumer/--remap count must be >= 1"
 fi
 
 # Both values become path segments and a container-name segment; reject anything
@@ -203,7 +212,7 @@ TARGET_DIR="$HERE/targets/$TARGET"
 # shellcheck source=tests/dogfooding/targets/zlib/config.env
 # Optional target fields must come from config.env, never from the caller's
 # environment.
-unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD
+unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD REMAP_FROM REMAP_TO
 . "$TARGET_DIR/config.env"
 
 # Per-target validation selector. zlib's config predates this selector and omits
@@ -219,6 +228,9 @@ esac
 
 if [ "$PARSE_SH" -eq 1 ] && [ -z "${PARSE_SH_CMD:-}" ]; then
     finish ERROR "--parse-sh needs a target with PARSE_SH_CMD in config.env (a dry run of its build)"
+fi
+if [ "$REMAP" -eq 1 ] && { [ -z "${REMAP_FROM:-}" ] || [ -z "${REMAP_TO:-}" ]; }; then
+    finish ERROR "--remap needs a target with REMAP_FROM and REMAP_TO in config.env"
 fi
 if [ "$REWRITE_FOREIGN" -eq 1 ] && [ "$VALIDATION" != "oracle" ]; then
     finish ERROR "--rewrite-foreign needs an oracle target (one whose build writes its own database)"
@@ -251,7 +263,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH remap=$REMAP invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -476,6 +488,50 @@ if [ "$PARSE_SH" -eq 1 ]; then
         "dry run + parse sh gives the same database as combined mode" \
         "dry run + parse sh gives a different database than combined mode" \
         "--substitute-compiler cc"
+fi
+
+# === STEP 5 (remap): CAPTURE REMAPPED, USE IT ELSEWHERE (dogfood-remap) =======
+# The Docker recipe: build in one place, use the database in another. Capture
+# with entry.paths.remap (set through --set, so --set is exercised too), check
+# in the container that no path under REMAP_FROM is left, move the tree to
+# REMAP_TO, and run the clang-tidy consumer loop on the remapped database
+# there. Old paths left => FAIL; the consumer's verdict maps as in --consumer.
+
+if [ "$REMAP" -eq 1 ]; then
+    FRESH="$RESULTS_DIR/compile_commands.json"
+    [ -f "$HERE/internal/consumer-loop.sh" ] || finish ERROR "internal/consumer-loop.sh missing (commit the harness)"
+    # BEAR_ARGS is inserted into the in-container script as text, so the quotes
+    # around the --set value are parsed there. The smoke step already ran.
+    BEAR_ARGS="${BEAR_ARGS:-} --set 'entry.paths.remap=[{from: $REMAP_FROM, to: $REMAP_TO}]'"
+    REMAP_POST="old=\$(grep -c -e '\"$REMAP_FROM\"' -e '\"$REMAP_FROM/' /out/compile_commands.json)
+echo \"\$old\" > /out/remap_old
+if mv '$REMAP_FROM' '$REMAP_TO'; then echo 0; else echo 1; fi > /out/remap_mv_rc
+$(cat "$HERE/internal/consumer-loop.sh")
+consumer_cdb /opt/bear/bin/cdb-compare /out/compile_commands.json $CONSUMER_COUNT '$REMAP_TO' /out/consumer_result
+echo \$? > /out/consumer_rc"
+
+    build_and_capture "$CONTAINER" "$FRESH" "$RESULTS_DIR/build.log" "" "$REMAP_POST" "$METRICS_DEST"
+
+    for f in remap_old remap_mv_rc consumer_result consumer_rc; do
+        podman cp "$CONTAINER:/out/$f" "$RESULTS_DIR/$f" >&2 || \
+            finish ERROR "could not copy $f out of the container"
+    done
+    REMAP_OLD="$(tr -d ' \n\r\t' < "$RESULTS_DIR/remap_old")"
+    cat "$RESULTS_DIR/consumer_result" >&2
+    TALLY="$(sed -n 's/^consumer: //p' "$RESULTS_DIR/consumer_result")"
+    [ "$(tr -d ' \n\r\t' < "$RESULTS_DIR/remap_mv_rc")" = 0 ] || \
+        finish ERROR "could not move $REMAP_FROM to $REMAP_TO in the container"
+    case "$REMAP_OLD" in
+        0) ;;
+        ''|*[!0-9]*) finish ERROR "could not count old paths in the remapped capture" ;;
+        *) finish FAIL "$REMAP_OLD lines of the remapped capture still hold a path under $REMAP_FROM; see $FRESH" ;;
+    esac
+    case "$(tr -d ' \n\r\t' < "$RESULTS_DIR/consumer_rc")" in
+        0) finish PASS "remapped to $REMAP_TO (no directory, file or output under $REMAP_FROM left), clang-tidy verified the sample there: $TALLY" ;;
+        1) finish FAIL "clang-tidy rejected remapped entries at $REMAP_TO ($TALLY); see $RESULTS_DIR/consumer_result" ;;
+        2) finish INCONCLUSIVE "every sampled remapped entry was inconclusive ($TALLY)" ;;
+        *) finish ERROR "the consumer loop did not run to completion; see $RESULTS_DIR/consumer_result" ;;
+    esac
 fi
 
 # === STEP 5 (rewrite-foreign): REWRITE CMAKE'S DATABASE (dogfood-rewrite-foreign)

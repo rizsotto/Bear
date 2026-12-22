@@ -26,8 +26,9 @@ each target runs in a per-project throwaway container).
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
   against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
+  `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`;
   `dogfood-rewrite-foreign`: oracle targets): `dogfood-determinism`,
-  `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`,
+  `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`, `dogfood-remap`,
   `dogfood-rewrite-foreign`, `dogfood-invariants`, `dogfood-replay`,
   `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
   split, strace and parse-sh) and skips the golden/oracle gate.
@@ -330,6 +331,28 @@ PASS iff equivalent; FAIL = they differ, or `bear parse sh` exited non-zero
 (`/out/verb_rc`). Artifact: `parse-sh-diff.txt`.
 
 On 2026-12-22: zlib 17 and ffmpeg 1945 entries, equivalent.
+
+## dogfood-remap
+
+The Docker recipe (requirement `output-path-format`, path remapping): build in
+one place, use the database in another. `--remap[=N]` (targets that set
+`REMAP_FROM` and `REMAP_TO`: zlib, `/src` to `/work`) captures in combined
+mode with `--set 'entry.paths.remap=[{from: REMAP_FROM, to: REMAP_TO}]'` (so
+`--set` is exercised too). In the same container it then:
+
+1. counts JSON strings in the capture that are `REMAP_FROM` or start with
+   `REMAP_FROM/` (`directory`, `file`, `output`, and the source and output in
+   the arguments; `grep` in the container); any => FAIL. Flags like
+   `-I/src/...` are not remapped by design and not counted;
+2. moves the tree from `REMAP_FROM` to `REMAP_TO`, so the old paths are gone;
+3. runs the clang-consumer loop (dogfood-clang-consumer) on up to N sampled
+   entries (default 20) at the new place. Its verdict maps as in `--consumer`.
+
+Remap does not touch `-I` and similar flags, by design. A target whose flags
+hold absolute include paths under `REMAP_FROM` would fail step 3 by design,
+so the mode is opt-in per target; zlib's include paths are relative.
+
+On 2026-12-22: zlib, 17 entries, no `/src` left, 17/17 verified at `/work`.
 
 ## dogfood-rewrite-foreign
 
@@ -686,6 +709,7 @@ for working examples):
 | `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags here (or in the build) so `--inject-fault` works (dogfood-determinism). Runs in the same shell as the build, so its `cd` and exports hold. |
 | `TARGET_BUILD_CMD` | The build alone, as one command (`make -j"$(nproc)"`, `cmake --build /build`); put any `cd` in `TARGET_PREPARE_CMD`, since the harness prefixes this with `bear ... --` or `strace ...`. Never call `bear` here. |
 | `PARSE_SH_CMD` | Optional; a dry run of the build that prints its shell text (`make -nw`), for `--parse-sh`. |
+| `REMAP_FROM` / `REMAP_TO` | Optional; enable `--remap`, which moves the tree from one to the other. Only for a target whose flags use relative include paths. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
 | `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads that file, and that a target without it reads no file. |
 

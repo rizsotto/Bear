@@ -31,6 +31,7 @@ zlib split
 curl strace
 curl rewrite-foreign
 zlib parse-sh
+zlib remap
 zlib replay
 curl consumer
 nasm invariants
