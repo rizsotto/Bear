@@ -177,6 +177,12 @@ c1_rerun() { touch /tmp/c1tu/hello.o; }
 assert_check_append "new entry ignored (check-append)" 1
 printf '\n' >&2
 
+# 8c. A rebuild that does not rebuild the touched output tested nothing =>
+#     INCONCLUSIVE, though the dropped entry stays missing.
+c1_rerun() { :; }
+assert_check_append "touched output not rebuilt (check-append)" 2
+printf '\n' >&2
+
 # 9. Findings from bear check on a fresh database => FAIL.
 c1_check() { echo "fake finding"; return 3; }
 c1_rerun() { touch /tmp/c1tu/hello.o; cp /tmp/c1tu/cdb.json /out/c1-rerun.json; }

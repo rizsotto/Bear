@@ -612,10 +612,11 @@ oracle) run and in `--invariants`. A rebless skips it.
 3. Drop the first entry from a copy of the capture (`cdb-compare` must see the
    copy differ, else ERROR), touch that entry's source, rebuild, appending to
    the copy: the entry's `output` must be newer than a marker taken before the
-   rebuild (otherwise the step tested nothing and is INCONCLUSIVE), and the
-   copy must be equivalent to the capture again. Bear must add the newest
-   invocation back (`output-append`: it replaces the stale entry); a Bear
-   that ignores it FAILs.
+   rebuild (otherwise the step tested nothing and is INCONCLUSIVE, whatever the
+   comparison says, since the dropped entry then stays missing), and the copy
+   must be equivalent to the capture again. Bear must add the recompiled
+   entry back to a database that lacks it (`output-append`); a Bear that
+   ignores it FAILs.
 
 Every step works on a copy; the main gate reads the first capture. Outcomes:
 check findings or a changed database => FAIL; `bear check` or `cdb-compare`

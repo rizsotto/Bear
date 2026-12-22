@@ -14,7 +14,7 @@
 #   3. Drop the first entry from a copy, touch its source, rebuild, appending
 #      to the copy: Bear must add the recompiled entry back, so the copy is
 #      equivalent to the capture again. The entry's output must be rebuilt
-#      (else nothing was tested).
+#      (else nothing was tested: INCONCLUSIVE, whatever the comparison said).
 #
 # Arguments: $1 cdb-compare path, $2 the capture, $3 result file.
 # Writes a line per step and a `check-append: ...` tally to $3.
@@ -88,7 +88,7 @@ json.dump(keep, open(sys.argv[2], "w"), indent=2)
             touch "$_ca_file"
             touch /out/c1-marker
             _ca_touch="$(_ca_rebuild_and_compare touch)"
-            if [ "$_ca_touch" = ok ] && [ -z "$(find "$_ca_obj" -newer /out/c1-marker 2>/dev/null)" ]; then
+            if { [ "$_ca_touch" = ok ] || [ "$_ca_touch" = FAIL ]; } && [ -z "$(find "$_ca_obj" -newer /out/c1-marker 2>/dev/null)" ]; then
                 _ca_touch=INCONCLUSIVE
                 printf 'touch: INCONCLUSIVE - %s was not rebuilt after touching %s\n' "$_ca_obj" "$_ca_file" >>"$_ca_out"
             fi
