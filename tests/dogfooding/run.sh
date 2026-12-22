@@ -340,19 +340,20 @@ fi
 #
 # Also prove Bear reads the configuration the target means: at the image's
 # working directory (where the build starts), `bear config show` must name no
-# file when the target has no BEAR_ARGS, so a stray bear.yml found by walking
-# up (or in ~/.config) cannot change the capture silently; with BEAR_ARGS it
+# file when BEAR_ARGS has no --config/-c option, so a stray bear.yml found by
+# walking up (or in ~/.config) cannot change the capture silently; with one it
 # must name the file given with --config. Both verdicts are decided in the
 # container; the host only reads the verdict words.
 
 info "smoke: verifying Bear captures a trivial compile and reads the intended configuration"
 SMOKE_OUT="$(podman run --rm --systemd=always --env "BEAR_ARGS=${BEAR_ARGS:-}" "$TARGET_TAG" sh -c '
     first="$(bear $BEAR_ARGS config show 2>&1 | head -n 1)"
-    if [ -z "$BEAR_ARGS" ]; then
-        case "$first" in "# file: none"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac
-    else
-        case "$first" in *"named with --config"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac
-    fi
+    case " $BEAR_ARGS" in
+    *" --config "*|*" --config="*|*" -c "*)
+        case "$first" in *"named with --config"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac ;;
+    *)
+        case "$first" in "# file: none"*) echo CONFIG_OK ;; *) echo "CONFIG_BAD $first" ;; esac ;;
+    esac
     d="$(mktemp -d)"
     cd "$d"
     printf "int main(void){return 0;}\n" > smoke.c

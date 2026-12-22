@@ -713,7 +713,7 @@ for working examples):
 | `PARSE_SH_CMD` | Optional; a dry run of the build that prints its shell text (`make -nw`), for `--parse-sh`. |
 | `REMAP_FROM` / `REMAP_TO` | Optional; enable `--remap`, which moves the tree from one to the other. Only for a target whose flags use relative include paths. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
-| `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads that file, and that a target without it reads no file. |
+| `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads the file named by `--config`/`-c`, and that without such an option it reads no file. |
 
 For a golden target, add `goldens/<name>/compile_commands.json` by running
 `run.sh --rebless <name>` once and committing the result. For an oracle target,
