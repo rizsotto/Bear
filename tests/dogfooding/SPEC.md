@@ -60,7 +60,7 @@ The comparator stays in the container model too. The base image also installs
 `/opt/bear/bin/cdb-compare`, and every host-side gate (golden, oracle,
 determinism, invariants, rebless) runs it there rather than on the host, via the
 `cdb_compare` helper in `lib.sh`: it `podman run`s the target image with the run
-directory bind-mounted read-only at `/run`, passing `/run/<file>` paths, and the
+directory bind-mounted read-only at `/results`, passing `/results/<file>` paths, and the
 report/exit code propagate back to the host. So `run.sh` needs no host
 `cdb-compare` (removing the copy-out fragility of a dynamically linked binary),
 and the comparison is the same version that shipped with the Bear under test.

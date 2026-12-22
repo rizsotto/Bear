@@ -366,12 +366,17 @@ if [ "$DETERMINISM" -eq 1 ]; then
     DIFF_JSON="$RESULTS_DIR/determinism-diff.json"
 
     info "comparing the two captures (cdb-compare compare, no normalization)"
-    if cdb_compare compare "/run/${RUN1##*/}" "/run/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1; then
-        cat "$DIFF_HUMAN" >&2
+    set +e
+    cdb_compare compare "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1
+    DET_RC=$?
+    set -e
+    cat "$DIFF_HUMAN" >&2
+    if [ "$DET_RC" -eq 0 ]; then
         finish PASS "the two captures are equivalent (no non-determinism)"
+    elif [ "$DET_RC" -ne 1 ]; then
+        finish ERROR "cdb-compare did not run (exit $DET_RC); see $DIFF_HUMAN"
     else
-        cat "$DIFF_HUMAN" >&2
-        cdb_compare compare --format json "/run/${RUN1##*/}" "/run/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
+        cdb_compare compare --format json "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
         err "the two captures differ; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
         finish FAIL "captures differ across two identical builds (Bear non-determinism) - see $DIFF_HUMAN"
     fi
@@ -442,7 +447,7 @@ if [ "$INVARIANTS" -eq 1 ]; then
     set +e
     # shellcheck disable=SC2086  # COUNT_ARGS is a deliberate word list (may be empty)
     cdb_compare invariants --drop-dependency-flags $COUNT_ARGS \
-        --format human "/run/${FRESH##*/}" >"$REPORT" 2>&1
+        --format human "/results/${FRESH##*/}" >"$REPORT" 2>&1
     INV_RC=$?
     set -e
     cat "$REPORT" >&2
@@ -651,11 +656,11 @@ if [ "$VALIDATION" = "oracle" ]; then
     info "comparing Bear vs CMake on the TU intersection (cdb-compare)"
     set +e
     # shellcheck disable=SC2086  # NORM_FLAGS is a deliberate word list
-    cdb_compare compare --intersection $NORM_FLAGS "/run/${FRESH##*/}" "/run/${ORACLE##*/}" >"$REPORT" 2>&1
+    cdb_compare compare --intersection $NORM_FLAGS "/results/${FRESH##*/}" "/results/${ORACLE##*/}" >"$REPORT" 2>&1
     ORACLE_RC=$?
     # Archive a machine-readable copy of the three-set report (same normalization).
     # shellcheck disable=SC2086
-    cdb_compare compare $NORM_FLAGS --format json "/run/${FRESH##*/}" "/run/${ORACLE##*/}" >"$REPORT_JSON" 2>/dev/null
+    cdb_compare compare $NORM_FLAGS --format json "/results/${FRESH##*/}" "/results/${ORACLE##*/}" >"$REPORT_JSON" 2>/dev/null
     set -e
 
     # The `summary:` line is printed only when cdb-compare ran to completion in
@@ -699,7 +704,7 @@ if [ "$REBLESS" -eq 1 ]; then
     mkdir -p "$(dirname "$GOLDEN")"
     # normalize writes to stdout (no -o); capture it on the host, then install it
     # atomically so a failed normalize never leaves a truncated golden.
-    if ! cdb_compare normalize --sort "/run/${FRESH##*/}" >"$RESULTS_DIR/golden.new.json"; then
+    if ! cdb_compare normalize --sort "/results/${FRESH##*/}" >"$RESULTS_DIR/golden.new.json"; then
         rm -f "$RESULTS_DIR/golden.new.json"
         finish ERROR "cdb-compare normalize failed during rebless"
     fi
@@ -717,17 +722,22 @@ info "gating fresh CDB against golden"
 DIFF_HUMAN="$RESULTS_DIR/golden-diff.txt"
 DIFF_JSON="$RESULTS_DIR/golden-diff.json"
 
-# Stage the committed golden into the run dir so the single read-only /run mount
+# Stage the committed golden into the run dir so the single read-only /results mount
 # covers both sides of the comparison (the fresh capture already lives there).
 cp "$GOLDEN" "$RESULTS_DIR/golden.json"
 
-if cdb_compare compare /run/golden.json "/run/${FRESH##*/}" >"$DIFF_HUMAN" 2>&1; then
-    cat "$DIFF_HUMAN" >&2
+set +e
+cdb_compare compare /results/golden.json "/results/${FRESH##*/}" >"$DIFF_HUMAN" 2>&1
+GOLDEN_RC=$?
+set -e
+cat "$DIFF_HUMAN" >&2
+if [ "$GOLDEN_RC" -eq 0 ]; then
     finish PASS "fresh CDB matches golden (no regression)"
+elif [ "$GOLDEN_RC" -ne 1 ]; then
+    finish ERROR "cdb-compare did not run (exit $GOLDEN_RC); see $DIFF_HUMAN"
 else
-    cat "$DIFF_HUMAN" >&2
     # Save a machine-readable diff alongside the human one for review.
-    cdb_compare compare --format json /run/golden.json "/run/${FRESH##*/}" >"$DIFF_JSON" 2>&1 || true
+    cdb_compare compare --format json /results/golden.json "/results/${FRESH##*/}" >"$DIFF_JSON" 2>&1 || true
     err "golden mismatch; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
     finish FAIL "fresh CDB differs from golden (regression) - see $DIFF_HUMAN"
 fi

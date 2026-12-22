@@ -100,8 +100,8 @@ preflight_image() {
 # in the run directory. The comparison stays in the container model the rest of
 # the harness uses: the host needs no cdb-compare binary, and there is no
 # glibc-mismatch risk from copying the image's dynamically linked binary out to
-# an arbitrary host. RESULTS_DIR is bind-mounted read-only at /run, so callers
-# pass in-container paths (`/run/<file>`, e.g. "/run/${FRESH##*/}"). The report
+# an arbitrary host. RESULTS_DIR is bind-mounted read-only at /results, so callers
+# pass in-container paths (`/results/<file>`, e.g. "/results/${FRESH##*/}"). The report
 # goes to stdout and the exit code propagates, so the existing `>"$REPORT"`
 # redirects and `if cdb_compare ...; then` gates are unchanged from the former
 # host-binary calls. All gates run after build_and_capture, so TARGET_TAG (which
@@ -110,7 +110,7 @@ preflight_image() {
 # Reads from the caller's environment: TARGET_TAG, RESULTS_DIR.
 cdb_compare() {
     podman run --rm \
-        -v "$RESULTS_DIR":/run:ro,z \
+        -v "$RESULTS_DIR":/results:ro,z \
         "$TARGET_TAG" /opt/bear/bin/cdb-compare "$@"
 }
 
