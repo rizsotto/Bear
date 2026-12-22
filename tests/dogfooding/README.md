@@ -32,6 +32,7 @@ selected by a flag. They need no baseline, so they run against any target:
 |---|---|
 | `--determinism` | two identical builds produce equivalent captures |
 | `--split` | `bear intercept` then `bear rewrite` gives the same database as a combined run |
+| `--strace` | the build recorded with `strace -f` and read with `bear parse strace` gives the same database as a combined run |
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
 | `--replay[=N]` | the compiler re-accepts a sample of recorded commands |
 | `--consumer[=N]` | a real clang tool (clang-tidy) can parse a sample of entries |
@@ -94,6 +95,7 @@ tests/dogfooding/run.sh curl
 # On-demand checks (any target; these skip the golden/oracle gate).
 tests/dogfooding/run.sh --determinism zlib     # build twice, compare
 tests/dogfooding/run.sh --split curl           # intercept + rewrite vs combined
+tests/dogfooding/run.sh --strace curl          # strace + parse strace vs combined
 tests/dogfooding/run.sh --invariants curl      # structural well-formedness
 tests/dogfooding/run.sh --replay zlib          # replay 20 recorded commands
 tests/dogfooding/run.sh --replay=30 curl       # replay a sample of 30
@@ -135,6 +137,7 @@ On a FAIL, start there:
 | Oracle | Matched units diverge from CMake's own database. | the `matched but differing` section of `oracle-report.txt` |
 | Determinism | Two identical builds produced different captures -- real non-determinism or a race in Bear. | `determinism-diff.txt` |
 | Split | intercept + rewrite gave a different database than combined mode, or `bear rewrite` failed. | `split-diff.txt` (rewrite output in `build.run2.log`) |
+| Strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `strace-diff.txt` (parse output in `build.run2.log`) |
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |
 | Replay | A recorded command would not replay -- a malformed entry (wrong cwd or mangled flag). | `replay_result` |
 | Consumer | clang-tidy rejected a well-formed entry -- a semantically broken database (e.g. a wrong or missing `-I`). | `consumer_result` |

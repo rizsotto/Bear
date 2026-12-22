@@ -24,6 +24,9 @@
 #   --split         build once in combined mode and once with `bear intercept`
 #                   then `bear rewrite`, and compare (dogfood-split). PASS iff
 #                   equivalent; FAIL = the two paths disagree or rewrite failed.
+#   --strace        build once in combined mode and once under strace -f, read
+#                   the log with `bear parse strace`, and compare
+#                   (dogfood-strace). PASS iff equivalent.
 #   --invariants    assert structural invariants on the single capture with
 #                   cdb-compare (dogfood-invariants): non-empty arguments, no
 #                   true duplicates, and entry count within tolerance of the
@@ -46,6 +49,7 @@
 #   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [zlib|curl]
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
+#   tests/dogfooding/run.sh --strace [--label L] [--keep] T
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
 #   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
@@ -93,6 +97,7 @@ REBLESS=0
 KEEP=0
 DETERMINISM=0
 SPLIT=0
+STRACE=0
 INJECT_FAULT=0
 INVARIANTS=0
 REPLAY=0
@@ -109,6 +114,7 @@ while [ $# -gt 0 ]; do
         --rebless) REBLESS=1 ;;
         --determinism) DETERMINISM=1 ;;
         --split) SPLIT=1 ;;
+        --strace) STRACE=1 ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
         --replay) REPLAY=1 ;;
@@ -150,9 +156,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
 # --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
 # in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + INVARIANTS + REPLAY + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + INVARIANTS + REPLAY + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --strace, --invariants, --replay, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -225,7 +231,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -357,8 +363,10 @@ esac
 # edit captured JSON by hand; the fault is a real, different second build.
 
 # Two fresh containers off the same image, two captures, one comparison with
-# no normalization. Shared by --determinism (combined vs combined) and --split
-# (combined vs intercept+rewrite, dogfood-split). The second run's mode and
+# no normalization. Shared by --determinism (combined vs combined), --split
+# (combined vs intercept+rewrite, dogfood-split) and --strace (combined vs
+# strace+parse, dogfood-strace). With --metrics, run 2 profiles only its first
+# Bear step (intercept, or parse strace), so its profile is not comparable. The second run's mode and
 # INJECT_CFLAGS vary; the build-failure taxonomy lives in build_and_capture.
 #   $1  capture mode of run 2      $2  INJECT_CFLAGS for run 2
 #   $3  check name (artifact prefix: <name>-diff.txt)
@@ -417,6 +425,17 @@ if [ "$SPLIT" -eq 1 ]; then
     two_runs_compare split "" split \
         "intercept + rewrite gives the same database as combined mode" \
         "intercept + rewrite gives a different database than combined mode"
+fi
+
+# === STEP 5 (strace): COMBINED VS STRACE + PARSE (dogfood-strace) ============
+# The build recorded with the man page's strace recipe and read back with
+# `bear parse strace` must give the same database as combined mode. Two fresh
+# containers, no normalization. FAIL = they disagree, or parse strace failed.
+
+if [ "$STRACE" -eq 1 ]; then
+    two_runs_compare strace "" strace \
+        "strace + parse gives the same database as combined mode" \
+        "strace + parse gives a different database than combined mode"
 fi
 
 # === STEP 5 (invariants): ONE BUILD + STRUCTURAL INVARIANTS (dogfood-invariants)

@@ -28,6 +28,7 @@ zlib default
 curl default
 zlib determinism
 zlib split
+curl strace
 zlib replay
 curl consumer
 nasm invariants

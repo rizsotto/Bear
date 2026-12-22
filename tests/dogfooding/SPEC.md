@@ -25,9 +25,10 @@ each target runs in a per-project throwaway container).
 - **Check and append** -- `dogfood-check-append`, folded into every default
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
-  against any target: `dogfood-determinism`, `dogfood-split`, `dogfood-invariants`,
-  `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice
-  for determinism) and skips the golden/oracle gate.
+  against any target: `dogfood-determinism`, `dogfood-split`,
+  `dogfood-strace`, `dogfood-invariants`, `dogfood-replay`,
+  `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
+  split and strace) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
   in-container consumer fault demo.
@@ -290,6 +291,26 @@ INCONCLUSIVE). Artifact: `split-diff.txt`.
 Known limit, from the requirement: a build that deletes a source or response
 file after compiling it can make the two differ, since rewrite reads the file
 system later. Record such a target here rather than allow-listing it.
+
+## dogfood-strace
+
+Requirement `input-strace-log`: Bear builds the database from the log of
+`strace -f`. `--strace` builds the target twice in two fresh containers off the
+same image: once in combined mode, once under the man page's strace recipe
+(`strace -f -v -s 65535 -y -o /out/build.strace -e
+trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork`) followed by
+`bear parse strace` on the log, in the same working directory
+(`capture_cmd strace`). The two captures are compared with no normalization,
+through `two_runs_compare`. strace runs under rootless Podman's default
+seccomp profile; no extra capability is needed.
+
+PASS iff equivalent. FAIL = they disagree, or `bear parse strace` exited
+non-zero (`/out/verb_rc`). A build that fails under strace is INCONCLUSIVE.
+Artifact: `strace-diff.txt`.
+
+If a target shows a real, documented difference (strace cutting a long
+environment variable, say), record it here and add a named normalization to
+`cdb-compare`; never an allow-list.
 
 ## dogfood-invariants
 
@@ -624,7 +645,7 @@ for working examples):
 | `OBJECT_TOLERANCE_PCT` | Tolerance band for entry-count. |
 | `MIN_FREE_KIB` | Preflight free-disk minimum on the podman graphroot. |
 | `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags here (or in the build) so `--inject-fault` works (dogfood-determinism). Runs in the same shell as the build, so its `cd` and exports hold. |
-| `TARGET_BUILD_CMD` | The build alone (`make -j"$(nproc)"`, `cmake --build /build`). The harness wraps it with Bear; never call `bear` here. |
+| `TARGET_BUILD_CMD` | The build alone, as one command (`make -j"$(nproc)"`, `cmake --build /build`); put any `cd` in `TARGET_PREPARE_CMD`, since the harness prefixes this with `bear ... --` or `strace ...`. Never call `bear` here. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
 | `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads that file, and that a target without it reads no file. |
 

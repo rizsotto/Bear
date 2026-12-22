@@ -164,6 +164,9 @@ cdb_compare() {
 #                   (dogfood-split). The rewrite's exit code goes to
 #                   /out/verb_rc, so a failing Bear verb is told apart from a
 #                   failing build.
+#         strace    the man page recipe: strace -f records BUILD, then
+#                   bear parse strace reads the log (dogfood-strace); exit
+#                   code to /out/verb_rc as for split
 #   $2  rprof prefix: empty, or `rprof run -o FILE --` to profile bear-driver
 #       (dogfood-metrics-collect; rprof ignores the compiler descendants)
 #   $3  output file (default /out/compile_commands.json)
@@ -177,6 +180,9 @@ capture_cmd() {
         split)
             printf '%s bear %s intercept -o /out/events.json -- %s; if bear %s rewrite -i /out/events.json -o %s; then echo 0 > /out/verb_rc; else echo $? > /out/verb_rc; fi' \
                 "$2" "${BEAR_ARGS:-}" "$TARGET_BUILD_CMD" "${BEAR_ARGS:-}" "${3:-/out/compile_commands.json}" ;;
+        strace)
+            printf 'strace -f -v -s 65535 -y -o /out/build.strace -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork %s; if %s bear %s parse strace -i /out/build.strace -o %s; then echo 0 > /out/verb_rc; else echo $? > /out/verb_rc; fi' \
+                "$TARGET_BUILD_CMD" "$2" "${BEAR_ARGS:-}" "${3:-/out/compile_commands.json}" ;;
         *) finish ERROR "unknown capture mode: $1" ;;
     esac
 }
