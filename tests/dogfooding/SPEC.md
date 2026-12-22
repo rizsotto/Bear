@@ -47,8 +47,10 @@ verdicts (exit codes, rc files, `OUTCOME:` and `summary:` lines) that
 container steps wrote. Entry counts are taken in the container too.
 
 Targets never call Bear themselves. `config.env` describes the build;
-`capture_cmd` in `internal/lib.sh` is the one place that spells Bear's
-command line, so a CLI change touches that function only.
+`capture_cmd` in `internal/lib.sh` spells the capture command line for
+every mode. The other Bear calls are `check_append_post` and
+`rewrite_foreign_post` in `lib.sh`, and the smoke step and the `--remap`
+`--set` in `run.sh`, so a CLI change touches those too.
 
 ## dogfood-run-containerized
 

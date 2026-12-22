@@ -51,7 +51,7 @@ while [ $# -gt 0 ]; do
         --label=*) LABEL="${1#--label=}" ;;
         --slow) SLOW=1 ;;
         --metrics) METRICS=1 ;;
-        -h|--help) sed -n '4,18p' "$0" >&2; exit 0 ;;
+        -h|--help) sed -n '4,/^set -eu/{/^#/p}' "$0" >&2; exit 0 ;;
         *) echo "suite: unknown argument: $1" >&2; exit 3 ;;
     esac
     shift

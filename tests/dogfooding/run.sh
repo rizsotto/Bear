@@ -16,8 +16,8 @@
 #           emits, on the intersection of translation units, via cdb-compare
 #           (dogfood-oracle-cmake, dogfood-divergence-report).
 #
-# Three target-agnostic Stage 4 modes each build+capture once (twice, for
-# determinism) and SKIP the golden/oracle gate:
+# The modes below each build+capture once (twice, for determinism, split,
+# strace and parse-sh) and SKIP the golden/oracle gate:
 #   --determinism   run the build twice and compare the two captures
 #                   (dogfood-determinism). PASS iff equivalent; FAIL = real
 #                   non-determinism / a race in Bear itself.
@@ -59,7 +59,7 @@
 #                   missing -I); all-inconclusive = INCONCLUSIVE.
 #
 # Usage:
-#   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [zlib|curl]
+#   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [TARGET]
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
 #   tests/dogfooding/run.sh --strace [--label L] [--keep] T
@@ -91,7 +91,7 @@
 #                   compiler flag so the captures legitimately diverge - a
 #                   self-test that the determinism check catches a fault
 #   --keep          keep the throwaway container(s) and scratch instead of removing
-#   zlib|curl       target name (default: zlib)
+#   TARGET          one of zlib, curl, nasm, openmpi, ffmpeg, kernel (default: zlib)
 #
 # Outcomes / exit codes (dogfood-build-failure-taxonomy):
 #   PASS=0  FAIL=1  INCONCLUSIVE=2  ERROR=3
@@ -172,7 +172,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TARGET" ] || TARGET="zlib"
 
-# --determinism, --invariants, --replay, and --consumer are each a standalone
+# --determinism, --split, --strace, --rewrite-foreign, --parse-sh, --remap,
+# --invariants, --replay, and --consumer are each a standalone
 # Stage 4/6 check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
 # with --rebless (no golden is involved). --inject-fault is a self-test of
@@ -220,7 +221,7 @@ unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD REMAP_FROM REMAP_TO
 # it, so golden is the default; curl sets oracle. Large scale-check targets (the
 # kernel, ffmpeg) set `none`: they have no committed golden and no CMake oracle
 # (unverifiable / non-CMake at scale), so they are only run with the
-# target-agnostic Stage 4 checks (--invariants/--determinism/--replay).
+# target-agnostic checks (--invariants/--determinism/--replay/--consumer/...).
 VALIDATION="${VALIDATION:-golden}"
 case "$VALIDATION" in
     golden|oracle|none) ;;
@@ -241,7 +242,7 @@ fi
 # meaningful, so direct the caller to a Stage 4 check rather than failing later
 # on a missing golden.
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]; then
-    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with --invariants, --determinism, --replay, --consumer, or --metrics"
+    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --strace, --replay, --consumer, ...) or --metrics"
 fi
 
 GOLDEN="$HERE/goldens/$TARGET/compile_commands.json"
@@ -887,7 +888,7 @@ if [ "$VALIDATION" = "oracle" ]; then
 
     # Non-vacuity / coverage floor: a zero-matched intersection compared nothing
     # (matching broken, or the inputs share no TUs) and must not pass. cdb-compare
-    # is slated to enforce this itself; until then the harness refuses it.
+    # also enforces this under --intersection; this guard is kept as a harmless backstop.
     MATCHED="$(printf '%s' "$SUMMARY" | sed -n 's/^matched=\([0-9]*\) .*/\1/p')"
     if [ -z "$MATCHED" ] || [ "$MATCHED" -eq 0 ]; then
         finish_gate ERROR "oracle matched 0 translation units - nothing was compared (matching broken?); see $REPORT"

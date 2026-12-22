@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --image) shift; [ $# -gt 0 ] || finish ERROR "--image needs a value"; IMAGE="$1" ;;
         --file) shift; [ $# -gt 0 ] || finish ERROR "--file needs a value"; FILE="$1" ;;
-        -h|--help) sed -n '4,18p' "$0" >&2; exit 0 ;;
+        -h|--help) sed -n '4,/^set -eu/{/^#/p}' "$0" >&2; exit 0 ;;
         *) break ;;
     esac
     shift

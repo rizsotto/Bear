@@ -153,10 +153,11 @@ cdb_compare() {
 
 # --- capture command (dogfood-run-containerized) ------------------------------
 #
-# The one place that spells Bear's command line. Targets describe only their
+# Spells the capture command line for every mode. Targets describe only their
 # build (TARGET_PREPARE_CMD, TARGET_BUILD_CMD, TARGET_FINISH_CMD, BEAR_ARGS in
-# config.env); the harness wraps the build here, so a CLI change touches this
-# function, not every target.
+# config.env); the harness wraps the build here. Other Bear calls live in
+# check_append_post, rewrite_foreign_post, run.sh's smoke step and its --remap
+# --set, so a CLI change touches those too, not every target.
 #
 #   $1  capture mode:
 #         combined  bear -- BUILD
