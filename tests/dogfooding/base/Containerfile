@@ -32,6 +32,25 @@ RUN dnf -y install curl ca-certificates lld git \
     && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
         | sh -s -- -y --profile minimal --default-toolchain stable
 
+# rprof (github.com/rizsotto/rprof): a single-process resource profiler, pinned
+# by release tag, baked into the base so the harness can profile bear-driver's
+# CPU/memory during a build (dogfood-metrics-collect). Built here in the
+# toolchain-carrying builder and installed into /opt/bear/bin so the final stage
+# inherits it on PATH with no Rust toolchain (multi-stage: copy just the
+# binary). It does not depend on Bear's sources, so it comes BEFORE
+# 'COPY . /work' and stays cached across Bear commits. scripts/install.sh only
+# mkdir -p's and installs files under PREFIX, so it leaves rprof in place.
+# rprof measures the single launched process and ignores its descendants,
+# so `rprof run -- bear -- <build>` profiles exactly bear-driver
+# (the `bear` entry script execs the driver; the compilers are descendants).
+ARG RPROF_REF=v1.1.1
+RUN git clone https://github.com/rizsotto/rprof /tmp/rprof \
+    && git -C /tmp/rprof checkout "${RPROF_REF}" \
+    && cargo build --release --manifest-path /tmp/rprof/Cargo.toml \
+    && mkdir -p /opt/bear/bin \
+    && install -m 755 /tmp/rprof/target/release/rprof /opt/bear/bin/rprof \
+    && rm -rf /tmp/rprof
+
 WORKDIR /work
 COPY . /work
 
@@ -44,27 +63,7 @@ RUN cargo build --release \
     && PREFIX=/opt/bear sh scripts/install.sh \
     && install -m 755 target/release/cdb-compare /opt/bear/bin/cdb-compare
 
-# rprof (github.com/rizsotto/rprof): a single-process resource profiler, pinned
-# by release tag, baked into the base so the harness can profile bear-driver's
-# CPU/memory during a build (dogfood-metrics-collect). Built here in the
-# toolchain-carrying builder and installed into /opt/bear/bin so the final stage
-# inherits it on PATH with no Rust toolchain (multi-stage: copy just the
-# binary). rprof measures the single launched process and ignores its
-# descendants, so `rprof run -- bear -- <build>` profiles exactly bear-driver
-# (the `bear` entry script execs the driver; the compilers are descendants).
-ARG RPROF_REF=v1.1.1
-RUN git clone https://github.com/rizsotto/rprof /tmp/rprof \
-    && git -C /tmp/rprof checkout "${RPROF_REF}" \
-    && cargo build --release --manifest-path /tmp/rprof/Cargo.toml \
-    && install -m 755 /tmp/rprof/target/release/rprof /opt/bear/bin/rprof \
-    && rm -rf /tmp/rprof
-
 FROM ${BASE_IMAGE} AS final
-
-# Copy the installed Bear tree and the comparator; no Rust toolchain here.
-COPY --from=builder /opt/bear /opt/bear
-
-ENV PATH=/opt/bear/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Clang tooling for the clang-consumer check (dogfood-clang-consumer): clang +
 # clang-tools-extra give clangd, clang-tidy, and clang itself. These are CONSUMER
@@ -77,6 +76,12 @@ ENV PATH=/opt/bear/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/
 RUN dnf -y install clang clang-tools-extra strace \
     && dnf -y clean all \
     && rm -rf /var/cache/dnf
+
+# Copy the installed Bear tree (with rprof) and the comparator; no Rust toolchain
+# here. Last, because it is the only layer that changes with every Bear commit.
+COPY --from=builder /opt/bear /opt/bear
+
+ENV PATH=/opt/bear/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Sanity: the entry script and driver must be present and runnable, rprof (the
 # metrics capability) must be on PATH, and the clang consumer (clang-tidy, for
