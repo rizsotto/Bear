@@ -1,515 +1,312 @@
 # Dogfooding harness specification
 
-This is the maintainer's reference for the harness under `tests/dogfooding/`:
-the `dogfood-*` contracts it satisfies, the rationale behind each check, and how
-to extend it. For running the harness, see `README.md`.
+The `dogfood-*` contracts on the harness under `tests/dogfooding/`: what each
+check does, its gate, and its known limits. For running the harness, the flags
+and the outcome table, see `README.md`.
 
 These are contracts on the TEST HARNESS, not on Bear, so they live here and NOT
-under `specs/requirements/` (which is reserved for Bear's own contracts).
+under `specs/requirements/`.
 
 Scope: non-automated, run by the maintainer at release time. Bear's installed
-release binaries are run against a real project inside a throwaway container, and
-the captured compilation database is validated. Sources and toolchain live only
-in the container, never in the repo or the devcontainer image (the
-host-orchestrated Podman model: the orchestrator is POSIX `sh` on the host,
-each target runs in a per-project throwaway container).
+release binaries are run against a real project inside a throwaway container,
+and the captured compilation database is validated. Sources and toolchain live
+only in the container, never in the repo or the devcontainer image. The
+orchestrator is POSIX `sh` on the host; each target runs in a per-project
+container.
 
 ## How the contracts are organized
 
-- **Run model** -- how a run is built and how outcomes are classified:
-  `dogfood-run-containerized`, `dogfood-fixed-paths`, `dogfood-pinned-target`,
-  `dogfood-preflight`, `dogfood-build-failure-taxonomy`.
-- **Per-target default validation** -- chosen by a `VALIDATION` selector in the
-  target's `config.env`: `golden` (zlib) or `oracle` (curl). `none` (ffmpeg,
-  kernel) means no default gate; the target is run only with an on-demand check.
-- **Check and append** -- `dogfood-check-append`, folded into every default
-  run and into `--invariants`, so every target gets it.
-- **On-demand checks** -- selected by flag, need no maintained baseline, run
-  against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
-  `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`): `dogfood-determinism`,
-  `dogfood-split`, `dogfood-parse-strace`, `dogfood-parse-sh`, `dogfood-remap`,
-  `dogfood-invariants`, `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
-  split, parse-strace and parse-sh) and skips the golden/oracle gate.
-- **Fault demonstrations** -- each check must demonstrably catch a fault:
-  `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
+- **Run model**: `dogfood-run-containerized`, `dogfood-fixed-paths`,
+  `dogfood-pinned-target`, `dogfood-preflight`, `dogfood-build-failure-taxonomy`.
+- **Default validation**, chosen by `VALIDATION` in `config.env`: `golden`
+  (zlib) or `oracle` (curl). `none` (ffmpeg, kernel, nasm, openmpi) means no
+  default gate; the target runs only with an on-demand check.
+- **Check and append**: `dogfood-check-append`, part of every default run and of
+  `--invariants`.
+- **On-demand checks**, selected by a flag, no maintained baseline:
+  `dogfood-determinism`, `dogfood-split`, `dogfood-parse-strace`,
+  `dogfood-parse-sh`, `dogfood-remap`, `dogfood-invariants`,
+  `dogfood-clang-consumer`. They are mutually exclusive, and each skips the
+  golden/oracle gate. Determinism, split, parse-strace and parse-sh build twice.
+- **Fault demonstrations**: `dogfood-injected-fault` (`selftest.sh`) and the
   in-container consumer fault demo.
-- **Metrics** -- `dogfood-metrics-collect`, an additive profiling modifier.
-- **Wrapper mechanism** -- `dogfood-wrapper`, a modifier that runs any mode
-  with the wrapper mechanism instead of preload.
+- **Modifiers**: `dogfood-metrics-collect`, `dogfood-wrapper`.
+- **Tools**: `dogfood-suite`, `dogfood-compare-labels`.
 
-All comparison, normalization, and gating is done by `cdb-compare` (package
-`bear-test-tools`), so the harness needs no `jq`. `run.sh` runs the copy that
-ships inside the target image (dogfood-run-containerized), so it needs no host
-binary and there is no glibc-mismatch risk from copying the image's dynamically
-linked comparator onto an arbitrary host. No evaluation runs on the host:
-the host orchestrates (`git archive`, `podman build/run/cp`) and reads the
-verdicts (exit codes, rc files, `OUTCOME:` and `summary:` lines) that
-container steps wrote. Entry counts are taken in the container too.
-
-Targets never call Bear themselves. `config.env` describes the build;
-`capture_cmd` in `internal/lib.sh` spells the capture command line for
-every mode. The other Bear calls are `check_append_post` in
-`lib.sh`, and the smoke step and the `--remap`
+All comparison, normalization and gating is done by `cdb-compare` (package
+`bear-test-tools`), so the harness needs no `jq`. Targets never call Bear
+themselves: `config.env` describes the build, and `capture_cmd` in
+`internal/lib.sh` spells the capture command line for every mode. The other Bear
+calls are `check_append_post` in `lib.sh`, the smoke step and the `--remap`
 `--set` in `run.sh`, so a CLI change touches those too.
 
 ## dogfood-run-containerized
 
-The suite builds a real project inside a throwaway container using the
-installed, release Bear binaries, leaving the repo working tree and the
-devcontainer image unmodified. A release/install build is required (not a debug
-tree) so `libexec.so` sits at the path the binary resolves via
-`INTERCEPT_LIBDIR`; a mismatch makes Bear run but capture nothing, so the
-harness verifies interception actually occurred (non-empty capture) before
-trusting a run.
+The suite builds a real project in a throwaway container with the installed
+release Bear, leaving the working tree and the devcontainer image unmodified. A
+release/install build is required so `libexec.so` sits where the binary resolves
+it (`INTERCEPT_LIBDIR`); a mismatch runs but captures nothing, so the harness
+checks that interception happened (non-empty capture) before trusting a run.
 
-Implementation: Bear is built inside the base image from `git archive HEAD`
-(committed files only) and installed with `scripts/install.sh` to `PREFIX=/opt/bear`
-(default `INTERCEPT_LIBDIR=lib`), giving the layout
-`/opt/bear/bin/bear` -> `/opt/bear/libexec/bear/bin/bear-driver` +
-`../lib/libexec.so`. The base carries no Rust toolchain (multi-stage build).
+Bear is built in the base image from `git archive HEAD` (committed files only)
+and installed with `scripts/install.sh` to `PREFIX=/opt/bear`. The base carries
+no Rust toolchain (multi-stage build). It also installs `/opt/bear/bin/cdb-compare`
+and `clang clang-tools-extra` (consumer tools, so in the final stage only).
 
-The comparator stays in the container model too. The base image also installs
-`/opt/bear/bin/cdb-compare`, and every host-side gate (golden, oracle,
-determinism, invariants, rebless) runs it there rather than on the host, via the
-`cdb_compare` helper in `lib.sh`: it `podman run`s the target image with the run
-directory bind-mounted read-only at `/results`, passing `/results/<file>` paths, and the
-report/exit code propagate back to the host. So `run.sh` needs no host
-`cdb-compare` (removing the copy-out fragility of a dynamically linked binary),
-and the comparison is the same version that shipped with the Bear under test.
-The golden compare stages the committed golden into the run directory first, so
-one read-only mount covers both sides; rebless captures `normalize`'s stdout on
-the host and installs it atomically. The in-container `sample` for the consumer
-already used this image binary.
+No evaluation runs on the host. Every gate runs `cdb-compare` through the
+`cdb_compare` helper in `lib.sh`: `podman run` of the target image with the run
+directory mounted read-only at `/results`. The comparator is then the version
+shipped with the Bear under test, with no glibc mismatch. The host reads only
+verdicts (exit codes, rc files, `OUTCOME:` and `summary:` lines). The golden is
+staged into the run directory first, so one mount covers both sides.
 
 ## dogfood-fixed-paths
 
-The build runs at fixed, well-known container paths so absolute paths in
-`directory` (and in arguments) do not vary between runs, making command lines
-reproducible and letting the golden check pass with little or no normalization.
-
-Implementation: zlib builds in-tree at the fixed path `/src` (its `./configure`
-has no usable out-of-tree mode). The config pins `SRC_DIR=/src`.
+The build runs at fixed container paths (zlib in-tree at `/src`; curl source
+`/src`, build `/build`), so absolute paths in `directory` and arguments do not
+vary and the raw multiset matches.
 
 ## dogfood-pinned-target
 
-A dogfooding configuration is (base image digest, target source revision,
-target build type); all are pinned so the golden stays stable. An unpinned base
-would let a package update change the compiler under a fixed golden; an unpinned
-build type would change the recorded flags. Release is the default build type.
-
-Implementation: `targets/zlib/config.env` pins the fedora:45 base by digest, the
-zlib 1.3.1 tarball by URL + sha256, and `BUILD_TYPE=Release`
-(`CFLAGS="-O3 -DNDEBUG"`).
+A configuration is (base image digest, target source revision, build type), all
+pinned, so goldens stay stable. `config.env` pins the base by digest, the source
+by URL + sha256, and `BUILD_TYPE=Release`.
 
 ## dogfood-preflight
 
-Before launching any container, the suite verifies free disk against a
-per-target minimum, that the pinned image digest is present/pullable, and that
-the image carries a working Bear (the non-empty-capture check). It exits
-non-zero with a clear diagnostic on any failure, so a run never starts only to
-leave a torn scratch behind.
-
-Implementation: `run.sh` step 1 checks free disk on the podman graphroot
-(`podman info` + `df -Pk`) against `MIN_FREE_KIB` and resolves/pulls the pinned
-digest; step 4 runs a trivial `bear -- gcc -c` and asserts the capture is
-non-empty before the real build.
+Before any container, the suite checks free disk on the podman graphroot against
+`MIN_FREE_KIB`, that the pinned digest is present or pullable, and (smoke step)
+that `bear -- gcc -c` gives a non-empty capture. The smoke step also checks that
+Bear reads the intended configuration: the file named by `--config`/`-c` in
+`BEAR_ARGS`, and no file when there is no such option. Any failure is ERROR.
 
 ## dogfood-build-failure-taxonomy
 
-The harness distinguishes a target build failure (network, source fetch, OOM,
-missing target dep, configure/make error) from a Bear/harness failure, and
-reports them as distinct outcomes. A target build that fails for its own reasons
-is "inconclusive", not a Bear regression.
+A target build that fails for its own reasons is not a Bear regression.
+`run.sh` prints one final `OUTCOME:` line:
 
-Implementation: four outcomes with distinct exit codes -
-`PASS=0`, `FAIL=1` (golden regression, or oracle matched-TU divergence),
-`INCONCLUSIVE=2` (target build failed for its own reasons: target image build,
-configure/make), `ERROR=3` (harness or Bear-infra: podman missing, disk/digest
-preflight, base or target image build, empty capture, an oracle that matched 0
-TUs). `run.sh` prints one final `OUTCOME:` status line.
+- `PASS=0`
+- `FAIL=1`: golden regression, oracle matched-TU divergence, or a failed check
+- `INCONCLUSIVE=2`: the target build failed (image build, configure, make)
+- `ERROR=3`: harness or infra failure (podman missing, preflight, base image,
+  empty capture, an oracle that matched 0 TUs, a comparator that did not run)
 
 ## dogfood-golden-regression
 
-For the pinned target, the suite compares Bear's output against a tracked golden
-using `cdb-compare compare` (order-independent multiset equivalence) and flags
-any change. The golden is a frozen, full normalized compilation database emitted
-with `cdb-compare normalize --sort`, committed under `tests/dogfooding/goldens/`
-(NOT under the git-ignored `results/`). The comparison binary is reused as-is; no
-hash-manifest tooling is added. The golden is a change-detector, not an
-independent proof of correctness.
-
-Implementation: `goldens/zlib/compile_commands.json` is the frozen golden; the
-gate is `cdb-compare compare <golden> <fresh>` run in the target image (via
-`cdb_compare`, dogfood-run-containerized), with the golden staged into the run
-directory so one read-only mount covers both sides. No normalization flags are
-used (same pinned image + fixed `/src` => raw multiset matches); if a benign
-compiler-path diff ever appears, add `--substitute-compiler cc` to both the
-bless and the check, consistently.
+For a golden target, Bear's output is compared with a tracked golden by
+`cdb-compare compare <golden> <fresh>` (order-independent multiset
+equivalence). The golden is a full database written by
+`cdb-compare normalize --sort`, committed under `goldens/<target>/`. It is a
+change detector, not proof of correctness. No normalization flags are used. If a
+benign compiler-path diff appears, add `--substitute-compiler cc` to both the
+bless and the check.
 
 ## dogfood-golden-rebless
 
-There is a documented, deliberate procedure to regenerate the golden when a
-behavior change is intentional, so re-blessing is explicit and reviewable rather
-than automatic.
-
-Implementation: `run.sh --rebless <target>` runs the full pipeline, then instead
-of gating runs `cdb-compare normalize --sort <fresh>` in the target image (via
-`cdb_compare`), captures its stdout on the host, and installs it atomically at
-the golden path, reporting "reblessed" for the maintainer to review and commit.
-See README.md for the maintainer-facing procedure.
+`run.sh --rebless <target>` runs the pipeline, then instead of gating writes
+`cdb-compare normalize --sort <fresh>` atomically to the golden path, for the
+maintainer to review and commit. It is rejected for oracle targets and with any
+on-demand check. A rebless skips check-append.
 
 ## dogfood-oracle-cmake
 
-For a CMake-native target, the suite compares Bear's output against the database
-CMake itself emits (`CMAKE_EXPORT_COMPILE_COMMANDS=ON`), scoped to the
-intersection of translation units. The check passes when matched TUs have
-equivalent flags under normalization. Entries present in only one database are
-logged as "extras", never failures: CMake lists configured TUs with
-configure-time flags, while Bear records the actual make-time command, so a
-whole-database equality would be pure noise. The oracle renews itself when the
-target updates; no hand-maintained baseline. The oracle target is curl (CMake-
-native, small); zlib stays the golden target (autotools).
+For a CMake target (curl), Bear's output is compared with the database CMake
+emits (`CMAKE_EXPORT_COMPILE_COMMANDS=ON`), over the intersection of TUs. Entries
+in only one database are reported as extras, never failures: CMake lists
+configured TUs with configure-time flags, Bear records the actual command. The
+oracle renews itself; there is no baseline.
 
-Implementation: `targets/curl/config.env` sets `VALIDATION=oracle` and pins the
-fedora:45 base by digest, curl 8.11.1 by URL + sha256, and `BUILD_TYPE=Release`.
-The in-container command (dogfood-fixed-paths) configures out-of-tree (source
-`/src`, build `/build`) with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and the
-optional dependencies turned off (no TLS/nghttp2/zlib/zstd/brotli/psl/idn/ssh/
-ldap), so curl builds with just cmake+gcc+make. The CMake *configure* step is
-NOT wrapped by Bear (it is not a compile); only `cmake --build` is, so Bear's
-capture lands at `/out/compile_commands.json` and CMake's reference database is
-copied to `/out/oracle.json`. Both are pulled out with `podman cp`.
-
-The comparison is done entirely by the image's `cdb-compare` (via `cdb_compare`)
-- no allow-list file, no shell JSON surgery:
+Only `cmake --build` runs under Bear; the configure step does not. Bear's
+capture is `/out/compile_commands.json`, CMake's is copied to `/out/oracle.json`
+by `TARGET_FINISH_CMD`. The gate:
 
 ```sh
 cdb-compare compare --intersection --substitute-compiler cc \
     --output-from-o --drop-dependency-flags  <bear.json> <cmake.json>
 ```
 
-`tests/tools/SPEC.md` documents what each flag does; the reason each is needed
-*here* is:
+Flag semantics are in `tests/tools/SPEC.md`. Why each is needed here:
 
-- `--output-from-o` - Bear encodes `output` relative to `directory` and CMake
-  relative to the build root, so TUs must match by source plus the absolute
-  object path rather than the raw `output` string; it also keeps a source
-  compiled into several targets (shared lib, tool) distinct.
-- `--drop-dependency-flags` - the make-time compile carries the `-M*` depfile
-  flags and CMake's configure-time export omits them (see
-  dogfood-divergence-report); they touch only the `.d` side-file.
-- `--substitute-compiler cc` - absorbs any compiler-driver path difference
-  between the two producers.
-- `--intersection` - gates on the `differing` set alone, and its non-vacuity
-  clause turns a comparison that matched 0 TUs into a failure rather than a green
-  no-op.
+- `--output-from-o`: Bear writes `output` relative to `directory`, CMake
+  relative to the build root, so TUs match by source plus absolute object path.
+  It also keeps a source built into several targets distinct.
+- `--drop-dependency-flags`: the make-time compile has the `-M*` depfile flags,
+  CMake's export does not. They only affect the `.d` side-file.
+- `--substitute-compiler cc`: absorbs compiler-driver path differences.
+- `--intersection`: gates on `differing` alone; its non-vacuity clause turns a
+  0-TU match into a failure.
 
-Exit 0 = matched TUs equivalent (PASS); exit 1 = a real matched-TU divergence
-(FAIL).
+Exit 0 is PASS, 1 is FAIL. `run.sh` writes the full report to
+`oracle-report.txt` and `oracle-compare.json` under `results/<target>/<label>/`.
 
 ## dogfood-divergence-report
 
-The Bear-only and CMake-only "extras" are reported for review, never a failure.
-On the pinned build there are 0 Bear-only and ~156 CMake-only extras (CMake
-lists every configured TU, including ones a given build target does not actually
-compile).
-
-The one known-benign argument difference on matched TUs - the dependency-file
-generation flags (`-MD`/`-MMD`/`-MP` and the argument-consuming
-`-MF`/`-MT`/`-MQ`/`-MJ`) - is removed by `cdb-compare --drop-dependency-flags`
-before the gate. These flags only control the build system's `.d` side-file,
-never the object or how a Clang tool parses the TU, so dropping them is a tested,
-documented operation of the comparator rather than a hand-maintained shell
-allow-list. On the pinned curl build this group is the ENTIRE matched-but-
-differing set (221/221 TUs); with it dropped, `differing` is empty and the gate
-passes. `run.sh` writes the comparator's full report (its extras lists plus a
-`summary:` line) to `results/<target>/<label>/oracle-report.txt`, with a
-machine-readable `oracle-compare.json` alongside. There is no rebless for oracle
-targets - the oracle is self-renewing, so `--rebless` is rejected for them.
-
-If a future oracle target exhibits a different benign argument difference that
-`--drop-dependency-flags` does not cover, extend the comparator with a tested
-rule rather than reintroducing a shell allow-list - the comparison logic stays
-in one unit-tested place (see "Extending cdb-compare" below).
+Bear-only and CMake-only extras are reported for review, never a failure. The
+known benign difference on matched TUs is the dependency-file flags, removed by
+`--drop-dependency-flags`. If another benign difference appears, extend the
+comparator with a tested rule (see "Extending cdb-compare"), never a shell
+allow-list.
 
 ## dogfood-determinism
 
-The suite can run the same target twice and assert Bear's two outputs are
-equivalent under `cdb-compare`. Any difference indicates non-determinism or a
-race in Bear itself; the build is its own reference, no golden and no oracle
-required. This is target-agnostic: it runs for any target, golden or oracle.
+Run the target twice in two fresh containers off the same image and compare the
+two captures with `cdb-compare compare` (no normalization: fixed paths make
+them equal, and the compare is order-independent). A difference means Bear is
+non-deterministic or racy. Any target, golden or oracle.
 
-Implementation: `run.sh --determinism <target>` runs the shared preflight, base
-+ target image builds, and the non-empty-capture smoke (exactly as a normal
-run), then runs the target build TWICE in two distinct fresh throwaway
-containers off the same pinned image (`build_and_capture` in `lib.sh`, invoked
-once per container - the same body the normal single-run path uses, so the
-build-failure taxonomy is identical), and compares the two captures with
-`cdb-compare compare <run1> <run2>` (via `cdb_compare`, in the target image). NO
-normalization flags are used: the fixed
-build paths (`/src`, `/build`) make the two captures multiset-equivalent at the
-source, and `cdb-compare` is order-independent, so build parallelism does not
-matter. The golden/oracle gate is SKIPPED entirely (determinism is its own
-check). `--determinism` with `--rebless` is rejected (ERROR: no golden is
-involved); `--inject-fault` outside `--determinism` is likewise an ERROR.
+PASS if equal. FAIL if they differ (diff in `determinism-diff.txt` and `.json`).
+A build failure is INCONCLUSIVE; infra or empty capture is ERROR. Captures are
+`compile_commands.run1.json` and `compile_commands.run2.json`. `--determinism`
+with `--rebless` is ERROR.
 
-Outcome (reusing the existing taxonomy): both captures equivalent => PASS;
-captures differ => FAIL (real Bear non-determinism / a race), with the
-`cdb-compare compare` diff saved to `results/<target>/<label>/determinism-diff.txt`
-(and `.json`); either build failing for its own reasons => INCONCLUSIVE;
-podman/infra/empty-capture => ERROR. Both captures
-are written as `compile_commands.run1.json` and `compile_commands.run2.json`.
-Determinism is verified on both zlib and curl.
-
-Self-test (the check must demonstrably catch a fault):
-`run.sh --determinism --inject-fault <target>` perturbs the SECOND build with an
-extra compiler flag so the two builds legitimately diverge, and the check is
-shown to FAIL. The fault is injected as a real, different second build, NOT by
-editing captured JSON by hand: `run.sh` passes a non-empty `INJECT_CFLAGS` (an
-extra `-D...` macro) into the second container only, and each target's
-`config.env` threads `${INJECT_CFLAGS:-}` into that build's compiler flags
-(`CFLAGS` for zlib's configure, `CMAKE_C_FLAGS` for curl's cmake). On a normal
-run and on determinism run 1 the value is empty, a no-op. The FAIL run's
-`determinism-diff.txt` shows the injected flag present in run 2's arguments and
-absent in run 1's. Both directions are verified for zlib and curl.
-
-Scope boundary: the DROPPED, DUPLICATED, and CORRUPTED-ENTRY faults are NOT
-determinism's territory - they belong to `dogfood-invariants`
-(dropped/duplicated/empty-arguments/blank `directory`), specified below. Determinism's own fault model is a divergent
-second build, which is exactly what `--inject-fault` exercises.
+`--inject-fault` (only with `--determinism`, else ERROR) shows the check can
+fail. It gives the SECOND container a non-empty `INJECT_CFLAGS` (an extra `-D...`
+macro) that each target's `config.env` threads into its compiler flags
+(`${INJECT_CFLAGS:-}`). It is a real, different build, not hand-edited JSON.
+Dropped, duplicated and corrupted entries are not determinism's job; they belong
+to `dogfood-invariants`.
 
 ## dogfood-split
 
-Requirement `input-events-format`: recording a build with `bear intercept` and
-turning the events into a database with `bear rewrite` gives the same database
-as combined mode. `--split` builds the target twice in two fresh containers off
-the same image, once in combined mode and once with intercept then rewrite
-(`capture_cmd split`), and compares the two captures with no normalization. It
-shares the two-run machinery with dogfood-determinism (`two_runs_compare`).
+Requirement `input-events-format`: `bear intercept` then `bear rewrite` gives
+the same database as combined mode. `--split` builds the target in two fresh
+containers, combined and intercept-then-rewrite (`capture_cmd split`), and
+compares with no normalization (`two_runs_compare`, shared with determinism).
 
-PASS iff equivalent. FAIL = the two paths disagree, or `bear rewrite` exited
-non-zero on the events (its exit code is recorded in `/out/verb_rc`, so a
-failing Bear verb is told apart from a failing build, which stays
+PASS if equal. FAIL if they differ or `bear rewrite` exits non-zero
+(`/out/verb_rc`, which tells a failing verb from a failing build, which stays
 INCONCLUSIVE). Artifact: `split-diff.txt`.
 
-Known limit, from the requirement: a build that deletes a source or response
-file after compiling it can make the two differ, since rewrite reads the file
-system later. Record such a target here rather than allow-listing it.
+Known limit: a build that deletes a source or response file after compiling it
+can make the two differ, since rewrite reads the file system later. Record such
+a target here rather than allow-list it.
 
 ## dogfood-parse-strace
 
-Requirement `input-strace-log`: Bear builds the database from the log of
-`strace -f`. `--parse-strace` builds the target twice in two fresh containers off the
-same image: once in combined mode, once under the man page's strace recipe
-(`strace -f -v -s 65535 -y -o /out/build.strace -e
-trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork`) followed by
-`bear parse strace` on the log, in the same working directory
-(`capture_cmd parse-strace`). The two captures are compared with no normalization,
-through `two_runs_compare`. strace runs under rootless Podman's default
-seccomp profile; no extra capability is needed.
+Requirement `input-strace-log`: `--parse-strace` builds once in combined mode
+and once under the man page's recipe (`strace -f -v -s 65535 -y -o
+/out/build.strace -e trace=execve,execveat,chdir,fchdir,clone,clone3,fork,vfork`)
+followed by `bear parse strace` on the log in the same working directory
+(`capture_cmd parse-strace`). Compared with no normalization. strace needs no
+extra capability under rootless Podman.
 
-PASS iff equivalent. FAIL = they disagree, or `bear parse strace` exited
-non-zero (`/out/verb_rc`). A build that fails under strace is INCONCLUSIVE.
-Artifact: `parse-strace-diff.txt`.
-
-If a target shows a real, documented difference (strace cutting a long
-environment variable, say), record it here and add a named normalization to
-`cdb-compare`; never an allow-list.
+PASS if equal. FAIL if they differ or `bear parse strace` exits non-zero. A
+build that fails under strace is INCONCLUSIVE. Artifact: `parse-strace-diff.txt`.
+A real, documented difference gets a named normalization in `cdb-compare`, never
+an allow-list.
 
 ## dogfood-parse-sh
 
-Requirement `input-shell-text`: Bear builds the database from a dry run's
-shell text. `--parse-sh` (targets that set `PARSE_SH_CMD`, a dry run of their
-build: zlib and ffmpeg use `make -nw`) builds once in combined mode and, in a
-second fresh container, runs the dry run and reads its output with
-`bear parse sh` (`capture_cmd parse-sh`); nothing is compiled there. The two
-captures go through `two_runs_compare`.
+Requirement `input-shell-text`: `--parse-sh` needs `PARSE_SH_CMD` in `config.env`
+(a dry run of the build: zlib and ffmpeg use `make -nw`). It builds once in
+combined mode, and in a second container runs the dry run and reads it with
+`bear parse sh` (`capture_cmd parse-sh`); nothing is compiled there.
 
-One named normalization, `--substitute-compiler cc`: parse sh keeps a bare
-compiler name as written ("Bare names stay bare", input-shell-text), where
-combined mode records the path that was executed. Everything else must match.
-PASS iff equivalent; FAIL = they differ, or `bear parse sh` exited non-zero
-(`/out/verb_rc`). Artifact: `parse-sh-diff.txt`.
-
-On 2026-12-22: zlib 17 and ffmpeg 1945 entries, equivalent.
+One normalization, `--substitute-compiler cc`: parse sh keeps a bare compiler
+name as written, combined mode records the executed path. PASS if equal. FAIL if
+they differ or `bear parse sh` exits non-zero. Artifact: `parse-sh-diff.txt`.
 
 ## dogfood-remap
 
-The Docker recipe (requirement `output-path-format`, path remapping): build in
-one place, use the database in another. `--remap[=N]` (targets that set
-`REMAP_FROM` and `REMAP_TO`: zlib, `/src` to `/work`) captures in combined
-mode with `--set 'entry.paths.remap=[{from: REMAP_FROM, to: REMAP_TO}]'` (so
-`--set` is exercised too). In the same container it then:
+Requirement `output-path-format` (path remapping): build in one place, use the
+database in another. `--remap[=N]` needs `REMAP_FROM` and `REMAP_TO` (zlib: `/src`
+to `/work`). It captures with `--set 'entry.paths.remap=[{from: REMAP_FROM, to:
+REMAP_TO}]'`, then in the same container:
 
-1. counts JSON strings in the capture that are `REMAP_FROM` or start with
-   `REMAP_FROM/` (`directory`, `file`, `output`, and the source and output in
-   the arguments; `grep` in the container); any => FAIL. Flags like
-   `-I/src/...` are not remapped by design and not counted;
-2. moves the tree from `REMAP_FROM` to `REMAP_TO`, so the old paths are gone;
-3. runs the clang-consumer loop (dogfood-clang-consumer) on up to N sampled
-   entries (default 20) at the new place. Its verdict maps as in `--consumer`.
+1. counts JSON strings equal to `REMAP_FROM` or starting with `REMAP_FROM/`;
+   any is FAIL. Flags like `-I/src/...` are not remapped, by design, and not
+   counted;
+2. moves the tree from `REMAP_FROM` to `REMAP_TO`;
+3. runs the consumer loop (dogfood-clang-consumer) on up to N entries (default
+   20) at the new place, with the same verdict mapping as `--consumer`.
 
-Remap does not touch `-I` and similar flags, by design. A target whose flags
-hold absolute include paths under `REMAP_FROM` would fail step 3 by design,
-so the mode is opt-in per target; zlib's include paths are relative.
-
-On 2026-12-22: zlib, 17 entries, no `/src` left, 17/17 verified at `/work`.
+Because `-I` flags are not remapped, a target with absolute include paths under
+`REMAP_FROM` would fail step 3. So the mode is opt-in per target.
 
 ## dogfood-invariants
 
-For any target, the suite asserts structural invariants on Bear's single
-capture: every entry has non-empty `arguments`, every entry has a non-empty
-`directory` (a `cd ""` consumer lands in
-the wrong tree), there are no TRUE duplicates (identical `file` + `output` +
-normalized `arguments` - a source compiled into different outputs with different
-flags is legitimate, not a duplicate), and the entry count is within a configured
-tolerance of the number of object files the build produced. Each invariant is
-independently reported. No golden, no oracle, no maintained baseline.
+Structural checks on one capture, with no golden or oracle: every entry has
+non-empty `arguments` and non-empty `directory`; there are no TRUE duplicates
+(same `file` + `output` + normalized `arguments`; one source built into
+different outputs is legitimate); and the entry count is within a tolerance of
+the number of objects the build produced. Each is reported separately.
 
-Implementation: `run.sh --invariants <target>` runs the shared preflight, image
-builds, and smoke, builds+captures once (`build_and_capture`), then gates on the
-exit code of one in-image `cdb-compare invariants --drop-dependency-flags
---expected-objects <N> --tolerance <PCT> --format human <capture>` (via
-`cdb_compare`). The whole
-structural check - non-empty-arguments, non-empty-directory, no-true-duplicates,
-and the entry-count band - lives in the unit-tested comparator (defined in
-`tests/tools/SPEC.md`); the harness only supplies `<N>` and `<PCT>` and gates
-the exit code (no JSON parsed in shell).
-Exit 0 => PASS; exit 1 => FAIL (Bear produced a malformed CDB); a non-1 error or
-a build/infra failure maps to ERROR/INCONCLUSIVE via `build_and_capture`. The
-human report is saved to `results/<target>/<label>/invariants-report.txt`.
+`--invariants` builds once, then gates on the exit code of one in-image
+`cdb-compare invariants --drop-dependency-flags --expected-objects <N>
+--tolerance <PCT> --format human <capture>`. The checks live in the unit-tested
+comparator (`tests/tools/SPEC.md`); the harness only supplies `<N>` and `<PCT>`.
+Exit 0 is PASS, 1 is FAIL (malformed database). The report is
+`invariants-report.txt`.
 
-The object count `<N>` is taken IN the container before teardown, by a
-per-target `OBJECT_COUNT_CMD` (config.env) written to `/out/object_count` and
-pulled out. The instrument is per-target because "objects produced" is not
-always "*.o files still on disk":
+`<N>` is counted in the container before teardown by the per-target
+`OBJECT_COUNT_CMD` (written to `/out/object_count`), and `<PCT>` is
+`OBJECT_TOLERANCE_PCT`. The count must be build-system-native and independent of
+Bear and of cleanup. The default is `find $OBJECTS_DIR -name '*.o' | wc -l`
+(exact for curl, ffmpeg). Overrides:
 
-- curl / ffmpeg leave every object on disk, so the default
-  `find $OBJECTS_DIR -name '*.o' | wc -l` is exact;
-- zlib's in-tree `make` compiles each library source twice (static + PIC) and
-  DELETES the PIC objects at link time (19 survive, 34 produced). Bear's
-  default duplicate key `[directory, file]` (since 0c5f95ff, 4.1.5) keeps one
-  entry per source, so zlib counts the distinct sources in make's OWN
-  dependency graph (`make -Bn`): 17;
-- the kernel aggregates objects into built-in.a / linked .o (a `find`
-  overcounts) AND a `make -Bn` dry-run does not enumerate its recursive compiles
-  (it counts ~0), so it counts Kbuild's per-compile `.foo.o.cmd` files instead.
+- zlib compiles each library source twice (static and PIC) and deletes the PIC
+  objects. Bear's default duplicate key `[directory, file]` keeps one entry per
+  source, so zlib counts the distinct sources in `make -Bn`.
+- the kernel aggregates objects (a `find` overcounts) and `make -Bn` does not
+  expand its recursive compiles, so it counts Kbuild's `.foo.o.cmd` files.
 
-All are build-system-native, cleanup-independent, Bear-independent. `<PCT>` is
-the per-target `OBJECT_TOLERANCE_PCT`.
-
-Graceful degradation: the entry-count cross-check is opt-in and must never block
-the always-on structural checks. If `OBJECT_COUNT_CMD` cannot produce a number
-(0 / empty), `run.sh` warns and runs `cdb-compare invariants` WITHOUT
-`--expected-objects` (entry-count skipped), still gating on non-empty-arguments,
-non-empty-directory, and no-true-duplicates. A target whose independent object
-count is genuinely hard still gets the structural invariants.
-
-Scale: validated on two larger gate-less (`VALIDATION=none`) targets - ffmpeg
-(~1945 TUs, exact: entries == objects == 1945) and the Linux kernel (x86_64
-defconfig, ~3000 TUs: Kbuild `.cmd` count 2991 vs entries 3004, a 0.4% match).
-The entry-count band is thus a real coverage cross-check at scale (did Bear
-capture ~every compile?), not just a small-target nicety; entries == objects
-exactly on zlib (17 sources) and curl (221). The kernel run also proves Bear stays
-deterministic and its process-tree teardown holds under a high-`-j` build.
+Graceful degradation: the entry-count check is opt-in and never blocks the
+others. If `OBJECT_COUNT_CMD` yields 0 or empty, `run.sh` warns and runs without
+`--expected-objects`.
 
 ## dogfood-clang-consumer
 
-Feed a sample of the captured database to a REAL clang-tooling consumer over the
-recorded entries, IN-container, and assert the tool accepts each. This is the
-only check that validates the database WORKS in the tool it exists for -
-catching a structurally-valid but semantically-broken DB (a wrong/missing `-I`,
-a dropped `-x`, a missing sysroot) that the structural invariants miss. It reuses `cdb-compare sample`
-(`/opt/bear/bin/cdb-compare sample <capture> --count N --build-dir <BUILD_DIR>`;
-build-dir-aware ranking is defined in `tests/tools/SPEC.md`; `BUILD_DIR` comes
-from config.env) and categorizes OK / FAIL / INCONCLUSIVE, non-vacuous (an all-inconclusive or empty
-sample is INCONCLUSIVE, never a vacuous PASS).
+Feed a sample of the capture to a real clang-tooling consumer and assert it
+accepts each entry. This is the only check that the database WORKS in the tool it
+exists for; it catches a valid but broken database (a wrong or missing `-I`, a
+dropped `-x`) that the structural checks miss. Non-vacuous: an empty or
+all-inconclusive sample is INCONCLUSIVE, never PASS.
 
-Implementation: `run.sh --consumer[=N] <target>` (default N=20; also `--consumer
-N`) runs the shared pipeline, builds+captures once, and runs the consumer INSIDE
-the build container as part of the same `podman run` - the recorded sources and
-generated headers exist there only before teardown, AND the clang tooling lives
-in the image (the host has no clang). The consumer loop is one POSIX function
-(`consumer-loop.sh`) read into the in-container script. It is
-additive/standalone: mutually exclusive with the other check modes, allowed on `VALIDATION=none` targets, and
-gated on an in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-
-The consumer (chosen empirically, not guessed - the targets build with GCC, so
-clang tooling must consume a gcc-built database) is:
+`--consumer[=N]` (default N=20) builds once and runs the consumer INSIDE the
+build container, because sources and generated headers exist only before
+teardown and clang lives in the image. It samples with `cdb-compare sample
+<capture> --count N --build-dir <BUILD_DIR>` (ranking in `tests/tools/SPEC.md`),
+and the loop is `internal/consumer-loop.sh`. It is allowed on `VALIDATION=none`
+targets. The consumer is:
 
 ```sh
 clang-tidy --checks='-*,bugprone-assert-side-effect' --allow-no-checks \
-    -p <cdb-dir> <file>
+    --extra-arg=-Wno-error -p <cdb-dir> <file>
 ```
 
-clang-tidy reads the gcc-recorded command from the CDB at `-p <cdb-dir>` and
-mangles the driver-incompatible flags itself (dropping GCC-only flags clang does
-not know) - that cross-compiler consumption is precisely what the check
-validates. A single real check forces a full front-end parse (with NO check
-enabled clang-tidy short-circuits and never parses, so the gate would be
-vacuous); `--allow-no-checks` keeps the run from erroring should that check name
-disappear from a future clang-tools. `clangd --check` was rejected as the
-consumer: it runs clangd's INTERNAL tweak/refactoring self-tests over the TU and
-reports their failures as "N errors" with a non-zero exit even when the AST built
-perfectly (every curl TU "built the AST" yet reported up to 60 such bogus
-errors), making its exit code useless as a database-validity signal. clang-tidy
-with no lint check does a pure parse, so the only `error:` diagnostics are
-genuine front-end errors. The consumer also passes `--extra-arg=-Wno-error`: a
-recorded `-Werror` (the kernel's `CONFIG_WERROR=y`) would promote clang-only
-warnings on a gcc-clean TU to errors, which says nothing about the database.
+- clang-tidy reads the gcc-recorded command from the database and adjusts
+  GCC-only flags itself; that cross-compiler use is what is validated.
+- One real check forces a full parse; with no check clang-tidy never parses and
+  the gate would be vacuous. `--allow-no-checks` guards against the check name
+  disappearing.
+- `clangd --check` is not used: its own tweak self-tests give errors and a
+  non-zero exit on a TU whose AST built fine.
+- `-Wno-error` stops a recorded `-Werror` from turning clang-only warnings into
+  errors.
 
-Categorization (keyed on clang-tidy's `error:` diagnostics):
+Categories, keyed on `error:` diagnostics:
 
-- **OK** - zero `error:` diagnostics: clang-tidy parsed the TU and built the AST
-  from Bear's recorded command. Warnings are expected on a gcc TU under clang and
-  are NOT a defect.
-- **FAIL** - one or more `error:` diagnostics, INCLUDING a not-found `#include`.
-  This relies on the loop's premise: the consumer runs in the LIVE post-build
-  container, so every header the build saw (source-tree AND generated) is still
-  on disk. A "file not found" therefore is NOT a generated-header-gone artifact
-  (that only happens after teardown); it means Bear's recorded include paths do
-  not let the tool find a header the build found - the wrong/missing-`-I` defect
-  the check exists for.
-- **INCONCLUSIVE** - the TU source itself is no longer on disk (the one genuine
-  missing-input case, since a TU source, unlike a header, can be a generated
-  file). Kept narrow so the not-found-header FAIL signal is not diluted.
+- **OK**: no errors. Warnings are expected and not a defect.
+- **FAIL**: one or more errors, including a missing `#include`. The loop runs in
+  the live post-build container, so every header the build saw is still there; a
+  not-found header means the recorded `-I` paths are wrong.
+- **INCONCLUSIVE**: the TU source itself is gone (a generated source). Kept
+  narrow so the not-found FAIL stays sharp.
 
-Gate (non-vacuity, mirroring the oracle): any FAIL => FAIL; all OK
-(inconclusive allowed) => PASS; EVERY sampled entry inconclusive (nothing
-consumed) => INCONCLUSIVE. The tally and any rejected entries are written to
-`results/<target>/<label>/consumer_result`, the return code to `consumer_rc`,
-both pulled out and gated on without parsing JSON.
+Gate: any FAIL is FAIL; all OK (some inconclusive allowed) is PASS; every entry
+inconclusive is INCONCLUSIVE. The tally is in `consumer_result`, the code in
+`consumer_rc`.
 
-Signal quality on a gcc-built target: meaningful, not noise-dominated. On the
-pinned curl build all 20 sampled entries come back OK (`ok=20 fail=0
-inconclusive=0`): clang-tidy consumes the gcc-recorded database cleanly, parses
-every TU without error, and only the deliberate fault flips a verdict. The
-build-dir-aware sampler (`--build-dir <BUILD_DIR>`) avoids generated-header-heavy
-TUs, which keeps good entries from tripping the not-found FAIL.
-
-Boundary to scrutinize (the OK<->FAIL line): because a not-found header is FAIL,
-a future target whose sampled TUs legitimately depend on a generated header the
-build CLEANS before this loop runs would false-FAIL. That does not happen for
-curl/zlib (the build leaves its tree intact and the sampler prefers source-tree
-TUs); it is the honest trade - keeping not-found as INCONCLUSIVE would have
-masked the very wrong-`-I` defect the check is for. If such a target appears,
-narrow the FAIL rule to "not-found header NOT reachable from a build-dir
-include", rather than blanket-INCONCLUSIVE-ing not-found.
-
-Image requirement: the base image installs `clang clang-tools-extra` in its final
-stage (a CONSUMER tool, like `cdb-compare`, NOT a toolchain - so it goes in the
-final stage, not the toolchain-only builder), with a `clang-tidy --version` sanity
-in the final stage. Every per-target image layers on this base, so the check needs
-no per-target change; `BUILD_DIR` from config.env (reused as the sampler's
-`--build-dir`) is the only per-target input.
+Limit: a target that cleans a generated header the sampled TUs need before the
+loop would false-FAIL. If one appears, narrow FAIL to a not-found header that is
+not reachable from a build-dir include; do not blanket-INCONCLUSIVE not-found.
 
 ### Consumer fault demonstration
 
-The check must catch a deliberately broken entry: a stripped `-I` the tool then
-rejects. Unlike the fixtures in `selftest.sh`, this demo MUST run where clang exists - IN the build container -
-because the host has no compiler. It is a small, clearly-labeled in-container
-one-off, `consumer-fault-demo.sh`, run by the maintainer against the curl target
-image:
+The check must catch a broken entry. This demo must run where clang is, in the
+build container, so it is separate from `selftest.sh`. The maintainer runs
+`internal/consumer-fault-demo.sh` in the curl image with `consumer-loop.sh`
+mounted:
 
 ```sh
 podman run --rm --systemd=always \
@@ -518,181 +315,140 @@ podman run --rm --systemd=always \
     bear-dogfood-curl:<sha> sh /demo.sh
 ```
 
-It builds curl (so the capture, sources, and headers exist), takes a KNOWN-GOOD
-entry the consumer accepts (`altsvc.c` => OK), strips the `-I/src*` flags that
-TU needs to find `curl/system.h`, and shows the SAME shipped `consumer_cdb`
-function now reports FAIL for that entry. No JSON is hand-edited beyond removing
-the one include group; the fault is a real, broken database entry. The demo
-exits 0 iff the good entry was OK (rc 0) and the broken entry was caught (rc 1):
-
-```
-good: rc=0 (ok=1 fail=0 inconclusive=0)
-bad:  rc=1 (ok=0 fail=1 inconclusive=0)
-  diag: /src/lib/curl_setup.h:330:10: error: 'curl/system.h' file not found
-DEMO PASSED
-```
+It builds curl, takes a known-good entry (OK), strips the `-I/src*` flags the TU
+needs, and shows the same `consumer_cdb` function now reports FAIL. It exits 0
+iff the good entry was OK (rc 0) and the broken one was caught (rc 1).
 
 ## dogfood-check-append
 
-Bear 5.0 appends to an existing database by default, so the second `make` is
-the case every user hits. This test runs in the same container as the capture,
-right after it, while the tree is still there, in every default (golden,
-oracle) run and in `--invariants`. A rebless skips it.
+Bear 5.0 appends to an existing database by default, so the second `make` is the
+case every user hits. The test runs in the capture's container, right after it,
+in every default run and in `--invariants`. All steps work on copies; the main
+gate reads the first capture.
 
-1. `bear check` on the fresh database must report no findings. Requirement
-   `cli-check-database`: a database Bear just wrote, with every source present,
-   has none. Since `check` means "would rewrite change this database", this also
-   covers rewrite idempotence on a real capture.
-2. A no-op rebuild, appending to a copy of the capture, must leave it
-   equivalent (`output-append`: nothing is lost on a rerun).
-3. Drop the first entry from a copy of the capture (`cdb-compare` must see the
-   copy differ, else ERROR), touch that entry's source, rebuild, appending to
-   the copy: the entry's `output` must be newer than a marker taken before the
-   rebuild (otherwise the step tested nothing and is INCONCLUSIVE, whatever the
-   comparison says, since the dropped entry then stays missing), and the copy
-   must be equivalent to the capture again. Bear must add the recompiled
-   entry back to a database that lacks it (`output-append`); a Bear that
-   ignores it FAILs.
+1. `bear check` on the fresh database reports no findings (requirement
+   `cli-check-database`). This also covers rewrite idempotence on a real capture.
+2. A no-op rebuild appending to a copy leaves it equivalent (`output-append`).
+3. Drop the first entry from a copy (`cdb-compare` must see it differ, else
+   ERROR), touch that entry's source, rebuild appending to the copy. The entry's
+   `output` must be newer than a marker taken before the rebuild (else nothing
+   was tested: INCONCLUSIVE), and the copy must equal the capture again. A Bear
+   that ignores the recompiled entry FAILs (`output-append`).
 
-Every step works on a copy; the main gate reads the first capture. Outcomes:
-check findings or a changed database => FAIL; `bear check` or `cdb-compare`
-failing to run, no source to pick, or an entry that cannot be dropped =>
-ERROR; a rebuild that fails or does not
-rebuild the touched output => INCONCLUSIVE. The run's OUTCOME is the worse of
-the gate and this test (FAIL > ERROR > INCONCLUSIVE > PASS); the reason names
-both. Artifacts: `check-append-report.txt`, `check-append-build.log`.
+Outcomes: check findings or a changed database is FAIL; `bear check` or
+`cdb-compare` failing to run, no source to pick, or an entry that cannot be
+dropped is ERROR; a rebuild that fails or does not rebuild the output is
+INCONCLUSIVE. The run's OUTCOME is the worse of the gate and this test
+(FAIL > ERROR > INCONCLUSIVE > PASS). Artifacts: `check-append-report.txt`,
+`check-append-build.log`.
 
-The loop lives in `internal/check-append.sh` and never spells Bear's command
-line: it calls two hooks, `c1_check` and `c1_rerun`, that `check_append_post` in
-`internal/lib.sh` defines from `capture_cmd`. The entry is picked and dropped
-with `python3 -I` reading the JSON, so Bear's layout does not matter; nothing
-to pick gives ERROR, never a pass. `selftest.sh` fakes the hooks to show the
-loop passes a clean database and FAILs on lost entries, on an ignored new
-entry and on check findings.
+The loop is `internal/check-append.sh`. It never spells Bear's command line; it
+calls hooks `c1_check` and `c1_rerun`, defined by `check_append_post` in
+`lib.sh` from `capture_cmd`. The entry is picked with `python3 -I` reading the
+JSON, so Bear's layout does not matter.
 
 Known limit: a build that deletes a source after compiling it gives check
 findings by design (the requirement exempts it). Record such a target here
-rather than allow-listing it.
+rather than allow-list it.
 
 ## dogfood-injected-fault
 
-The invariants checks must demonstrably catch injected faults - a
-dropped entry, a duplicated entry, an empty/blank field. This is demonstrated by `selftest.sh`, inside the base image, against
-tiny, committed, hand-written fault fixtures under `faults/` (so the fault is
-unambiguous and not the product of fragile in-shell JSON surgery on a real
-capture):
+The checks must demonstrably catch faults. `internal/selftest.sh` does this in
+the base image, against small committed fixtures under `faults/`. On the host it
+builds or reuses `bear-dogfood-base:<sha>`, mounts `tests/dogfooding` read-only,
+and re-runs itself with `--in-container`. It needs no target build.
 
-- `faults/duplicate.json` - two byte-identical entries => `cdb-compare
-  invariants` FAILS its no-true-duplicates check.
-- `faults/empty-arguments.json` - an entry with `"arguments": []` => invariants
-  FAILS non-empty-arguments.
-- `faults/blank-directory.json` - an entry with `"directory": ""` => invariants
-  FAILS non-empty-directory (a `cd ""` consumer lands in the wrong tree).
-- `faults/undercount.json` - 2 entries asserted against `--expected-objects 3
-  --tolerance 0` => invariants FAILS entry-count (the "dropped entry" fault).
-- `faults/tu/hello.c` - a trivial TU, the source of the check-append cases.
+- `faults/duplicate.json`: two identical entries; `cdb-compare invariants` must
+  fail no-true-duplicates.
+- `faults/empty-arguments.json`: `"arguments": []`; must fail non-empty-arguments.
+- `faults/blank-directory.json`: `"directory": ""`; must fail non-empty-directory.
+- `faults/undercount.json`: 2 entries against `--expected-objects 3 --tolerance
+  0`; must fail entry-count (the dropped-entry fault).
+- `faults/tu/hello.c`: the source for the check-append cases.
 
-`selftest.sh` runs the image's `cdb-compare invariants` against the invariants
-fixtures, asserts each check exits non-zero (the fault was caught), adds a
-control that an honest CDB passes (no false positive), and prints a clear
-pass/fail. It is invoked as `tests/dogfooding/internal/selftest.sh`: on the
-host it builds or reuses `bear-dogfood-base:<sha>` (the image `run.sh`
-builds), mounts `tests/dogfooding` read-only, and re-runs itself there with
-`--in-container`. No target build is needed, so it is fast once the base image
-exists.
+Each fault must exit non-zero. A control honest database must pass (no false
+positive). The check-append loop runs with faked hooks: it must pass a clean
+database and FAIL on lost entries, an ignored new entry, and check findings.
+Exit 0 means every fault was caught; 1 means one was missed.
 
 ## dogfood-wrapper
 
-Every run uses the preload mechanism (the Linux default) unless `--wrapper` is
-given (requirement `interception-wrapper-mechanism`). `--wrapper` layers on any
-mode but `--parse-strace` and `--parse-sh` (they do not build under Bear; `run.sh`
-rejects them): after the smoke step, Bear's options get `--set intercept.mode=wrapper`,
-and `TARGET_PREPARE_CMD` runs under Bear too (`wrapper_prepare` in
-`internal/lib.sh`; its database is thrown away). That is the man page's advice:
-a configure step that detects compilers must run under Bear, or it records the
-real compiler and the build bypasses the wrappers.
+Every run uses the preload mechanism unless `--wrapper` is given (requirement
+`interception-wrapper-mechanism`). `--wrapper` layers on any mode except
+`--parse-strace` and `--parse-sh`, which do not build under Bear (rejected).
+After the smoke step, Bear's options get `--set intercept.mode=wrapper`, and
+`TARGET_PREPARE_CMD` also runs under Bear (`wrapper_prepare` in `lib.sh`; its
+database is discarded). A configure step that detects compilers must run under
+Bear, or it records the real compiler and the build bypasses the wrappers.
 
-The configure step runs in `sh -c`, so a `cd` or an export in it does not reach
-the build, which starts in the image's working directory. That suits curl
-(CMake, no `cd`) and zlib (`cd /src` is the working directory anyway), not
-openmpi (it exports `PATH` for the build); `run.sh` rejects a configure step
-that exports.
-
-The wrappers live in `.bear` under the working directory while Bear runs, so a
-configure under Bear records `/src/.bear/cc` and the later build under Bear,
-from the same directory, finds it again.
-
-On 2026-12-22: `run.sh --wrapper curl` PASS (oracle 221 matched, 0 differing;
-check-append ok). CMake's own database names `/src/.bear/cc`, so the wrappers
-were used; Bear's capture names the real compiler and equals the preload
-capture. In the suite as `curl default --wrapper`.
+The configure step runs in `sh -c`, so a `cd` or export in it does not reach the
+build. That suits curl and zlib, not a target that exports `PATH`; `run.sh`
+rejects a prepare command that exports. The wrappers live in `.bear` under the
+working directory, so configure and build under Bear, from the same directory,
+find the same wrappers. In the suite this is `curl default --wrapper`.
 
 ## dogfood-metrics-collect
 
-While Bear builds a target, the suite can profile `bear-driver`'s CPU and memory
-with rprof (github.com/rizsotto/rprof) and keep the full capture as an artifact.
-The profiled subject is `bear-driver` SPECIFICALLY - the component that
-accumulates every intercepted execution and serializes the compilation database,
-so its memory is the load-bearing scaling signal; the short-lived per-exec
-preload and `bear-wrapper` are not profiled.
+`--metrics` profiles `bear-driver` (the component that accumulates every
+execution and writes the database; its memory is the scaling signal) with rprof
+(pinned to `v1.1.1`, baked into the base image). The build becomes `rprof run -o
+/out/metrics.jsonl -- bear -- <build>`. The `bear` entry script execs
+`bear-driver` and rprof does not follow descendants, so only `bear-driver` is
+measured. The harness only collects `results/<target>/<label>/metrics.jsonl`
+(`metrics.run1.jsonl` and `metrics.run2.jsonl` for determinism); it never
+parses it. The maintainer runs `rprof view`.
 
-This is intentionally NOT automated: the harness only COLLECTS the rprof JSONL -
-it never parses or summarizes it. The maintainer runs `rprof view` afterward to
-render and compare runs.
+It layers on any mode, and on a `VALIDATION=none` target with no check it stands
+alone as a profiled build. A missing file warns, never fails.
 
-Implementation: rprof (pinned to its `v1.1.1` release) is baked into the base
-image via the existing multi-stage build - compiled in the toolchain-carrying
-builder, the ~1 MB static binary copied into the toolchain-free final on PATH.
-The `--metrics` flag turns the build into `rprof run -o /out/metrics.jsonl --
-bear -- <build>`. Because the `bear` entry script execs `bear-driver` (same PID)
-and rprof measures the single launched process WITHOUT following descendants,
-this profiles exactly `bear-driver` and excludes the build's compiler processes -
-no PID gymnastics needed. The whole JSONL is copied to
-`results/<target>/<label>/metrics.jsonl` (determinism's two builds yield
-`metrics.run1.jsonl` / `metrics.run2.jsonl`).
+## dogfood-suite
 
-`--metrics` is an additive modifier: it layers on any mode (golden / oracle /
-determinism / invariants), and on a gate-less (`VALIDATION=none`) target
-with no check mode it stands alone as a profiled build whose deliverable is the
-artifact. The metrics file is advisory - a missing file warns, never fails - and
-the wrapping is runner-controlled (rprof in the base is harmless when unused).
+`suite.sh [--label L] [--slow] [--metrics]` is the release run: the self-test,
+then the `RUNS` list (one `TARGET MODE [FLAGS...]` per line), and with `--slow`
+the `SLOW_RUNS` list (ffmpeg, kernel). It keeps going past failures and prints
+one table. Exit: 1 if any run FAILed, else 3 if any ERROR, else 2 if any
+INCONCLUSIVE, else 0. A new check gets a line in `RUNS`.
+
+## dogfood-compare-labels
+
+`compare-labels.sh [--image IMG] [--file NAME] TARGET LABEL_A LABEL_B [--
+FLAGS...]` compares the captures of two labeled runs of one target (for example
+a baseline Bear release against the candidate) with the in-image `cdb-compare`.
+Extra flags after `--` go to `cdb-compare compare`. Exit 0 equal, 1 different,
+3 harness error.
 
 ## Adding a new target
 
-A target is a directory under `targets/<name>/` with a `config.env` and whatever
-in-container build glue it needs. `config.env` fields (see the existing targets
-for working examples):
+A target is a directory `targets/<name>/` with a `config.env`, a `Containerfile`
+and any in-container build glue. `config.env` fields:
 
 | Field | Purpose |
 |---|---|
-| `VALIDATION` | `golden`, `oracle`, or `none`. Omit to default to `golden`. `none` means no default gate; the target runs only with an on-demand check. |
-| `BASE_IMAGE` | The base image pinned by digest (dogfood-pinned-target). |
-| `<NAME>_VERSION` / `<NAME>_URL` | The source revision, pinned by URL + sha256. |
+| `VALIDATION` | `golden`, `oracle`, or `none`. Default `golden`. |
+| `BASE_IMAGE` | Base image pinned by digest (dogfood-pinned-target). |
+| `<NAME>_VERSION` / `<NAME>_URL` | Source revision, pinned by URL + sha256. |
 | `BUILD_TYPE` | Release by default; pins the recorded flags. |
-| `SRC_DIR` / `BUILD_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). `BUILD_DIR` is also the sampler's `--build-dir` for the consumer. |
-| `OBJECT_COUNT_CMD` | Build-system-native object count for the invariants entry-count cross-check. Omit to use the default (`find` for `*.o` under `OBJECTS_DIR`). See dogfood-invariants for why this is per-target. |
+| `SRC_DIR` / `BUILD_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). `BUILD_DIR` is also the consumer sampler's `--build-dir`. |
+| `OBJECT_COUNT_CMD` | Object count for the invariants entry-count check. Omit for the `find` default (dogfood-invariants). |
 | `OBJECT_TOLERANCE_PCT` | Tolerance band for entry-count. |
-| `MIN_FREE_KIB` | Preflight free-disk minimum on the podman graphroot. |
-| `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags here (or in the build) so `--inject-fault` works (dogfood-determinism). Runs in the same shell as the build, so its `cd` and exports hold. |
-| `TARGET_BUILD_CMD` | The build alone, as one command (`make -j"$(nproc)"`, `cmake --build /build`); put any `cd` in `TARGET_PREPARE_CMD`, since the harness prefixes this with `bear ... --` or `strace ...`. Never call `bear` here. |
-| `PARSE_SH_CMD` | Optional; a dry run of the build that prints its shell text (`make -nw`), for `--parse-sh`. |
-| `REMAP_FROM` / `REMAP_TO` | Optional; enable `--remap`, which moves the tree from one to the other. Only for a target whose flags use relative include paths. |
+| `MIN_FREE_KIB` | Preflight free-disk minimum. |
+| `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags so `--inject-fault` works. Same shell as the build, so `cd` and exports hold (except with `--wrapper`, see dogfood-wrapper). |
+| `TARGET_BUILD_CMD` | The build alone, one command; put any `cd` in `TARGET_PREPARE_CMD`. The harness prefixes it with `bear ... --` or `strace ...`. Never call `bear` here. |
+| `PARSE_SH_CMD` | Optional; a dry run printing the build's shell text (`make -nw`), for `--parse-sh`. |
+| `REMAP_FROM` / `REMAP_TO` | Optional; enable `--remap`. Only for a target with relative include paths. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
-| `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads the file named by `--config`/`-c`, and that without such an option it reads no file. |
+| `BEAR_ARGS` | Optional; Bear's global options (nasm: `--config /opt/bear-config/duplicates.yaml`). |
 
-For a golden target, add `goldens/<name>/compile_commands.json` by running
-`run.sh --rebless <name>` once and committing the result. For an oracle target,
-the build must emit its own reference database and the harness compares against
-it -- no committed baseline. A `none` target needs neither; it is exercised only
-by `--invariants` / `--determinism` / `--consumer`.
+For a golden target, run `run.sh --rebless <name>` once and commit
+`goldens/<name>/compile_commands.json`. For an oracle target, the build must emit
+its own reference database; no committed baseline. A `none` target needs neither.
+Add a `RUNS` line in `suite.sh` for the checks the target should join.
 
 ## Extending cdb-compare
 
-Every comparison, normalization, and structural check lives in the
-`cdb-compare` binary (package `bear-test-tools`, `crates`/`tests/tools`), not in
-shell. That is deliberate: the logic is unit-tested in one place. When a target
-surfaces a new benign difference (e.g. an oracle argument mismatch that
-`--drop-dependency-flags` does not cover, or a new structural invariant), add a
-tested rule to `cdb-compare` and select it with a flag from `run.sh` - do NOT
-add a shell allow-list or a `jq` heuristic. See `tests/tools/SPEC.md` for the
-comparator's normalization and matching model.
+Every comparison, normalization and structural check lives in `cdb-compare`
+(package `bear-test-tools`, `tests/tools`), not in shell, so the logic is
+unit-tested in one place. When a target shows a new benign difference or needs a
+new structural invariant, add a tested rule to `cdb-compare` and select it with
+a flag from `run.sh`. Do NOT add a shell allow-list or a `jq` heuristic. The
+normalization and matching model is in `tests/tools/SPEC.md`.

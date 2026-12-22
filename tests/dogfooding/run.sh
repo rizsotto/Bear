@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Dogfooding harness entry point (Stage 2). One command spins up a per-project
+# Dogfooding harness entry point. One command spins up a per-project
 # throwaway build container, runs the installed release Bear inside it against
 # a pinned target, and passes/fails the captured compilation database against a
 # committed golden (dogfood-golden-regression).
@@ -11,8 +11,8 @@
 # one-source rebuild that append, which must leave the database equivalent.
 #
 # Two validation modes, selected per-target by VALIDATION in config.env:
-#   golden  (zlib, Stage 2): gate the capture against a committed golden CDB.
-#   oracle  (curl, Stage 3): gate the capture against the database CMake itself
+#   golden  (zlib): gate the capture against a committed golden CDB.
+#   oracle  (curl): gate the capture against the database CMake itself
 #           emits, on the intersection of translation units, via cdb-compare
 #           (dogfood-oracle-cmake, dogfood-divergence-report).
 #
@@ -154,7 +154,7 @@ done
 
 # --determinism, --split, --parse-strace, --parse-sh, --remap,
 # --invariants, and --consumer are each a standalone
-# Stage 4/6 check that builds+captures once (or twice, for determinism) and
+# check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
 # with --rebless (no golden is involved). --inject-fault is a self-test of
 # --determinism only. --consumer (dogfood-clang-consumer) is additive/standalone,
@@ -165,7 +165,7 @@ if [ "$MODE_COUNT" -gt 1 ]; then
     finish ERROR "--determinism, --split, --parse-strace, --parse-sh, --remap, --invariants, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
-    finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
+    finish ERROR "--rebless applies only to the default golden gate, not the on-demand checks"
 fi
 if [ "$INJECT_FAULT" -eq 1 ] && [ "$DETERMINISM" -eq 0 ]; then
     finish ERROR "--inject-fault is only meaningful with --determinism"
@@ -221,7 +221,7 @@ if [ "$REMAP" -eq 1 ] && { [ -z "${REMAP_FROM:-}" ] || [ -z "${REMAP_TO:-}" ]; }
 fi
 
 # A VALIDATION=none target has no default gate; a no-mode run cannot do anything
-# meaningful, so direct the caller to a Stage 4 check rather than failing later
+# meaningful, so direct the caller to an on-demand check rather than failing later
 # on a missing golden.
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]; then
     finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --parse-strace, --consumer, ...) or --metrics"
@@ -371,7 +371,7 @@ if [ "$WRAPPER" -eq 1 ]; then
 fi
 
 # === STEP 5 (determinism): TWO REAL RUNS + COMPARE (dogfood-determinism) ======
-# Stage 4 self-check, target-agnostic: run the SAME target's build twice in two
+# Target-agnostic self-check: run the SAME target's build twice in two
 # fresh throwaway containers off the same pinned image, capture Bear's database
 # from each, and compare the two captures. The fixed build paths (/src, /build)
 # make the two captures multiset-equivalent, and cdb-compare is order-
@@ -613,7 +613,7 @@ $(check_append_post)"
 fi
 
 # === STEP 5 (consumer): ONE BUILD + CLANG CONSUMER OVER A SAMPLE ==============
-# (dogfood-clang-consumer) Stage 6's one real deliverable. Build+capture once,
+# (dogfood-clang-consumer) The check the database exists for. Build+capture once,
 # then sample Bear's entries and feed each to a REAL clang-tooling consumer
 # (clang-tidy) reading the captured compile_commands.json, asserting the tool
 # can build the AST. This is the only check that validates the database WORKS in
@@ -724,8 +724,8 @@ if [ "$VALIDATION" = "oracle" ]; then
 fi
 
 # === STEP 6: GATE ============================================================
-# Dispatch on the per-target validation selector: oracle (curl, Stage 3) or
-# golden (zlib, Stage 2).
+# Dispatch on the per-target validation selector: oracle (curl) or
+# golden (zlib).
 
 if [ "$VALIDATION" = "oracle" ]; then
     # --- oracle gate (dogfood-oracle-cmake, dogfood-divergence-report) -------
