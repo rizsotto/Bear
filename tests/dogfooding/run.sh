@@ -31,6 +31,9 @@
 #                   system's own database and compare it with Bear's capture
 #                   on the TU intersection (dogfood-rewrite-foreign); `bear
 #                   check` on that database is saved as an advisory report.
+#   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
+#                   and once read the dry run's shell text with `bear parse
+#                   sh`, and compare (dogfood-parse-sh). PASS iff equivalent.
 #   --invariants    assert structural invariants on the single capture with
 #                   cdb-compare (dogfood-invariants): non-empty arguments, no
 #                   true duplicates, and entry count within tolerance of the
@@ -55,6 +58,7 @@
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
 #   tests/dogfooding/run.sh --strace [--label L] [--keep] T
 #   tests/dogfooding/run.sh --rewrite-foreign [--label L] [--keep] curl
+#   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
 #   tests/dogfooding/run.sh --replay[=N] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
@@ -104,6 +108,7 @@ DETERMINISM=0
 SPLIT=0
 STRACE=0
 REWRITE_FOREIGN=0
+PARSE_SH=0
 INJECT_FAULT=0
 INVARIANTS=0
 REPLAY=0
@@ -122,6 +127,7 @@ while [ $# -gt 0 ]; do
         --split) SPLIT=1 ;;
         --strace) STRACE=1 ;;
         --rewrite-foreign) REWRITE_FOREIGN=1 ;;
+        --parse-sh) PARSE_SH=1 ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
         --replay) REPLAY=1 ;;
@@ -163,9 +169,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
 # --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
 # in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + REWRITE_FOREIGN + INVARIANTS + REPLAY + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + REWRITE_FOREIGN + PARSE_SH + INVARIANTS + REPLAY + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --strace, --rewrite-foreign, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --strace, --rewrite-foreign, --parse-sh, --invariants, --replay, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -197,7 +203,7 @@ TARGET_DIR="$HERE/targets/$TARGET"
 # shellcheck source=tests/dogfooding/targets/zlib/config.env
 # Optional target fields must come from config.env, never from the caller's
 # environment.
-unset BEAR_ARGS TARGET_FINISH_CMD
+unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD
 . "$TARGET_DIR/config.env"
 
 # Per-target validation selector. zlib's config predates this selector and omits
@@ -211,6 +217,9 @@ case "$VALIDATION" in
     *) finish ERROR "VALIDATION must be golden, oracle, or none, got '$VALIDATION'" ;;
 esac
 
+if [ "$PARSE_SH" -eq 1 ] && [ -z "${PARSE_SH_CMD:-}" ]; then
+    finish ERROR "--parse-sh needs a target with PARSE_SH_CMD in config.env (a dry run of its build)"
+fi
 if [ "$REWRITE_FOREIGN" -eq 1 ] && [ "$VALIDATION" != "oracle" ]; then
     finish ERROR "--rewrite-foreign needs an oracle target (one whose build writes its own database)"
 fi
@@ -242,7 +251,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -373,16 +382,21 @@ esac
 # two captures legitimately diverge and the check is shown to FAIL. We do NOT
 # edit captured JSON by hand; the fault is a real, different second build.
 
-# Two fresh containers off the same image, two captures, one comparison with
-# no normalization. Shared by --determinism (combined vs combined), --split
-# (combined vs intercept+rewrite, dogfood-split) and --strace (combined vs
-# strace+parse, dogfood-strace). With --metrics, run 2 profiles only its first
-# Bear step (intercept, or parse strace), so its profile is not comparable. The second run's mode and
-# INJECT_CFLAGS vary; the build-failure taxonomy lives in build_and_capture.
+# Two fresh containers off the same image, two captures, one comparison
+# (no normalization unless a caller names one). Shared by --determinism
+# (combined vs combined), --split (intercept+rewrite, dogfood-split), --strace
+# (strace+parse, dogfood-strace) and --parse-sh (dry run+parse sh,
+# dogfood-parse-sh). With --metrics, run 2 profiles only its Bear step
+# (intercept, or the parse), so its profile is not comparable. The second
+# run's mode and INJECT_CFLAGS vary; the build-failure taxonomy lives in
+# build_and_capture.
 #   $1  capture mode of run 2      $2  INJECT_CFLAGS for run 2
 #   $3  check name (artifact prefix: <name>-diff.txt)
 #   $4  PASS reason                $5  FAIL reason
+#   $6  optional cdb-compare normalization flags (a documented, named
+#       difference between the two paths; empty for none)
 two_runs_compare() {
+    _trc_norm="${6:-}"
     RUN1="$RESULTS_DIR/compile_commands.run1.json"
     RUN2="$RESULTS_DIR/compile_commands.run2.json"
     if [ "$METRICS" -eq 1 ]; then M1="$RESULTS_DIR/metrics.run1.jsonl"; M2="$RESULTS_DIR/metrics.run2.jsonl"; else M1=""; M2=""; fi
@@ -395,9 +409,10 @@ two_runs_compare() {
     DIFF_HUMAN="$RESULTS_DIR/$3-diff.txt"
     DIFF_JSON="$RESULTS_DIR/$3-diff.json"
 
-    info "comparing the two captures (cdb-compare compare, no normalization)"
+    info "comparing the two captures (cdb-compare compare ${_trc_norm:-with no normalization})"
     set +e
-    cdb_compare compare "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1
+    # shellcheck disable=SC2086  # _trc_norm is a deliberate word list
+    cdb_compare compare $_trc_norm "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_HUMAN" 2>&1
     TWO_RC=$?
     set -e
     cat "$DIFF_HUMAN" >&2
@@ -406,7 +421,8 @@ two_runs_compare() {
     elif [ "$TWO_RC" -ne 1 ]; then
         finish ERROR "cdb-compare did not run (exit $TWO_RC); see $DIFF_HUMAN"
     else
-        cdb_compare compare --format json "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
+        # shellcheck disable=SC2086
+        cdb_compare compare $_trc_norm --format json "/results/${RUN1##*/}" "/results/${RUN2##*/}" >"$DIFF_JSON" 2>&1 || true
         err "the two captures differ; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
         finish FAIL "$5 - see $DIFF_HUMAN"
     fi
@@ -447,6 +463,19 @@ if [ "$STRACE" -eq 1 ]; then
     two_runs_compare strace "" strace \
         "strace + parse gives the same database as combined mode" \
         "strace + parse gives a different database than combined mode"
+fi
+
+# === STEP 5 (parse-sh): COMBINED VS DRY RUN + PARSE SH (dogfood-parse-sh) ====
+# A dry run's shell text read with `bear parse sh` must give the same database
+# as combined mode. Two fresh containers. One named normalization: parse sh
+# keeps a bare compiler name as written ("Bare names stay bare",
+# input-shell-text) where combined mode records the executed path.
+
+if [ "$PARSE_SH" -eq 1 ]; then
+    two_runs_compare parse-sh "" parse-sh \
+        "dry run + parse sh gives the same database as combined mode" \
+        "dry run + parse sh gives a different database than combined mode" \
+        "--substitute-compiler cc"
 fi
 
 # === STEP 5 (rewrite-foreign): REWRITE CMAKE'S DATABASE (dogfood-rewrite-foreign)

@@ -30,6 +30,7 @@ zlib determinism
 zlib split
 curl strace
 curl rewrite-foreign
+zlib parse-sh
 zlib replay
 curl consumer
 nasm invariants

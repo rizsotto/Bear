@@ -25,11 +25,12 @@ each target runs in a per-project throwaway container).
 - **Check and append** -- `dogfood-check-append`, folded into every default
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
-  against any target (`dogfood-rewrite-foreign`: oracle targets only):
-  `dogfood-determinism`, `dogfood-split`, `dogfood-strace`,
+  against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
+  `dogfood-rewrite-foreign`: oracle targets): `dogfood-determinism`,
+  `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`,
   `dogfood-rewrite-foreign`, `dogfood-invariants`, `dogfood-replay`,
   `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
-  split and strace) and skips the golden/oracle gate.
+  split, strace and parse-sh) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
   in-container consumer fault demo.
@@ -312,6 +313,23 @@ Artifact: `strace-diff.txt`.
 If a target shows a real, documented difference (strace cutting a long
 environment variable, say), record it here and add a named normalization to
 `cdb-compare`; never an allow-list.
+
+## dogfood-parse-sh
+
+Requirement `input-shell-text`: Bear builds the database from a dry run's
+shell text. `--parse-sh` (targets that set `PARSE_SH_CMD`, a dry run of their
+build: zlib and ffmpeg use `make -nw`) builds once in combined mode and, in a
+second fresh container, runs the dry run and reads its output with
+`bear parse sh` (`capture_cmd parse-sh`); nothing is compiled there. The two
+captures go through `two_runs_compare`.
+
+One named normalization, `--substitute-compiler cc`: parse sh keeps a bare
+compiler name as written ("Bare names stay bare", input-shell-text), where
+combined mode records the path that was executed. Everything else must match.
+PASS iff equivalent; FAIL = they differ, or `bear parse sh` exited non-zero
+(`/out/verb_rc`). Artifact: `parse-sh-diff.txt`.
+
+On 2026-12-22: zlib 17 and ffmpeg 1945 entries, equivalent.
 
 ## dogfood-rewrite-foreign
 
@@ -667,6 +685,7 @@ for working examples):
 | `MIN_FREE_KIB` | Preflight free-disk minimum on the podman graphroot. |
 | `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags here (or in the build) so `--inject-fault` works (dogfood-determinism). Runs in the same shell as the build, so its `cd` and exports hold. |
 | `TARGET_BUILD_CMD` | The build alone, as one command (`make -j"$(nproc)"`, `cmake --build /build`); put any `cd` in `TARGET_PREPARE_CMD`, since the harness prefixes this with `bear ... --` or `strace ...`. Never call `bear` here. |
+| `PARSE_SH_CMD` | Optional; a dry run of the build that prints its shell text (`make -nw`), for `--parse-sh`. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
 | `BEAR_ARGS` | Optional; Bear's global options for this target (nasm: `--config /opt/bear-config/duplicates.yaml`). The smoke step checks Bear reads that file, and that a target without it reads no file. |
 
