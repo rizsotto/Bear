@@ -137,6 +137,7 @@ tests/dogfooding/run.sh --invariants kernel    # scale target, checks only
 tests/dogfooding/run.sh --label rc1 curl       # name the run (results/curl/rc1/)
 tests/dogfooding/run.sh --keep                 # keep the container for inspection
 tests/dogfooding/run.sh --metrics ffmpeg       # also profile bear-driver (see below)
+tests/dogfooding/run.sh --wrapper curl         # wrapper mechanism instead of preload
 
 # Prove the checks actually catch faults (fast: runs in the base image,
 # no target build). Nothing is evaluated on the host.

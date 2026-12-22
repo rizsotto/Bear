@@ -87,6 +87,11 @@
 #                   keep the full JSONL at results/<target>/<label>/metrics.jsonl
 #                   (dogfood-metrics-collect); layers on any mode, or stands alone
 #                   on a gate-less target. View/compare later with `rprof view`.
+#   --wrapper       use Bear's wrapper mechanism instead of preload
+#                   (dogfood-wrapper): Bear's options get
+#                   --set intercept.mode=wrapper, and the configure step runs
+#                   under Bear too. Layers on any mode except --strace and
+#                   --parse-sh; not for a target whose configure step exports.
 #   --inject-fault  with --determinism, perturb the SECOND build with an extra
 #                   compiler flag so the captures legitimately diverge - a
 #                   self-test that the determinism check catches a fault
@@ -124,6 +129,7 @@ REPLAY_COUNT=20
 CONSUMER=0
 CONSUMER_COUNT=20
 METRICS=0
+WRAPPER=0
 TARGET=""
 
 while [ $# -gt 0 ]; do
@@ -145,6 +151,7 @@ while [ $# -gt 0 ]; do
         --consumer) CONSUMER=1 ;;
         --consumer=*) CONSUMER=1; CONSUMER_COUNT="${1#--consumer=}" ;;
         --metrics) METRICS=1 ;;
+        --wrapper) WRAPPER=1 ;;
         --keep) KEEP=1 ;;
         -h|--help)
             sed -n '4,/^set -eu/{/^#/p}' "$HERE/run.sh" >&2
@@ -228,6 +235,17 @@ case "$VALIDATION" in
     *) finish ERROR "VALIDATION must be golden, oracle, or none, got '$VALIDATION'" ;;
 esac
 
+# --wrapper runs the configure step under Bear in `sh -c` (wrapper_prepare), so
+# an export there would not reach the build; strace and parse sh do not build
+# under Bear, so the wrappers would be missing or meaningless.
+if [ "$WRAPPER" -eq 1 ]; then
+    if [ "$STRACE" -eq 1 ] || [ "$PARSE_SH" -eq 1 ]; then
+        finish ERROR "--wrapper does not apply to --strace or --parse-sh (they do not build under Bear)"
+    fi
+    case "$TARGET_PREPARE_CMD" in
+        *export\ *) finish ERROR "--wrapper needs a TARGET_PREPARE_CMD without exports ($TARGET runs: $TARGET_PREPARE_CMD)" ;;
+    esac
+fi
 if [ "$PARSE_SH" -eq 1 ] && [ -z "${PARSE_SH_CMD:-}" ]; then
     finish ERROR "--parse-sh needs a target with PARSE_SH_CMD in config.env (a dry run of its build)"
 fi
@@ -265,7 +283,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH remap=$REMAP invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -378,6 +396,15 @@ case "$SMOKE_OUT" in
         finish ERROR "Bear did not read the intended configuration (stray bear.yml, or BEAR_ARGS not honored)"
         ;;
 esac
+
+# === WRAPPER MECHANISM (dogfood-wrapper) =====================================
+# Every run uses the preload mechanism unless --wrapper is given. The smoke
+# step above already ran with the target's own options.
+if [ "$WRAPPER" -eq 1 ]; then
+    BEAR_ARGS="${BEAR_ARGS:-} --set intercept.mode=wrapper"
+    TARGET_PREPARE_CMD="$(wrapper_prepare)"
+    info "wrapper mechanism: configure runs as: $TARGET_PREPARE_CMD"
+fi
 
 # === STEP 5 (determinism): TWO REAL RUNS + COMPARE (dogfood-determinism) ======
 # Stage 4 self-check, target-agnostic: run the SAME target's build twice in two

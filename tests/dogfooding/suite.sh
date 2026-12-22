@@ -21,8 +21,9 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 
-# One run per line: TARGET MODE. MODE is `default` (the target's own gate)
-# or a run.sh flag without the leading dashes. Add a line for a new check.
+# One run per line: TARGET MODE [FLAGS...]. MODE is `default` (the target's
+# own gate) or a run.sh flag without the leading dashes; FLAGS are extra run.sh
+# flags (e.g. --wrapper) and go into the run's name. Add a line for a new check.
 RUNS='
 zlib default
 curl default
@@ -36,6 +37,7 @@ zlib replay
 curl consumer
 nasm invariants
 openmpi invariants
+curl default --wrapper
 '
 SLOW_RUNS='
 ffmpeg invariants
@@ -68,10 +70,16 @@ ANY_FAIL=0; ANY_ERROR=0; ANY_INCONCLUSIVE=0
 
 run_one() {
     _target="$1"; _mode="$2"; _extra="$3"
-    _label="$LABEL-$_mode"
-    _log="$LOG_DIR/$_target-$_mode.log"
+    # Extra flags name the run too, so `curl default --wrapper` does not
+    # overwrite `curl default`: --wrapper => default-wrapper.
+    _name="$_mode"
+    if [ -n "$_extra" ]; then
+        _name="$_mode-$(printf '%s' "$_extra" | sed 's/--//g; s/[^A-Za-z0-9_-]/-/g')"
+    fi
+    _label="$LABEL-$_name"
+    _log="$LOG_DIR/$_target-$_name.log"
     if [ "$_mode" = "default" ]; then _flag=""; else _flag="--$_mode"; fi
-    printf '[suite] %s %s (label %s)\n' "$_target" "$_mode" "$_label" >&2
+    printf '[suite] %s %s (label %s)\n' "$_target" "$_name" "$_label" >&2
     set +e
     # shellcheck disable=SC2086  # _flag and _extra are deliberate word lists
     "$HERE/run.sh" $_flag $_extra --label "$_label" "$_target" >"$_log" 2>&1
@@ -84,15 +92,15 @@ run_one() {
         *) _outcome=ERROR; ANY_ERROR=1 ;;
     esac
     _reason="$(sed -n 's/^\[dogfood\] OUTCOME: [A-Z]* (exit [0-9]*) - //p' "$_log" | tail -n 1)"
-    printf '%-8s %-16s %-12s %s\n' "$_target" "$_mode" "$_outcome" "${_reason:-see $_log}" >>"$TABLE"
+    printf '%-8s %-16s %-12s %s\n' "$_target" "$_name" "$_outcome" "${_reason:-see $_log}" >>"$TABLE"
     printf '[suite] -> %s\n' "$_outcome" >&2
 }
 
 run_list() {
     _extra="$2"
-    printf '%s\n' "$1" | while read -r _t _m; do
+    printf '%s\n' "$1" | while read -r _t _m _x; do
         [ -n "$_t" ] || continue
-        printf '%s %s %s\n' "$_t" "$_m" "$_extra"
+        printf '%s %s %s %s\n' "$_t" "$_m" "$_x" "$_extra"
     done
 }
 

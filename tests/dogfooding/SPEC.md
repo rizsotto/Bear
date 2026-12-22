@@ -36,6 +36,8 @@ each target runs in a per-project throwaway container).
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
   in-container consumer fault demo.
 - **Metrics** -- `dogfood-metrics-collect`, an additive profiling modifier.
+- **Wrapper mechanism** -- `dogfood-wrapper`, a modifier that runs any mode
+  with the wrapper mechanism instead of preload.
 
 All comparison, normalization, and gating is done by `cdb-compare` (package
 `bear-test-tools`), so the harness needs no `jq`. `run.sh` runs the copy that
@@ -671,6 +673,32 @@ host it builds or reuses `bear-dogfood-base:<sha>` (the image `run.sh`
 builds), mounts `tests/dogfooding` read-only, and re-runs itself there with
 `--in-container`. No target build is needed, so it is fast once the base image
 exists.
+
+## dogfood-wrapper
+
+Every run uses the preload mechanism (the Linux default) unless `--wrapper` is
+given (requirement `interception-wrapper-mechanism`). `--wrapper` layers on any
+mode but `--strace` and `--parse-sh` (they do not build under Bear; `run.sh`
+rejects them): after the smoke step, Bear's options get `--set intercept.mode=wrapper`,
+and `TARGET_PREPARE_CMD` runs under Bear too (`wrapper_prepare` in
+`internal/lib.sh`; its database is thrown away). That is the man page's advice:
+a configure step that detects compilers must run under Bear, or it records the
+real compiler and the build bypasses the wrappers.
+
+The configure step runs in `sh -c`, so a `cd` or an export in it does not reach
+the build, which starts in the image's working directory. That suits curl
+(CMake, no `cd`) and zlib (`cd /src` is the working directory anyway), not
+openmpi (it exports `PATH` for the build); `run.sh` rejects a configure step
+that exports.
+
+The wrappers live in `.bear` under the working directory while Bear runs, so a
+configure under Bear records `/src/.bear/cc` and the later build under Bear,
+from the same directory, finds it again.
+
+On 2026-12-22: `run.sh --wrapper curl` PASS (oracle 221 matched, 0 differing;
+check-append ok). CMake's own database names `/src/.bear/cc`, so the wrappers
+were used; Bear's capture names the real compiler and equals the preload
+capture. In the suite as `curl default --wrapper`.
 
 ## dogfood-metrics-collect
 

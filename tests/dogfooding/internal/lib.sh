@@ -194,6 +194,21 @@ capture_cmd() {
     esac
 }
 
+# --- wrapper mechanism (dogfood-wrapper) --------------------------------------
+#
+# Print TARGET_PREPARE_CMD run under Bear, for --wrapper. In wrapper mode a
+# configure step that detects compilers must run under Bear too, or it records
+# the real compiler and the build bypasses the wrappers (man page, "Empty
+# output"). Its database is thrown away. The step runs in `sh -c`, so a `cd` or
+# an export in it does not reach the build; the build starts in the image's
+# working directory.
+#
+# Reads from the caller's environment: TARGET_PREPARE_CMD, BEAR_ARGS.
+wrapper_prepare() {
+    printf "bear %s --output /tmp/bear-prepare.json -- sh -c '%s'" \
+        "${BEAR_ARGS:-}" "$TARGET_PREPARE_CMD"
+}
+
 # --- check and append (dogfood-check-append) ---------------------------------
 #
 # Print the in-container post-build snippet that runs check_append
