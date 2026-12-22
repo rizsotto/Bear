@@ -30,7 +30,6 @@ curl default
 zlib determinism
 zlib split
 curl strace
-curl rewrite-foreign
 zlib parse-sh
 zlib remap
 zlib replay

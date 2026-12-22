@@ -27,8 +27,7 @@ The harness ships six targets. Each has a default way of validating a capture:
 
 On top of the default, every target supports these on-demand checks, each
 selected by a flag. They need no baseline, so they run against any target
-(`--rewrite-foreign` needs an oracle target, so only curl; `--parse-sh` needs
-`PARSE_SH_CMD`, so zlib and ffmpeg; `--remap` needs `REMAP_FROM`/`REMAP_TO`,
+(`--parse-sh` needs `PARSE_SH_CMD`, so zlib and ffmpeg; `--remap` needs `REMAP_FROM`/`REMAP_TO`,
 so zlib):
 
 | Flag | Checks that... |
@@ -38,7 +37,6 @@ so zlib):
 | `--strace` | the build recorded with `strace -f` and read with `bear parse strace` gives the same database as a combined run |
 | `--parse-sh` | (zlib, ffmpeg) a dry run read with `bear parse sh` gives the same database as a combined run |
 | `--remap[=N]` | (zlib) a capture remapped with `entry.paths.remap` still works in clang-tidy after the tree moves |
-| `--rewrite-foreign` | (curl only) `bear rewrite` on CMake's own database agrees with Bear's capture |
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
 | `--replay[=N]` | the compiler re-accepts a sample of recorded commands |
 | `--consumer[=N]` | a real clang tool (clang-tidy) can parse a sample of entries |
@@ -124,7 +122,6 @@ tests/dogfooding/run.sh curl
 tests/dogfooding/run.sh --determinism zlib     # build twice, compare
 tests/dogfooding/run.sh --split curl           # intercept + rewrite vs combined
 tests/dogfooding/run.sh --strace curl          # strace + parse strace vs combined
-tests/dogfooding/run.sh --rewrite-foreign curl # bear rewrite on CMake's database
 tests/dogfooding/run.sh --parse-sh zlib        # make -nw | bear parse sh vs combined
 tests/dogfooding/run.sh --remap zlib           # remap /src to /work, use it there
 tests/dogfooding/run.sh --invariants curl      # structural well-formedness
@@ -172,7 +169,6 @@ On a FAIL, start there:
 | Strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `strace-diff.txt` (parse output in `build.run2.log`) |
 | Parse-sh | a dry run + `bear parse sh` gave a different database than combined mode (beyond the bare compiler name), or the parse failed. | `parse-sh-diff.txt` (parse output in `build.run2.log`) |
 | Remap | the remapped capture still names the old path, or clang-tidy rejected entries at the new place. | `consumer_result`, and the capture itself |
-| Rewrite-foreign | `bear rewrite` on CMake's database failed, or disagrees with Bear's capture on matched units. | `rewrite-foreign-report.txt` (advisory `bear check` output in `rf_check.txt`) |
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |
 | Replay | A recorded command would not replay -- a malformed entry (wrong cwd or mangled flag). | `replay_result` |
 | Consumer | clang-tidy rejected a well-formed entry -- a semantically broken database (e.g. a wrong or missing `-I`). | `consumer_result` |

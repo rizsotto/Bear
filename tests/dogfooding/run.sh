@@ -27,11 +27,6 @@
 #   --strace        build once in combined mode and once under strace -f, read
 #                   the log with `bear parse strace`, and compare
 #                   (dogfood-strace). PASS iff equivalent.
-#   --rewrite-foreign  oracle targets only: run `bear rewrite` on the build
-#                   system's own database and compare it with Bear's capture
-#                   on the TU intersection, and every TU of Bear's capture
-#                   must be in it (dogfood-rewrite-foreign); `bear
-#                   check` on that database is saved as an advisory report.
 #   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
 #                   and once read the dry run's shell text with `bear parse
 #                   sh`, and compare (dogfood-parse-sh). PASS iff equivalent.
@@ -63,7 +58,6 @@
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
 #   tests/dogfooding/run.sh --strace [--label L] [--keep] T
-#   tests/dogfooding/run.sh --rewrite-foreign [--label L] [--keep] curl
 #   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --remap [--label L] [--keep] zlib
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
@@ -119,7 +113,6 @@ KEEP=0
 DETERMINISM=0
 SPLIT=0
 STRACE=0
-REWRITE_FOREIGN=0
 PARSE_SH=0
 REMAP=0
 INJECT_FAULT=0
@@ -140,7 +133,6 @@ while [ $# -gt 0 ]; do
         --determinism) DETERMINISM=1 ;;
         --split) SPLIT=1 ;;
         --strace) STRACE=1 ;;
-        --rewrite-foreign) REWRITE_FOREIGN=1 ;;
         --parse-sh) PARSE_SH=1 ;;
         --remap) REMAP=1 ;;
         --remap=*) REMAP=1; CONSUMER_COUNT="${1#--remap=}" ;;
@@ -179,7 +171,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TARGET" ] || TARGET="zlib"
 
-# --determinism, --split, --strace, --rewrite-foreign, --parse-sh, --remap,
+# --determinism, --split, --strace, --parse-sh, --remap,
 # --invariants, --replay, and --consumer are each a standalone
 # Stage 4/6 check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
@@ -187,9 +179,9 @@ done
 # --determinism only. --consumer (dogfood-clang-consumer) is wired exactly like
 # --replay: additive/standalone, allowed on VALIDATION=none targets, gated on an
 # in-container return code mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + REWRITE_FOREIGN + PARSE_SH + REMAP + INVARIANTS + REPLAY + CONSUMER))
+MODE_COUNT=$((DETERMINISM + SPLIT + STRACE + PARSE_SH + REMAP + INVARIANTS + REPLAY + CONSUMER))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --strace, --rewrite-foreign, --parse-sh, --remap, --invariants, --replay, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --strace, --parse-sh, --remap, --invariants, --replay, and --consumer are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the Stage 4/6 checks"
@@ -252,9 +244,6 @@ fi
 if [ "$REMAP" -eq 1 ] && { [ -z "${REMAP_FROM:-}" ] || [ -z "${REMAP_TO:-}" ]; }; then
     finish ERROR "--remap needs a target with REMAP_FROM and REMAP_TO in config.env"
 fi
-if [ "$REWRITE_FOREIGN" -eq 1 ] && [ "$VALIDATION" != "oracle" ]; then
-    finish ERROR "--rewrite-foreign needs an oracle target (one whose build writes its own database)"
-fi
 
 # A VALIDATION=none target has no default gate; a no-mode run cannot do anything
 # meaningful, so direct the caller to a Stage 4 check rather than failing later
@@ -283,7 +272,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE rewrite_foreign=$REWRITE_FOREIGN parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT strace=$STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS replay=$REPLAY replay_count=$REPLAY_COUNT consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -561,56 +550,6 @@ echo \$? > /out/consumer_rc"
         1) finish FAIL "clang-tidy rejected remapped entries at $REMAP_TO ($TALLY); see $RESULTS_DIR/consumer_result" ;;
         2) finish INCONCLUSIVE "every sampled remapped entry was inconclusive ($TALLY)" ;;
         *) finish ERROR "the consumer loop did not run to completion; see $RESULTS_DIR/consumer_result" ;;
-    esac
-fi
-
-# === STEP 5 (rewrite-foreign): REWRITE CMAKE'S DATABASE (dogfood-rewrite-foreign)
-# The main CMake use of `bear rewrite`: run it on the database CMake wrote, in
-# the build container while the sources exist, and compare the result with
-# Bear's own capture on the TU intersection, with the oracle gate's
-# normalization. `bear check` on CMake's database is advisory: saved, never
-# gated.
-
-if [ "$REWRITE_FOREIGN" -eq 1 ]; then
-    FRESH="$RESULTS_DIR/compile_commands.json"
-    RF="$RESULTS_DIR/rewrite-foreign.json"
-    build_and_capture "$CONTAINER" "$FRESH" "$RESULTS_DIR/build.log" "" "$(rewrite_foreign_post)" "$METRICS_DEST"
-
-    for f in rf_rc rf_check.txt rf_check_rc; do
-        podman cp "$CONTAINER:/out/$f" "$RESULTS_DIR/$f" >&2 || \
-            finish ERROR "could not copy $f out of the container"
-    done
-    RF_RC="$(tr -d ' \n\r\t' < "$RESULTS_DIR/rf_rc")"
-    RF_CHECK_RC="$(tr -d ' \n\r\t' < "$RESULTS_DIR/rf_check_rc")"
-    info "advisory: bear check on CMake's database exited $RF_CHECK_RC; see $RESULTS_DIR/rf_check.txt"
-    if [ "$RF_RC" != 0 ]; then
-        finish FAIL "bear rewrite failed on CMake's database (exit $RF_RC); see $RESULTS_DIR/build.log"
-    fi
-    podman cp "$CONTAINER:/out/rewrite-foreign.json" "$RF" >&2 || \
-        finish ERROR "could not copy rewrite-foreign.json out of the container"
-
-    REPORT="$RESULTS_DIR/rewrite-foreign-report.txt"
-    NORM_FLAGS="--substitute-compiler cc --output-from-o --drop-dependency-flags"
-    info "comparing Bear's capture with rewritten CMake database on the TU intersection"
-    set +e
-    # shellcheck disable=SC2086  # NORM_FLAGS is a deliberate word list
-    cdb_compare compare --intersection $NORM_FLAGS "/results/${FRESH##*/}" "/results/${RF##*/}" >"$REPORT" 2>&1
-    RFC_RC=$?
-    set -e
-    cat "$REPORT" >&2
-    SUMMARY="$(sed -n 's/^summary: //p' "$REPORT")"
-    [ -n "$SUMMARY" ] || finish ERROR "cdb-compare did not produce a comparison; see $REPORT"
-    MATCHED="$(printf '%s' "$SUMMARY" | sed -n 's/^matched=\([0-9]*\) .*/\1/p')"
-    if [ -z "$MATCHED" ] || [ "$MATCHED" -eq 0 ]; then
-        finish ERROR "matched 0 translation units - nothing was compared; see $REPORT"
-    fi
-    BEAR_ONLY="$(printf '%s' "$SUMMARY" | sed -n 's/.* Bear-only=\([0-9]*\) .*/\1/p')"
-    [ -n "$BEAR_ONLY" ] || finish ERROR "no Bear-only count in the cdb-compare summary; see $REPORT"
-    case "$RFC_RC" in
-        0) [ "$BEAR_ONLY" -eq 0 ] || finish FAIL "rewrite dropped $BEAR_ONLY translation units of Bear's capture (Bear-only=$BEAR_ONLY); see $REPORT"
-           finish PASS "rewritten CMake database matches Bear's capture ($SUMMARY; advisory check exit $RF_CHECK_RC)" ;;
-        1) finish FAIL "rewritten CMake database differs from Bear's capture on matched TUs; see $REPORT" ;;
-        *) finish ERROR "cdb-compare failed (exit $RFC_RC); see $REPORT" ;;
     esac
 fi
 

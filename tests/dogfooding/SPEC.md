@@ -26,11 +26,9 @@ each target runs in a per-project throwaway container).
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
   against any target (`dogfood-parse-sh`: targets with `PARSE_SH_CMD`;
-  `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`;
-  `dogfood-rewrite-foreign`: oracle targets): `dogfood-determinism`,
+  `dogfood-remap`: targets with `REMAP_FROM`/`REMAP_TO`): `dogfood-determinism`,
   `dogfood-split`, `dogfood-strace`, `dogfood-parse-sh`, `dogfood-remap`,
-  `dogfood-rewrite-foreign`, `dogfood-invariants`, `dogfood-replay`,
-  `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
+  `dogfood-invariants`, `dogfood-replay`, `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
   split, strace and parse-sh) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
   `dogfood-injected-fault` (`selftest.sh`, in the base image) and the
@@ -50,8 +48,8 @@ container steps wrote. Entry counts are taken in the container too.
 
 Targets never call Bear themselves. `config.env` describes the build;
 `capture_cmd` in `internal/lib.sh` spells the capture command line for
-every mode. The other Bear calls are `check_append_post` and
-`rewrite_foreign_post` in `lib.sh`, and the smoke step and the `--remap`
+every mode. The other Bear calls are `check_append_post` in
+`lib.sh`, and the smoke step and the `--remap`
 `--set` in `run.sh`, so a CLI change touches those too.
 
 ## dogfood-run-containerized
@@ -357,28 +355,6 @@ hold absolute include paths under `REMAP_FROM` would fail step 3 by design,
 so the mode is opt-in per target; zlib's include paths are relative.
 
 On 2026-12-22: zlib, 17 entries, no `/src` left, 17/17 verified at `/work`.
-
-## dogfood-rewrite-foreign
-
-The main CMake use of `bear rewrite` (requirement
-`input-compilation-database`): a database another tool wrote goes through
-Bear's pipeline. `--rewrite-foreign` (oracle targets only) builds once; in the
-same container, while the sources exist, it runs `bear rewrite` on the build
-system's own database (`/out/oracle.json`) and `bear check` on it.
-
-Gate: the rewritten database against Bear's capture, on the TU intersection,
-with the oracle gate's normalization (`--intersection --output-from-o
---drop-dependency-flags --substitute-compiler cc`); matched=0 is ERROR. Every
-TU of Bear's capture must be in the rewritten database: Bear-only above 0 is
-FAIL, so a rewrite that drops translation units cannot pass.
-`bear rewrite` exiting non-zero is FAIL. `bear check` on the foreign database is
-advisory: saved to `rf_check.txt`, its exit code shown in the OUTCOME, never
-gated. Artifact: `rewrite-foreign-report.txt`.
-
-On curl (2026-12-22): 221 matched, 0 differing. `bear check` exits 3 with 46
-findings, all `dropped by filter.duplicates`: curl compiles those sources into
-both the tool and its library, and the default key `[directory, file]` keeps
-one entry. That is the documented default, hence advisory.
 
 ## dogfood-invariants
 
