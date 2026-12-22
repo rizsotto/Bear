@@ -405,9 +405,11 @@ always "*.o files still on disk":
 
 - curl / ffmpeg leave every object on disk, so the default
   `find $OBJECTS_DIR -name '*.o' | wc -l` is exact;
-- zlib's in-tree `make` compiles each source twice (static + PIC) and DELETES
-  the PIC objects at link time (19 survive, 34 produced), so it counts make's
-  OWN dependency graph (`make -Bn`);
+- zlib's in-tree `make` compiles each library source twice (static + PIC) and
+  DELETES the PIC objects at link time (19 survive, 34 produced). Bear's
+  default duplicate key `[directory, file]` (since 0c5f95ff, 4.1.5) keeps one
+  entry per source, so zlib counts the distinct sources in make's OWN
+  dependency graph (`make -Bn`): 17;
 - the kernel aggregates objects into built-in.a / linked .o (a `find`
   overcounts) AND a `make -Bn` dry-run does not enumerate its recursive compiles
   (it counts ~0), so it counts Kbuild's per-compile `.foo.o.cmd` files instead.
@@ -427,7 +429,7 @@ Scale: validated on two larger gate-less (`VALIDATION=none`) targets - ffmpeg
 defconfig, ~3000 TUs: Kbuild `.cmd` count 2991 vs entries 3004, a 0.4% match).
 The entry-count band is thus a real coverage cross-check at scale (did Bear
 capture ~every compile?), not just a small-target nicety; entries == objects
-exactly on zlib (34) and curl (221). The kernel run also proves Bear stays
+exactly on zlib (17 sources) and curl (221). The kernel run also proves Bear stays
 deterministic and its process-tree teardown holds under a high-`-j` build.
 
 ## dogfood-replay
