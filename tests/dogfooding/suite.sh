@@ -84,7 +84,7 @@ run_one() {
         *) _outcome=ERROR; ANY_ERROR=1 ;;
     esac
     _reason="$(sed -n 's/^\[dogfood\] OUTCOME: [A-Z]* (exit [0-9]*) - //p' "$_log" | tail -n 1)"
-    printf '%-8s %-12s %-12s %s\n' "$_target" "$_mode" "$_outcome" "${_reason:-see $_log}" >>"$TABLE"
+    printf '%-8s %-16s %-12s %s\n' "$_target" "$_mode" "$_outcome" "${_reason:-see $_log}" >>"$TABLE"
     printf '[suite] -> %s\n' "$_outcome" >&2
 }
 
@@ -116,7 +116,7 @@ case "$_rc" in
     1) _outcome=FAIL; ANY_FAIL=1 ;;
     *) _outcome=ERROR; ANY_ERROR=1 ;;
 esac
-printf '%-8s %-12s %-12s %s\n' "-" "selftest" "$_outcome" "see $LOG_DIR/selftest.log" >>"$TABLE"
+printf '%-8s %-16s %-12s %s\n' "-" "selftest" "$_outcome" "see $LOG_DIR/selftest.log" >>"$TABLE"
 printf '[suite] -> %s\n' "$_outcome" >&2
 
 OLD_IFS="$IFS"
@@ -134,7 +134,7 @@ done
 IFS="$OLD_IFS"
 
 printf '\n[suite] label %s (logs in %s)\n' "$LABEL" "$LOG_DIR" >&2
-printf '%-8s %-12s %-12s %s\n' TARGET MODE OUTCOME REASON >&2
+printf '%-8s %-16s %-12s %s\n' TARGET MODE OUTCOME REASON >&2
 cat "$TABLE" >&2
 
 if [ "$ANY_FAIL" -eq 1 ]; then exit 1; fi
