@@ -25,8 +25,9 @@ each target runs in a per-project throwaway container).
 - **Check and append** -- `dogfood-check-append`, folded into every default
   run and into `--invariants`, so every target gets it.
 - **On-demand checks** -- selected by flag, need no maintained baseline, run
-  against any target: `dogfood-determinism`, `dogfood-split`,
-  `dogfood-strace`, `dogfood-invariants`, `dogfood-replay`,
+  against any target (`dogfood-rewrite-foreign`: oracle targets only):
+  `dogfood-determinism`, `dogfood-split`, `dogfood-strace`,
+  `dogfood-rewrite-foreign`, `dogfood-invariants`, `dogfood-replay`,
   `dogfood-clang-consumer`. Each builds+captures once (twice for determinism,
   split and strace) and skips the golden/oracle gate.
 - **Fault demonstrations** -- each check must demonstrably catch a fault:
@@ -311,6 +312,26 @@ Artifact: `strace-diff.txt`.
 If a target shows a real, documented difference (strace cutting a long
 environment variable, say), record it here and add a named normalization to
 `cdb-compare`; never an allow-list.
+
+## dogfood-rewrite-foreign
+
+The main CMake use of `bear rewrite` (requirement
+`input-compilation-database`): a database another tool wrote goes through
+Bear's pipeline. `--rewrite-foreign` (oracle targets only) builds once; in the
+same container, while the sources exist, it runs `bear rewrite` on the build
+system's own database (`/out/oracle.json`) and `bear check` on it.
+
+Gate: the rewritten database against Bear's capture, on the TU intersection,
+with the oracle gate's normalization (`--intersection --output-from-o
+--drop-dependency-flags --substitute-compiler cc`); matched=0 is ERROR.
+`bear rewrite` exiting non-zero is FAIL. `bear check` on the foreign database is
+advisory: saved to `rf_check.txt`, its exit code shown in the OUTCOME, never
+gated. Artifact: `rewrite-foreign-report.txt`.
+
+On curl (2026-12-22): 221 matched, 0 differing. `bear check` exits 3 with 46
+findings, all `dropped by filter.duplicates`: curl compiles those sources into
+both the tool and its library, and the default key `[directory, file]` keeps
+one entry. That is the documented default, hence advisory.
 
 ## dogfood-invariants
 

@@ -203,6 +203,20 @@ check_append_post() {
     printf 'echo $? > /out/c1_rc\n'
 }
 
+# --- rewrite a foreign database (dogfood-rewrite-foreign) ---------------------
+#
+# Print the in-container post-build snippet for an oracle target: run
+# `bear rewrite` on the build system's own database (/out/oracle.json) into
+# /out/rewrite-foreign.json, its exit code to /out/rf_rc; and `bear check` on
+# the same database as an advisory report (/out/rf_check.txt, /out/rf_check_rc).
+#
+# Reads from the caller's environment: BEAR_ARGS.
+rewrite_foreign_post() {
+    printf 'if bear %s rewrite -i /out/oracle.json -o /out/rewrite-foreign.json; then echo 0 > /out/rf_rc; else echo $? > /out/rf_rc; fi\n' "${BEAR_ARGS:-}"
+    printf 'bear %s check -i /out/oracle.json > /out/rf_check.txt 2>&1\n' "${BEAR_ARGS:-}"
+    printf 'echo $? > /out/rf_check_rc\n'
+}
+
 # Copy the check-append verdict out of the stopped container and set
 # C1_OUTCOME / C1_REASON for finish_gate. A missing verdict is ERROR.
 #   $1  container name
