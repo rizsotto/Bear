@@ -29,7 +29,8 @@
 #                   (dogfood-strace). PASS iff equivalent.
 #   --rewrite-foreign  oracle targets only: run `bear rewrite` on the build
 #                   system's own database and compare it with Bear's capture
-#                   on the TU intersection (dogfood-rewrite-foreign); `bear
+#                   on the TU intersection, and every TU of Bear's capture
+#                   must be in it (dogfood-rewrite-foreign); `bear
 #                   check` on that database is saved as an advisory report.
 #   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
 #                   and once read the dry run's shell text with `bear parse
@@ -575,8 +576,11 @@ if [ "$REWRITE_FOREIGN" -eq 1 ]; then
     if [ -z "$MATCHED" ] || [ "$MATCHED" -eq 0 ]; then
         finish ERROR "matched 0 translation units - nothing was compared; see $REPORT"
     fi
+    BEAR_ONLY="$(printf '%s' "$SUMMARY" | sed -n 's/.* Bear-only=\([0-9]*\) .*/\1/p')"
+    [ -n "$BEAR_ONLY" ] || finish ERROR "no Bear-only count in the cdb-compare summary; see $REPORT"
     case "$RFC_RC" in
-        0) finish PASS "rewritten CMake database matches Bear's capture ($SUMMARY; advisory check exit $RF_CHECK_RC)" ;;
+        0) [ "$BEAR_ONLY" -eq 0 ] || finish FAIL "rewrite dropped $BEAR_ONLY translation units of Bear's capture (Bear-only=$BEAR_ONLY); see $REPORT"
+           finish PASS "rewritten CMake database matches Bear's capture ($SUMMARY; advisory check exit $RF_CHECK_RC)" ;;
         1) finish FAIL "rewritten CMake database differs from Bear's capture on matched TUs; see $REPORT" ;;
         *) finish ERROR "cdb-compare failed (exit $RFC_RC); see $REPORT" ;;
     esac

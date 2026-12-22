@@ -364,7 +364,9 @@ system's own database (`/out/oracle.json`) and `bear check` on it.
 
 Gate: the rewritten database against Bear's capture, on the TU intersection,
 with the oracle gate's normalization (`--intersection --output-from-o
---drop-dependency-flags --substitute-compiler cc`); matched=0 is ERROR.
+--drop-dependency-flags --substitute-compiler cc`); matched=0 is ERROR. Every
+TU of Bear's capture must be in the rewritten database: Bear-only above 0 is
+FAIL, so a rewrite that drops translation units cannot pass.
 `bear rewrite` exiting non-zero is FAIL. `bear check` on the foreign database is
 advisory: saved to `rf_check.txt`, its exit code shown in the OUTCOME, never
 gated. Artifact: `rewrite-foreign-report.txt`.
