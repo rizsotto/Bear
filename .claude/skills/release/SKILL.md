@@ -65,6 +65,36 @@ Run the test suite once more with no controlling terminal, the way a
 distro build sandbox runs it: `setsid -w cargo test`. The terminal tests
 must skip there, not fail.
 
+Then check the dogfooding evidence. This is read only. The devcontainer
+cannot run Podman, so never run `tests/dogfooding/` or `tests/consumer/`
+from here. Read what the maintainer's host runs left in the shared tree:
+
+```sh
+git rev-parse --short HEAD                      # the release commit
+grep -H '^date: ' tests/dogfooding/results/suite/*/summary.txt | sort -k2 | tail -n 1
+ls tests/consumer/results/matrix-*.md           # newest, report only
+```
+
+The `grep` line names the newest suite summary (ISO UTC dates sort as text;
+old summaries without a date drop out). Report its `bear_commit`,
+`harness_dirty`, `date`, `slow` and `suite_outcome`. A missing
+`suite_outcome` line means the suite was interrupted. Bear in a run is built
+from `git archive HEAD`, so `bear_commit` names the binary; `harness_dirty`
+says whether the harness differed from it. After a rebase `bear_commit` may
+not be an ancestor, so compare trees, not history:
+
+```sh
+P='crates build-support Cargo.toml Cargo.lock scripts/install.sh tests/tools tests/dogfooding'
+git diff --stat <bear_commit> HEAD -- $P       # non-empty: the evidence is stale
+git log --oneline <bear_commit>..HEAD -- $P    # information only
+```
+
+The version-bump commit touches `Cargo.toml` and `Cargo.lock` as expected.
+Ask the user to confirm the evidence, or to rerun `tests/dogfooding/suite.sh`
+on the host, when there is no summary, `suite_outcome` is missing or not
+`PASS`, `harness_dirty` is `yes`, or the diff is non-empty. For the consumer
+matrix, report its date and commit line only. It is never a gate.
+
 Then verify the release metadata:
 
 | Item | Where | Check |

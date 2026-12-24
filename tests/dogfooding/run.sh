@@ -81,6 +81,7 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 
 # --- argument parsing --------------------------------------------------------
 
+RUN_FLAGS="$*"
 LABEL="local"
 REBLESS=0
 KEEP=0
@@ -183,9 +184,18 @@ if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]
     finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --parse-strace, ...) or --metrics"
 fi
 
+RUN_MODE=default
+[ "$REBLESS" -eq 1 ] && RUN_MODE=rebless
+[ "$DETERMINISM" -eq 1 ] && RUN_MODE=determinism
+[ "$SPLIT" -eq 1 ] && RUN_MODE=split
+[ "$PARSE_STRACE" -eq 1 ] && RUN_MODE=parse-strace
+[ "$PARSE_SH" -eq 1 ] && RUN_MODE=parse-sh
+[ "$INVARIANTS" -eq 1 ] && RUN_MODE=invariants
+
 GOLDEN="$HERE/goldens/$TARGET/compile_commands.json"
 RESULTS_DIR="$HERE/results/$TARGET/$LABEL"
 mkdir -p "$RESULTS_DIR"
+rm -f "$RESULTS_DIR/run-info"
 
 # rprof metrics artifact path, set only when --metrics is given (dogfood-metrics-
 # collect). Passed as the 6th arg to build_and_capture, which wraps the build

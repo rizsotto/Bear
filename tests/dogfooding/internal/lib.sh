@@ -37,7 +37,36 @@ finish() {
         *)            _code="$EXIT_ERROR"; _outcome="ERROR" ;;
     esac
     printf '\n[dogfood] OUTCOME: %s (exit %s) - %s\n' "$_outcome" "$_code" "$_reason" >&2
+    write_run_info "$_outcome" "$_reason"
     exit "$_code"
+}
+
+# The identity of the run: the commit Bear was built from (BEAR_SHA when set,
+# so a HEAD that moves during a run does not change it) and whether the harness
+# in the working tree differs from HEAD, untracked files included. Bear itself
+# comes from `git archive HEAD`. Prints "COMMIT DIRTY" (yes or no).
+bear_identity() {
+    _c="${BEAR_SHA:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+    if [ -n "$(git -C "$REPO_ROOT" status --porcelain -- tests/dogfooding 2>/dev/null)" ]; then _d=yes; else _d=no; fi
+    printf '%s %s\n' "$_c" "$_d"
+}
+
+# Write results/<target>/<label>/run-info for the finished run. Skipped when
+# the results directory does not exist yet (an early ERROR) or is unset.
+write_run_info() {
+    [ -n "${RESULTS_DIR:-}" ] && [ -d "$RESULTS_DIR" ] || return 0
+    set -- "$1" "$2" $(bear_identity)
+    {
+        printf 'bear_commit: %s\n' "$3"
+        printf 'harness_dirty: %s\n' "$4"
+        printf 'date: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'target: %s\n' "${TARGET:-}"
+        printf 'label: %s\n' "${LABEL:-}"
+        printf 'mode: %s\n' "${RUN_MODE:-default}"
+        printf 'flags: %s\n' "${RUN_FLAGS:-}"
+        printf 'outcome: %s\n' "$1"
+        printf 'reason: %s\n' "$2"
+    } >"$RESULTS_DIR/run-info" 2>/dev/null || true
 }
 
 # --- podman wrappers ---------------------------------------------------------

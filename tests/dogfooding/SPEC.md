@@ -300,6 +300,19 @@ the `SLOW_RUNS` list (ffmpeg, kernel). It keeps going past failures and prints
 one table. Exit: 1 if any run FAILed, else 3 if any ERROR, else 2 if any
 INCONCLUSIVE, else 0. A new check gets a line in `RUNS`.
 
+Run records: every `run.sh` run writes `results/<target>/<label>/run-info`
+when it finishes, with any outcome, as `key: value` lines: `bear_commit`,
+`harness_dirty`, `date` (UTC), `target`, `label`, `mode`, `flags`, `outcome`,
+`reason`. The file is removed when a run starts, so a run killed early leaves
+none, and so does an early ERROR before the run starts. Bear and `cdb-compare`
+are built from `git archive HEAD`, so the binary always equals `bear_commit`;
+only the harness is read from the working tree, and `harness_dirty` is `yes`
+when `tests/dogfooding` differs from HEAD (untracked files count).
+`summary.txt` starts with `bear_commit`, `harness_dirty`, `date`, `label` and
+`slow`, then the table, and ends with `suite_outcome:` (the worst outcome,
+in the order of the exit code). Release steps read these files; they never
+run the harness.
+
 ## dogfood-compare-labels
 
 `compare-labels.sh [--image IMG] [--file NAME] TARGET LABEL_A LABEL_B [--

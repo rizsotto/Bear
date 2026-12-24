@@ -136,6 +136,13 @@ tests/dogfooding/internal/selftest.sh
 Run artifacts land under `results/<target>/<label>/` (git-ignored). Goldens
 live under `goldens/<target>/` and are tracked.
 
+Each run also writes `run-info` there: the Bear commit, whether the harness was
+dirty, the date, mode, flags and outcome, as `key: value` lines. `suite.sh`
+puts the same header (and a final `suite_outcome:` line) in
+`results/suite/<label>/summary.txt`. The release skill reads these on a
+machine that cannot run Podman, so it can tell which commit a run covered.
+See `results/README.md`.
+
 ## Outcomes and exit codes
 
 Every run prints one final `OUTCOME:` line and exits with:

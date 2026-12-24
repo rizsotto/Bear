@@ -61,7 +61,16 @@ case "$LABEL" in *[!A-Za-z0-9_-]*) echo "suite: label must be [A-Za-z0-9_-]: '$L
 LOG_DIR="$HERE/results/suite/$LABEL"
 mkdir -p "$LOG_DIR"
 TABLE="$LOG_DIR/summary.txt"
-: >"$TABLE"
+BEAR_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git -C "$REPO_ROOT" status --porcelain -- tests/dogfooding 2>/dev/null)" ]; then HARNESS_DIRTY=yes; else HARNESS_DIRTY=no; fi
+if [ "$SLOW" -eq 1 ]; then SLOW_WORD=yes; else SLOW_WORD=no; fi
+{
+    printf 'bear_commit: %s\n' "$BEAR_COMMIT"
+    printf 'harness_dirty: %s\n' "$HARNESS_DIRTY"
+    printf 'date: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'label: %s\n' "$LABEL"
+    printf 'slow: %s\n\n' "$SLOW_WORD"
+} >"$TABLE"
 
 ANY_FAIL=0; ANY_ERROR=0; ANY_INCONCLUSIVE=0
 
@@ -137,6 +146,12 @@ for line in $PLAN; do
 '
 done
 IFS="$OLD_IFS"
+
+if [ "$ANY_FAIL" -eq 1 ]; then _suite=FAIL
+elif [ "$ANY_ERROR" -eq 1 ]; then _suite=ERROR
+elif [ "$ANY_INCONCLUSIVE" -eq 1 ]; then _suite=INCONCLUSIVE
+else _suite=PASS; fi
+printf '\nsuite_outcome: %s\n' "$_suite" >>"$TABLE"
 
 printf '\n[suite] label %s (logs in %s)\n' "$LABEL" "$LOG_DIR" >&2
 printf '%-8s %-16s %-12s %s\n' TARGET MODE OUTCOME REASON >&2
