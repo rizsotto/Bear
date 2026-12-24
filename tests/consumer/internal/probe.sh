@@ -4,12 +4,17 @@
 # Mounts: /fixture and /shapes (read-only), /out (output). Writes
 #   /out/versions.txt  clangd and clang-tidy version lines
 #   /out/cells.tsv     shape, file, clangd provenance, clangd errors, tidy
-# The tools run from /tmp, a folder that is neither the fixture nor a shape,
-# as an editor or a CI step would. POSIX sh.
+# The tools run from /tmp/a/b/c, a folder that is neither the fixture nor a
+# shape, as an editor or a CI step would. It is deep enough that a relative
+# directory resolved against it lands nowhere, while the same path resolved
+# against the database folder lands on the fixture. POSIX sh.
 
 set -eu
 
-FILES="main.c greet.c linked/util.c vendor/util.c include/greet.h vendor/util.h"
+# The files to probe come from render.sh (/shapes/files): every entry's file
+# as compiled, then every fixture source and header by its real path.
+FILES="$(cat /shapes/files)"
+[ -n "$FILES" ] || { echo "[consumer] ERROR: no files to probe" >&2; exit 3; }
 LOG=/tmp/probe.log
 
 # The one place that reads clangd's log. Prints "<provenance> <errors>":
@@ -34,7 +39,8 @@ clangd_classify() {
     printf 'clang-tidy %s\n' "$(clang-tidy --version | sed -n 's/.*LLVM version \([^ ]*\).*/\1/p' | head -n 1)"
 } >/out/versions.txt
 
-cd /tmp
+mkdir -p /tmp/a/b/c
+cd /tmp/a/b/c
 : >/out/cells.tsv
 for _shape in $(cat /shapes/order); do
     _dir="/shapes/$_shape"

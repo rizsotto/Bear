@@ -1,0 +1,26 @@
+# The shapes, one per line, in report order. Each is rendered from
+# templates/entries by internal/render.sh. Fields, split on "|":
+#
+#   name     the shape's folder and row name
+#   dir      directory format: abs (as compiled, absolute), canonical
+#            (symlinks resolved), reldb (relative to the database's folder)
+#   file     file format: asis (as in entries), abs (dir + file),
+#            canonical (abs, symlinks resolved)
+#   form     arguments or command
+#   output   yes or no: write the "output" field
+#   headers  yes or no: write the header entries
+#   drop     an entry id to leave out, or "-"
+#   bear     the `bear parse sh` options that make this shape, "default"
+#            for none, or "-" when Bear cannot make it (regen.sh skips it)
+#   why      what the row shows
+#
+base                   | abs       | asis      | arguments | yes | no  | -     | default | the reference row
+command                | abs       | asis      | command   | yes | no  | -     | --set entry.fields.arguments.write_as=command | the define with a quoted space must survive
+file-absolute          | abs       | abs       | arguments | yes | no  | -     | --set entry.paths.directory=absolute --set entry.paths.file=absolute | absolute file paths
+canonical              | canonical | canonical | arguments | yes | no  | -     | --set entry.paths.directory=canonical --set entry.paths.file=canonical | linked/ is a symlink to vendor/
+dir-canonical-file-abs | canonical | abs       | arguments | yes | no  | -     | - | Bear rejects this combination in its configuration check
+dir-abs-file-canonical | abs       | canonical | arguments | yes | no  | -     | - | Bear rejects this combination in its configuration check
+no-output              | abs       | asis      | arguments | no  | no  | -     | --set entry.fields.output=false | no output field
+missing-entry          | abs       | asis      | arguments | yes | no  | greet | --set filter.sources.exclude=[/fixture/greet.c] | negative control: greet.c must show inferred
+headers                | abs       | asis      | arguments | yes | yes | -     | --set headers.from=siblings | vendor/util.h must show cdb; include/greet.h has no entry
+rel-directory          | reldb     | asis      | arguments | yes | no  | -     | - | Bear does not emit it; flips when an LLVM release ships PR #235400 (specs/rationale/no-relative-directory-format.md)

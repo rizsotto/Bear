@@ -28,7 +28,7 @@ only. Why: [three-kinds-of-test](../../specs/rationale/three-kinds-of-test.md).
   before a release, on a host with Podman. They are not in CI and not in
   the devcontainer. They do not repeat what the integration tests cover. Their sampled output can
   become integration fixtures.
-- **Consumer tests** (`tests/consumer`, being built): which database
+- **Consumer tests** (`tests/consumer`): which database
   shapes work with which consumer tools (clangd, clang-tidy) and
   versions? The maintainer runs them now and then. They are not a gate.
   The result is a report. It feeds the task tracker, then rationale

@@ -21,7 +21,7 @@ keeps the ones it recognizes as compiler calls, and writes them out.
 | `tests/tools` | Shared test tooling; library + `cdb-compare` binary (package `bear-test-tools`) |
 | `tests/integration` | End-to-end tests (package `integration-tests`) |
 
-`tests/dogfooding` (and later `tests/consumer`) are shell harnesses, not
+`tests/dogfooding` and `tests/consumer` are shell harnesses, not
 crates; see `.claude/rules/testing.md`.
 
 Build prerequisites (C compiler, linker) are in `INSTALL.md`.

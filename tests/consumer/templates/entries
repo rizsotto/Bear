@@ -1,0 +1,19 @@
+# The fixture's compilations, one entry per line. internal/render.sh turns
+# them into each shape's compile_commands.json. Fields, split on "|":
+#
+#   id      names the entry (the shapes' "drop" column uses it)
+#   kind    source, or header (written only by shapes with headers=yes)
+#   dir     where it compiled, relative to the fixture root ("." = root)
+#   file    the file as the compiler got it, relative to dir
+#   output  the -o file relative to dir, or "-" for none
+#   command the command line, shell-quoted. {file} and {output} mark where
+#           the file and the output go; the renderer writes them in the
+#           shape's file format (paths must not need quoting). Then it is
+#           written as is for form=command, or split by the shell (eval)
+#           into words for form=arguments.
+#
+# Matches what Bear writes for fixture/build.sh (regen.sh checks it).
+main   | source | .      | main.c  | main.o  | /usr/bin/clang -c -Iinclude -o {output} {file}
+greet  | source | .      | greet.c | greet.o | /usr/bin/clang -c -Iinclude '-DGREETING="hello world"' -o {output} {file}
+util   | source | linked | util.c  | util.o  | /usr/bin/clang -c -I../include -o {output} {file}
+util-h | header | linked | util.h  | -       | /usr/bin/clang -c -I../include {file}
