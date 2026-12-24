@@ -13,12 +13,13 @@ each check works the way it does, and how to extend one) live in `SPEC.md`.
 
 ## Targets and checks
 
-The harness ships six targets. Each has a default way of validating a capture:
+The harness ships seven targets. Each has a default way of validating a capture:
 
 | Target | Build system | Default validation |
 |---|---|---|
 | `zlib` | autotools | Golden regression (compare against a committed baseline) |
 | `curl` | CMake | Oracle (compare against the database CMake itself emits) |
+| `pixman` | Meson | Oracle (compare against the database Meson itself emits) |
 | `ffmpeg` | custom `configure` | None -- run with an on-demand check below |
 | `kernel` | Kbuild | None -- run with an on-demand check below |
 | `nasm` | x264, custom `configure` | None -- run with an on-demand check below |
@@ -37,7 +38,7 @@ selected by a flag. They need no baseline, so they run against any target
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
 
 `ffmpeg`, `kernel`, `nasm`, and `openmpi` have no default gate (no golden, no
-CMake oracle), so they are run *only* with the on-demand checks; a plain run
+build-system oracle), so they are run *only* with the on-demand checks; a plain run
 against them is rejected with a pointer to those flags. `ffmpeg` and `kernel`
 are scale targets. The other two exercise specific toolchains on a real build:
 
@@ -78,7 +79,7 @@ then one table of outcomes. It keeps going past a FAIL and exits 1 if any
 run failed, else 3 on any ERROR, else 2 on any INCONCLUSIVE, else 0.
 
 ```sh
-tests/dogfooding/suite.sh --label rc1          # zlib, curl, nasm, openmpi
+tests/dogfooding/suite.sh --label rc1          # zlib, curl, pixman, nasm, openmpi
 tests/dogfooding/suite.sh --label rc1 --slow   # also ffmpeg and the kernel
 ```
 
@@ -109,7 +110,7 @@ tests/dogfooding/compare-labels.sh zlib base43-default rc1-default
   pick another.
 
 ```sh
-# Default validation for a target (golden for zlib, oracle for curl).
+# Default validation for a target (golden for zlib, oracle for curl and pixman).
 tests/dogfooding/run.sh                 # zlib is the default target
 tests/dogfooding/run.sh curl
 
@@ -154,7 +155,7 @@ On a FAIL, start there:
 | Check | What a FAIL means | Read |
 |---|---|---|
 | Golden | The capture drifted from the committed baseline. | `git diff` on the golden; if the change is intentional, rebless (below) |
-| Oracle | Matched units diverge from CMake's own database. | the `matched but differing` section of `oracle-report.txt` |
+| Oracle | Matched units diverge from the build system's own database. | the `matched but differing` section of `oracle-report.txt` |
 | Determinism | Two identical builds produced different captures -- real non-determinism or a race in Bear. | `determinism-diff.txt` |
 | Split | intercept + rewrite gave a different database than combined mode, or `bear rewrite` failed. | `split-diff.txt` (rewrite output in `build.run2.log`) |
 | Parse-strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `parse-strace-diff.txt` (parse output in `build.run2.log`) |
@@ -182,8 +183,8 @@ to:
 
 Reblessing is never automatic -- a normal run only ever reads the golden and
 fails on mismatch, so an unintended change cannot silently overwrite it. Oracle
-targets (curl) have no golden and reject `--rebless`; the CMake reference renews
-itself when curl updates.
+targets (curl, pixman) have no golden and reject `--rebless`; the build system's reference renews
+itself when the target updates.
 
 ## Metrics: profiling bear-driver
 

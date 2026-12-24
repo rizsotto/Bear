@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# pixman target image (oracle, Meson). Layers on the locally-built dogfooding
+# base (which carries Bear-under-test + cdb-compare) and installs Meson, Ninja
+# and a C compiler plus the pinned, sha256-verified source at the fixed path
+# /src (dogfood-fixed-paths). The Meson setup and the ninja build run at
+# 'podman run' time (so Bear intercepts the build), NOT here.
+
+ARG BASE_TAG
+FROM ${BASE_TAG}
+
+ARG PIXMAN_URL
+ARG PIXMAN_SHA256
+ARG SRC_DIR=/src
+
+# pixman is pure C with no required dependencies (libpng, GTK, OpenMP are
+# optional and turned off in config.env). meson needs python, pulled in by dnf.
+RUN dnf -y install meson ninja-build gcc curl tar gzip \
+    && dnf -y clean all \
+    && rm -rf /var/cache/dnf
+
+# Fetch, verify by sha256, extract to the fixed SRC_DIR. A checksum mismatch
+# fails the build (caught by the harness as INCONCLUSIVE: target infra).
+RUN mkdir -p "${SRC_DIR}" \
+    && curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/pixman.tar.gz "${PIXMAN_URL}" \
+    && echo "${PIXMAN_SHA256}  /tmp/pixman.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/pixman.tar.gz -C "${SRC_DIR}" --strip-components=1 \
+    && rm -f /tmp/pixman.tar.gz
+
+WORKDIR ${SRC_DIR}

@@ -27,6 +27,7 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 RUNS='
 zlib default
 curl default
+pixman default
 zlib determinism
 zlib split
 curl parse-strace

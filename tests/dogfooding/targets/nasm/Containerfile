@@ -23,9 +23,9 @@ RUN dnf -y install gcc make nasm curl tar bzip2 \
     && rm -rf /var/cache/dnf
 
 # Pinned x264 source. Like ffmpeg, the URL and sha256 are HARDCODED here (not
-# build-args): the pin is part of this target's definition and run.sh does not
-# thread an X264_URL through. This is the head of x264's 'stable' branch at
-# commit b35605ac (2025-06-08), fetched as a VideoLAN GitLab archive snapshot
+# build-args): the pin is part of this target's definition (it could move to
+# config.env, where run.sh would pass it). This is the head of x264's 'stable'
+# branch at commit b35605ac (2025-06-08), fetched as a VideoLAN GitLab archive snapshot
 # and pinned by the sha256 of that archive. A checksum mismatch fails the build
 # (caught by the harness as INCONCLUSIVE: target infra).
 ARG X264_URL="https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2"

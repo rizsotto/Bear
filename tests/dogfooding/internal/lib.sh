@@ -340,7 +340,7 @@ build_and_capture() {
 
 # --- oracle validation (dogfood-oracle-cmake, dogfood-divergence-report) ------
 #
-# The oracle path compares Bear's capture against the database CMake emits, on
+# The oracle path compares Bear's capture against the database the build system emits, on
 # the intersection of translation units. The WHOLE comparison - matching TUs by
 # absolute object path (`--output-from-o`), dropping the benign `-M*` depfile
 # flags (`--drop-dependency-flags`), bucketing one-sided entries as advisory

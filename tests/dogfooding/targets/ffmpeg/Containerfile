@@ -23,9 +23,9 @@ RUN dnf -y install gcc make perl curl tar xz gzip pkgconfig diffutils \
     && rm -rf /var/cache/dnf
 
 # Pinned FFmpeg source. Unlike zlib/curl, the URL and sha256 are HARDCODED here
-# (not build-args): the pin is part of this target's definition and run.sh does
-# not thread an FFMPEG_URL through. ffmpeg-7.1 is a stable release from the
-# upstream release archive; the sha256 was verified against the downloaded
+# (not build-args): the pin is part of this target's definition (it could move
+# to config.env, where run.sh would pass it). ffmpeg-7.1 is a stable release
+# from the upstream release archive; the sha256 was verified against the downloaded
 # tarball. A checksum mismatch fails the build (caught by the harness as
 # INCONCLUSIVE: target infra).
 ARG FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz"

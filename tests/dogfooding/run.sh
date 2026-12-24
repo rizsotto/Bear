@@ -8,8 +8,8 @@
 #
 # Two validation modes, selected per-target by VALIDATION in config.env:
 #   golden  (zlib): gate the capture against a committed golden CDB.
-#   oracle  (curl): gate the capture against the database CMake itself
-#           emits, on the intersection of translation units, via cdb-compare
+#   oracle  (curl, pixman): gate the capture against the database the build
+#           system itself emits, on the intersection of translation units, via cdb-compare
 #           (dogfood-oracle-cmake, dogfood-divergence-report).
 #
 # The modes below each build+capture once (twice, for determinism, split,
@@ -149,9 +149,9 @@ unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD
 . "$TARGET_DIR/config.env"
 
 # Per-target validation selector. zlib's config predates this selector and omits
-# it, so golden is the default; curl sets oracle. Large scale-check targets (the
-# kernel, ffmpeg) set `none`: they have no committed golden and no CMake oracle
-# (unverifiable / non-CMake at scale), so they are only run with the
+# it, so golden is the default; curl and pixman set oracle. Large scale-check targets (the
+# kernel, ffmpeg) set `none`: they have no committed golden and no build-system oracle
+# (unverifiable at scale), so they are only run with the
 # target-agnostic checks (--invariants/--determinism/...).
 VALIDATION="${VALIDATION:-golden}"
 case "$VALIDATION" in
@@ -231,9 +231,9 @@ preflight_image "$BASE_IMAGE"  || finish ERROR "pinned base image unavailable: $
 # target image builds below.
 
 # --rebless has no meaning for an oracle target (there is no committed golden;
-# the reference is CMake's own database, regenerated each run).
+# the reference is the build system's own database, regenerated each run).
 if [ "$VALIDATION" = "oracle" ] && [ "$REBLESS" -eq 1 ]; then
-    finish ERROR "--rebless applies only to golden targets; $TARGET validates against the CMake oracle"
+    finish ERROR "--rebless applies only to golden targets; $TARGET validates against the build system's own database"
 fi
 
 # === STEP 2: BUILD BASE IMAGE (dogfood-run-containerized) =====================
@@ -255,15 +255,16 @@ trap cleanup EXIT INT TERM
 # target's own infra -> INCONCLUSIVE. A failure resolving the base would be
 # ERROR, but step 2 just produced it, so a failure here is target infra.
 
-# Each target pins its source under its own URL/SHA256 variable names (ZLIB_*,
-# CURL_*); both Containerfiles consume the same SRC_DIR. Pass the variables the
-# present target defines, so a target only ever sees its own build-args.
+# Each target pins its source under its own <NAME>_URL / <NAME>_SHA256 variables
+# in config.env; the Containerfiles consume them with the shared SRC_DIR. Pass
+# every such variable config.env defines (read from the file, not the caller's
+# environment), so a target only ever sees its own build-args.
 info "building target image $TARGET_TAG"
 set -- --build-arg "BASE_TAG=$BASE_TAG" --build-arg "SRC_DIR=$SRC_DIR"
-[ -n "${ZLIB_URL:-}" ]    && set -- "$@" --build-arg "ZLIB_URL=$ZLIB_URL"
-[ -n "${ZLIB_SHA256:-}" ] && set -- "$@" --build-arg "ZLIB_SHA256=$ZLIB_SHA256"
-[ -n "${CURL_URL:-}" ]    && set -- "$@" --build-arg "CURL_URL=$CURL_URL"
-[ -n "${CURL_SHA256:-}" ] && set -- "$@" --build-arg "CURL_SHA256=$CURL_SHA256"
+for _var in $(sed -n -e 's/^\([A-Z][A-Z0-9_]*_URL\)=.*/\1/p' -e 's/^\([A-Z][A-Z0-9_]*_SHA256\)=.*/\1/p' "$TARGET_DIR/config.env"); do
+    eval "_val=\${$_var:-}"
+    [ -n "$_val" ] && set -- "$@" --build-arg "$_var=$_val"
+done
 if ! podman build "$@" \
         -f "$TARGET_DIR/Containerfile" \
         -t "$TARGET_TAG" \
@@ -537,12 +538,12 @@ BUILD_LOG="$RESULTS_DIR/build.log"
 
 build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "" "$METRICS_DEST"
 
-# For oracle targets, also pull CMake's own database (the reference oracle the
-# in-container build wrote to /out/oracle.json).
+# For oracle targets, also pull the build system's own database (the reference
+# oracle the in-container build wrote to /out/oracle.json).
 ORACLE="$RESULTS_DIR/oracle.json"
 if [ "$VALIDATION" = "oracle" ]; then
     if ! podman cp "$CONTAINER:/out/oracle.json" "$ORACLE" >&2; then
-        finish ERROR "could not copy oracle.json (CMake's database) out of the container"
+        finish ERROR "could not copy oracle.json (the build system's database) out of the container"
     fi
     # An empty oracle is caught by the gate's matched=0 guard below (ERROR);
     # no evaluation of the database happens on the host.
@@ -562,7 +563,8 @@ if [ "$VALIDATION" = "oracle" ]; then
     #                           into several targets stays distinct.
     #   --drop-dependency-flags drop the benign `-M*` depfile flags the make-time
     #                           command carries but CMake's configure-time export
-    #                           omits (the only difference on matched TUs).
+    #                           omits (the only difference on matched TUs). A
+    #                           no-op for Meson, whose export carries them.
     #   --substitute-compiler   absorb any compiler-driver path difference.
     #   --intersection          gate on matched-but-differing TUs only; entries on
     #                           just one side are advisory extras (the divergence
@@ -572,7 +574,7 @@ if [ "$VALIDATION" = "oracle" ]; then
     REPORT_JSON="$RESULTS_DIR/oracle-compare.json"
     NORM_FLAGS="--substitute-compiler cc --output-from-o --drop-dependency-flags"
 
-    info "comparing Bear vs CMake on the TU intersection (cdb-compare)"
+    info "comparing Bear vs the build system's database on the TU intersection (cdb-compare)"
     set +e
     # shellcheck disable=SC2086  # NORM_FLAGS is a deliberate word list
     cdb_compare compare --intersection $NORM_FLAGS "/results/${FRESH##*/}" "/results/${ORACLE##*/}" >"$REPORT" 2>&1
@@ -601,10 +603,10 @@ if [ "$VALIDATION" = "oracle" ]; then
     fi
 
     case "$ORACLE_RC" in
-        0) finish PASS "matched TUs equivalent to the CMake oracle ($SUMMARY)" ;;
-        1) err "oracle mismatch: matched TUs diverge from CMake's database"
+        0) finish PASS "matched TUs equivalent to the build system's own database ($SUMMARY)" ;;
+        1) err "oracle mismatch: matched TUs diverge from the build system's database"
            err "see the 'matched but differing' section of $REPORT (and $REPORT_JSON)"
-           finish FAIL "oracle mismatch - matched TUs differ from the CMake oracle; see $REPORT" ;;
+           finish FAIL "oracle mismatch - matched TUs differ from the build system's own database; see $REPORT" ;;
         *) finish ERROR "cdb-compare failed during the oracle comparison (exit $ORACLE_RC); see $REPORT" ;;
     esac
 fi

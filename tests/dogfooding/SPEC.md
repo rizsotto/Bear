@@ -19,7 +19,7 @@ is POSIX `sh` on the host; each target runs in a per-project container.
 - **Run model**: `dogfood-run-containerized`, `dogfood-fixed-paths`,
   `dogfood-pinned-target`, `dogfood-preflight`, `dogfood-build-failure-taxonomy`.
 - **Default validation**, chosen by `VALIDATION` in `config.env`: `golden`
-  (zlib) or `oracle` (curl). `none` (ffmpeg, kernel, nasm, openmpi) means no
+  (zlib) or `oracle` (curl, pixman). `none` (ffmpeg, kernel, nasm, openmpi) means no
   default gate; the target runs only with an on-demand check.
 - **On-demand checks**, selected by a flag, no maintained baseline:
   `dogfood-determinism`, `dogfood-split`, `dogfood-parse-strace`,
@@ -104,28 +104,32 @@ on-demand check.
 
 ## dogfood-oracle-cmake
 
-For a CMake target (curl), Bear's output is compared with the database CMake
-emits (`CMAKE_EXPORT_COMPILE_COMMANDS=ON`), over the intersection of TUs. Entries
-in only one database are reported as extras, never failures: CMake lists
-configured TUs with configure-time flags, Bear records the actual command. The
-oracle renews itself; there is no baseline.
+For an oracle target (curl with CMake, pixman with Meson), Bear's output is
+compared with the database the build system itself emits (CMake with
+`CMAKE_EXPORT_COMPILE_COMMANDS=ON`, Meson natively), over the intersection of
+TUs. Entries in only one database are reported as extras, never failures: the
+build system lists configured TUs with configure-time flags, Bear records the
+actual command. The oracle renews itself; there is no baseline.
 
-Only `cmake --build` runs under Bear; the configure step does not. Bear's
-capture is `/out/compile_commands.json`, CMake's is copied to `/out/oracle.json`
-by `TARGET_FINISH_CMD`. The gate:
+Only the build step runs under Bear (`cmake --build`, `ninja`); the configure
+step does not. Bear's capture is `/out/compile_commands.json`, the build
+system's is copied to `/out/oracle.json` by `TARGET_FINISH_CMD`. The gate:
 
 ```sh
 cdb-compare compare --intersection --substitute-compiler cc \
-    --output-from-o --drop-dependency-flags  <bear.json> <cmake.json>
+    --output-from-o --drop-dependency-flags  <bear.json> <oracle.json>
 ```
 
 Flag semantics are in `tests/tools/SPEC.md`. Why each is needed here:
 
-- `--output-from-o`: Bear writes `output` relative to `directory`, CMake
-  relative to the build root, so TUs match by source plus absolute object path.
-  It also keeps a source built into several targets distinct.
-- `--drop-dependency-flags`: the make-time compile has the `-M*` depfile flags,
-  CMake's export does not. They only affect the `.d` side-file.
+- `--output-from-o`: needed for CMake. Bear writes `output` relative to
+  `directory`, CMake relative to the build root, so TUs match by source plus
+  absolute object path. It also keeps a source built into several targets
+  distinct.
+- `--drop-dependency-flags`: needed for CMake. The make-time compile has the
+  `-M*` depfile flags, CMake's export does not. They only affect the `.d`
+  side-file. Meson's export carries `-MD -MQ -MF`, so for pixman this is a
+  no-op.
 - `--substitute-compiler cc`: absorbs compiler-driver path differences.
 - `--intersection`: gates on `differing` alone; its non-vacuity clause turns a
   0-TU match into a failure.
@@ -133,9 +137,14 @@ Flag semantics are in `tests/tools/SPEC.md`. Why each is needed here:
 Exit 0 is PASS, 1 is FAIL. `run.sh` writes the full report to
 `oracle-report.txt` and `oracle-compare.json` under `results/<target>/<label>/`.
 
+pixman is pure C with no required dependencies; Meson, Ninja and gcc build it
+in about a minute. It compiles per-ISA SIMD variants of one library with
+different flags, so it exercises per-file flag handling. It passes the gate
+with no extra normalization.
+
 ## dogfood-divergence-report
 
-Bear-only and CMake-only extras are reported for review, never a failure. The
+Bear-only and oracle-only extras are reported for review, never a failure. The
 known benign difference on matched TUs is the dependency-file flags, removed by
 `--drop-dependency-flags`. If another benign difference appears, extend the
 comparator with a tested rule (see "Extending cdb-compare"), never a shell
@@ -304,7 +313,7 @@ and any in-container build glue. `config.env` fields:
 |---|---|
 | `VALIDATION` | `golden`, `oracle`, or `none`. Default `golden`. |
 | `BASE_IMAGE` | Base image pinned by digest (dogfood-pinned-target). |
-| `<NAME>_VERSION` / `<NAME>_URL` | Source revision, pinned by URL + sha256. |
+| `<NAME>_VERSION` / `<NAME>_URL` / `<NAME>_SHA256` | Source revision, pinned by URL + sha256. `run.sh` passes every `<NAME>_URL` and `<NAME>_SHA256` from `config.env` as build-args. |
 | `BUILD_TYPE` | Release by default; pins the recorded flags. |
 | `SRC_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). |
 | `OBJECT_COUNT_CMD` | Object count for the invariants entry-count check. Omit for the `find` default (dogfood-invariants). |
@@ -313,7 +322,7 @@ and any in-container build glue. `config.env` fields:
 | `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags so `--inject-fault` works. Same shell as the build, so `cd` and exports hold (except with `--wrapper`, see dogfood-wrapper). |
 | `TARGET_BUILD_CMD` | The build alone, one command; put any `cd` in `TARGET_PREPARE_CMD`. The harness prefixes it with `bear ... --` or `strace ...`. Never call `bear` here. |
 | `PARSE_SH_CMD` | Optional; a dry run printing the build's shell text (`make -nw`), for `--parse-sh`. |
-| `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
+| `TARGET_FINISH_CMD` | Optional; runs after the build (curl and pixman copy the build system's database to `/out/oracle.json`). |
 | `BEAR_ARGS` | Optional; Bear's global options (nasm: `--config /opt/bear-config/duplicates.yaml`). |
 
 For a golden target, run `run.sh --rebless <name>` once and commit
