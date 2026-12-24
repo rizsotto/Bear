@@ -1,0 +1,87 @@
+[
+  {
+    "file": "test/example.c",
+    "arguments": [
+      "/usr/sbin/gcc",
+      "-O3",
+      "-DNDEBUG",
+      "-D_LARGEFILE64_SOURCE=1",
+      "-DHAVE_HIDDEN",
+      "-I.",
+      "-c",
+      "-o",
+      "example.o",
+      "test/example.c"
+    ],
+    "directory": "/src",
+    "output": "example.o"
+  },
+  {
+    "file": "inflate.c",
+    "arguments": [
+      "/usr/sbin/gcc",
+      "-O3",
+      "-DNDEBUG",
+      "-D_LARGEFILE64_SOURCE=1",
+      "-DHAVE_HIDDEN",
+      "-c",
+      "-o",
+      "inflate.o",
+      "inflate.c"
+    ],
+    "directory": "/src",
+    "output": "inflate.o"
+  },
+  {
+    "file": "gzclose.c",
+    "arguments": [
+      "/usr/sbin/gcc",
+      "-O3",
+      "-DNDEBUG",
+      "-D_LARGEFILE64_SOURCE=1",
+      "-DHAVE_HIDDEN",
+      "-c",
+      "-o",
+      "gzclose.o",
+      "gzclose.c"
+    ],
+    "directory": "/src",
+    "output": "gzclose.o"
+  },
+  {
+    "file": "crc32.c",
+    "arguments": [
+      "/usr/sbin/gcc",
+      "-O3",
+      "-DNDEBUG",
+      "-fPIC",
+      "-D_LARGEFILE64_SOURCE=1",
+      "-DHAVE_HIDDEN",
+      "-DPIC",
+      "-c",
+      "-o",
+      "objs/crc32.o",
+      "crc32.c"
+    ],
+    "directory": "/src",
+    "output": "objs/crc32.o"
+  },
+  {
+    "file": "trees.c",
+    "arguments": [
+      "/usr/sbin/gcc",
+      "-O3",
+      "-DNDEBUG",
+      "-fPIC",
+      "-D_LARGEFILE64_SOURCE=1",
+      "-DHAVE_HIDDEN",
+      "-DPIC",
+      "-c",
+      "-o",
+      "objs/trees.o",
+      "trees.c"
+    ],
+    "directory": "/src",
+    "output": "objs/trees.o"
+  }
+]

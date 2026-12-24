@@ -1070,3 +1070,27 @@ fn an_excluded_source_donates_no_dependency_file_header() -> Result<()> {
     assert_eq!(files, vec!["src/main.c", "src/util.h"]);
     Ok(())
 }
+
+/// Five compiler events from a real zlib build, and the database Bear made from
+/// them. Both come from `tests/dogfooding/sample-fixture.sh`.
+#[cfg(unix)]
+const ZLIB_EVENTS: &str = include_str!("../fixtures/data/zlib.events.json");
+#[cfg(unix)]
+const ZLIB_EXPECTED: &str = include_str!("../fixtures/data/zlib.expected.json");
+
+// Requirements: input-events-format
+//
+// The events hold Unix absolute paths, which a Windows host does not take as
+// absolute, so this runs on Unix hosts.
+#[test]
+#[cfg(unix)]
+fn rewrite_real_zlib_events_give_the_recorded_database() -> Result<()> {
+    let env = TestEnvironment::new("rewrite_real_zlib_events")?;
+    env.create_source_files(&[("events.json", ZLIB_EVENTS)])?;
+    let expected: Vec<Value> = serde_json::from_str(ZLIB_EXPECTED)?;
+
+    env.run_bear_success(&[VERB, "--no-local-lookups", "-i", "events.json", "-o", "out.json"])?;
+
+    assert_eq!(entries_of(&env, "out.json")?, expected);
+    Ok(())
+}

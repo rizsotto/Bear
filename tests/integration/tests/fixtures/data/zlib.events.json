@@ -1,0 +1,5 @@
+{"executable":"/usr/sbin/gcc","arguments":["gcc","-O3","-DNDEBUG","-D_LARGEFILE64_SOURCE=1","-DHAVE_HIDDEN","-I.","-c","-o","example.o","test/example.c"],"working_dir":"/src","environment":{}}
+{"executable":"/usr/sbin/gcc","arguments":["gcc","-O3","-DNDEBUG","-D_LARGEFILE64_SOURCE=1","-DHAVE_HIDDEN","-c","-o","inflate.o","inflate.c"],"working_dir":"/src","environment":{}}
+{"executable":"/usr/sbin/gcc","arguments":["gcc","-O3","-DNDEBUG","-D_LARGEFILE64_SOURCE=1","-DHAVE_HIDDEN","-c","-o","gzclose.o","gzclose.c"],"working_dir":"/src","environment":{}}
+{"executable":"/usr/sbin/gcc","arguments":["gcc","-O3","-DNDEBUG","-fPIC","-D_LARGEFILE64_SOURCE=1","-DHAVE_HIDDEN","-DPIC","-c","-o","objs/crc32.o","crc32.c"],"working_dir":"/src","environment":{}}
+{"executable":"/usr/sbin/gcc","arguments":["gcc","-O3","-DNDEBUG","-fPIC","-D_LARGEFILE64_SOURCE=1","-DHAVE_HIDDEN","-DPIC","-c","-o","objs/trees.o","trees.c"],"working_dir":"/src","environment":{}}
