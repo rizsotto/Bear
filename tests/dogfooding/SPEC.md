@@ -7,12 +7,12 @@ and the outcome table, see `README.md`.
 These are contracts on the TEST HARNESS, not on Bear, so they live here and NOT
 under `specs/requirements/`.
 
-Scope: non-automated, run by the maintainer at release time. Bear's installed
-release binaries are run against a real project inside a throwaway container,
-and the captured compilation database is validated. Sources and toolchain live
-only in the container, never in the repo or the devcontainer image. The
-orchestrator is POSIX `sh` on the host; each target runs in a per-project
-container.
+Scope: what the dogfooding test owns, and what other tests own, is in "Kinds
+of test" in [`.claude/rules/testing.md`](../../.claude/rules/testing.md). It is
+non-automated: the maintainer runs it before a release, with the installed
+release binaries inside a throwaway container. Sources and toolchain live only
+in the container, never in the repo or the devcontainer image. The orchestrator
+is POSIX `sh` on the host; each target runs in a per-project container.
 
 ## How the contracts are organized
 
@@ -21,15 +21,11 @@ container.
 - **Default validation**, chosen by `VALIDATION` in `config.env`: `golden`
   (zlib) or `oracle` (curl). `none` (ffmpeg, kernel, nasm, openmpi) means no
   default gate; the target runs only with an on-demand check.
-- **Check and append**: `dogfood-check-append`, part of every default run and of
-  `--invariants`.
 - **On-demand checks**, selected by a flag, no maintained baseline:
   `dogfood-determinism`, `dogfood-split`, `dogfood-parse-strace`,
-  `dogfood-parse-sh`, `dogfood-remap`, `dogfood-invariants`,
-  `dogfood-clang-consumer`. They are mutually exclusive, and each skips the
+  `dogfood-parse-sh`, `dogfood-invariants`. They are mutually exclusive, and each skips the
   golden/oracle gate. Determinism, split, parse-strace and parse-sh build twice.
-- **Fault demonstrations**: `dogfood-injected-fault` (`selftest.sh`) and the
-  in-container consumer fault demo.
+- **Fault demonstration**: `dogfood-injected-fault` (`selftest.sh`).
 - **Modifiers**: `dogfood-metrics-collect`, `dogfood-wrapper`.
 - **Tools**: `dogfood-suite`, `dogfood-compare-labels`.
 
@@ -37,8 +33,7 @@ All comparison, normalization and gating is done by `cdb-compare` (package
 `bear-test-tools`), so the harness needs no `jq`. Targets never call Bear
 themselves: `config.env` describes the build, and `capture_cmd` in
 `internal/lib.sh` spells the capture command line for every mode. The other Bear
-calls are `check_append_post` in `lib.sh`, the smoke step and the `--remap`
-`--set` in `run.sh`, so a CLI change touches those too.
+call is the smoke step in `run.sh`, so a CLI change touches that too.
 
 ## dogfood-run-containerized
 
@@ -50,8 +45,7 @@ checks that interception happened (non-empty capture) before trusting a run.
 
 Bear is built in the base image from `git archive HEAD` (committed files only)
 and installed with `scripts/install.sh` to `PREFIX=/opt/bear`. The base carries
-no Rust toolchain (multi-stage build). It also installs `/opt/bear/bin/cdb-compare`
-and `clang clang-tools-extra` (consumer tools, so in the final stage only).
+no Rust toolchain (multi-stage build). It also installs `/opt/bear/bin/cdb-compare`.
 
 No evaluation runs on the host. Every gate runs `cdb-compare` through the
 `cdb_compare` helper in `lib.sh`: `podman run` of the target image with the run
@@ -106,7 +100,7 @@ bless and the check.
 `run.sh --rebless <target>` runs the pipeline, then instead of gating writes
 `cdb-compare normalize --sort <fresh>` atomically to the golden path, for the
 maintainer to review and commit. It is rejected for oracle targets and with any
-on-demand check. A rebless skips check-append.
+on-demand check.
 
 ## dogfood-oracle-cmake
 
@@ -206,23 +200,6 @@ One normalization, `--substitute-compiler cc`: parse sh keeps a bare compiler
 name as written, combined mode records the executed path. PASS if equal. FAIL if
 they differ or `bear parse sh` exits non-zero. Artifact: `parse-sh-diff.txt`.
 
-## dogfood-remap
-
-Requirement `output-path-format` (path remapping): build in one place, use the
-database in another. `--remap[=N]` needs `REMAP_FROM` and `REMAP_TO` (zlib: `/src`
-to `/work`). It captures with `--set 'entry.paths.remap=[{from: REMAP_FROM, to:
-REMAP_TO}]'`, then in the same container:
-
-1. counts JSON strings equal to `REMAP_FROM` or starting with `REMAP_FROM/`;
-   any is FAIL. Flags like `-I/src/...` are not remapped, by design, and not
-   counted;
-2. moves the tree from `REMAP_FROM` to `REMAP_TO`;
-3. runs the consumer loop (dogfood-clang-consumer) on up to N entries (default
-   20) at the new place, with the same verdict mapping as `--consumer`.
-
-Because `-I` flags are not remapped, a target with absolute include paths under
-`REMAP_FROM` would fail step 3. So the mode is opt-in per target.
-
 ## dogfood-invariants
 
 Structural checks on one capture, with no golden or oracle: every entry has
@@ -254,103 +231,6 @@ Graceful degradation: the entry-count check is opt-in and never blocks the
 others. If `OBJECT_COUNT_CMD` yields 0 or empty, `run.sh` warns and runs without
 `--expected-objects`.
 
-## dogfood-clang-consumer
-
-Feed a sample of the capture to a real clang-tooling consumer and assert it
-accepts each entry. This is the only check that the database WORKS in the tool it
-exists for; it catches a valid but broken database (a wrong or missing `-I`, a
-dropped `-x`) that the structural checks miss. Non-vacuous: an empty or
-all-inconclusive sample is INCONCLUSIVE, never PASS.
-
-`--consumer[=N]` (default N=20) builds once and runs the consumer INSIDE the
-build container, because sources and generated headers exist only before
-teardown and clang lives in the image. It samples with `cdb-compare sample
-<capture> --count N --build-dir <BUILD_DIR>` (ranking in `tests/tools/SPEC.md`),
-and the loop is `internal/consumer-loop.sh`. It is allowed on `VALIDATION=none`
-targets. The consumer is:
-
-```sh
-clang-tidy --checks='-*,bugprone-assert-side-effect' --allow-no-checks \
-    --extra-arg=-Wno-error -p <cdb-dir> <file>
-```
-
-- clang-tidy reads the gcc-recorded command from the database and adjusts
-  GCC-only flags itself; that cross-compiler use is what is validated.
-- One real check forces a full parse; with no check clang-tidy never parses and
-  the gate would be vacuous. `--allow-no-checks` guards against the check name
-  disappearing.
-- `clangd --check` is not used: its own tweak self-tests give errors and a
-  non-zero exit on a TU whose AST built fine.
-- `-Wno-error` stops a recorded `-Werror` from turning clang-only warnings into
-  errors.
-
-Categories, keyed on `error:` diagnostics:
-
-- **OK**: no errors. Warnings are expected and not a defect.
-- **FAIL**: one or more errors, including a missing `#include`. The loop runs in
-  the live post-build container, so every header the build saw is still there; a
-  not-found header means the recorded `-I` paths are wrong.
-- **INCONCLUSIVE**: the TU source itself is gone (a generated source). Kept
-  narrow so the not-found FAIL stays sharp.
-
-Gate: any FAIL is FAIL; all OK (some inconclusive allowed) is PASS; every entry
-inconclusive is INCONCLUSIVE. The tally is in `consumer_result`, the code in
-`consumer_rc`.
-
-Limit: a target that cleans a generated header the sampled TUs need before the
-loop would false-FAIL. If one appears, narrow FAIL to a not-found header that is
-not reachable from a build-dir include; do not blanket-INCONCLUSIVE not-found.
-
-### Consumer fault demonstration
-
-The check must catch a broken entry. This demo must run where clang is, in the
-build container, so it is separate from `selftest.sh`. The maintainer runs
-`internal/consumer-fault-demo.sh` in the curl image with `consumer-loop.sh`
-mounted:
-
-```sh
-podman run --rm --systemd=always \
-    -v tests/dogfooding/internal/consumer-loop.sh:/consumer-loop.sh:ro,Z \
-    -v tests/dogfooding/internal/consumer-fault-demo.sh:/demo.sh:ro,Z \
-    bear-dogfood-curl:<sha> sh /demo.sh
-```
-
-It builds curl, takes a known-good entry (OK), strips the `-I/src*` flags the TU
-needs, and shows the same `consumer_cdb` function now reports FAIL. It exits 0
-iff the good entry was OK (rc 0) and the broken one was caught (rc 1).
-
-## dogfood-check-append
-
-Bear 5.0 appends to an existing database by default, so the second `make` is the
-case every user hits. The test runs in the capture's container, right after it,
-in every default run and in `--invariants`. All steps work on copies; the main
-gate reads the first capture.
-
-1. `bear check` on the fresh database reports no findings (requirement
-   `cli-check-database`). This also covers rewrite idempotence on a real capture.
-2. A no-op rebuild appending to a copy leaves it equivalent (`output-append`).
-3. Drop the first entry from a copy (`cdb-compare` must see it differ, else
-   ERROR), touch that entry's source, rebuild appending to the copy. The entry's
-   `output` must be newer than a marker taken before the rebuild (else nothing
-   was tested: INCONCLUSIVE), and the copy must equal the capture again. A Bear
-   that ignores the recompiled entry FAILs (`output-append`).
-
-Outcomes: check findings or a changed database is FAIL; `bear check` or
-`cdb-compare` failing to run, no source to pick, or an entry that cannot be
-dropped is ERROR; a rebuild that fails or does not rebuild the output is
-INCONCLUSIVE. The run's OUTCOME is the worse of the gate and this test
-(FAIL > ERROR > INCONCLUSIVE > PASS). Artifacts: `check-append-report.txt`,
-`check-append-build.log`.
-
-The loop is `internal/check-append.sh`. It never spells Bear's command line; it
-calls hooks `c1_check` and `c1_rerun`, defined by `check_append_post` in
-`lib.sh` from `capture_cmd`. The entry is picked with `python3 -I` reading the
-JSON, so Bear's layout does not matter.
-
-Known limit: a build that deletes a source after compiling it gives check
-findings by design (the requirement exempts it). Record such a target here
-rather than allow-list it.
-
 ## dogfood-injected-fault
 
 The checks must demonstrably catch faults. `internal/selftest.sh` does this in
@@ -364,11 +244,9 @@ and re-runs itself with `--in-container`. It needs no target build.
 - `faults/blank-directory.json`: `"directory": ""`; must fail non-empty-directory.
 - `faults/undercount.json`: 2 entries against `--expected-objects 3 --tolerance
   0`; must fail entry-count (the dropped-entry fault).
-- `faults/tu/hello.c`: the source for the check-append cases.
 
 Each fault must exit non-zero. A control honest database must pass (no false
-positive). The check-append loop runs with faked hooks: it must pass a clean
-database and FAIL on lost entries, an ignored new entry, and check findings.
+positive).
 Exit 0 means every fault was caught; 1 means one was missed.
 
 ## dogfood-wrapper
@@ -428,14 +306,13 @@ and any in-container build glue. `config.env` fields:
 | `BASE_IMAGE` | Base image pinned by digest (dogfood-pinned-target). |
 | `<NAME>_VERSION` / `<NAME>_URL` | Source revision, pinned by URL + sha256. |
 | `BUILD_TYPE` | Release by default; pins the recorded flags. |
-| `SRC_DIR` / `BUILD_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). `BUILD_DIR` is also the consumer sampler's `--build-dir`. |
+| `SRC_DIR` / `OBJECTS_DIR` | Fixed container paths (dogfood-fixed-paths). |
 | `OBJECT_COUNT_CMD` | Object count for the invariants entry-count check. Omit for the `find` default (dogfood-invariants). |
 | `OBJECT_TOLERANCE_PCT` | Tolerance band for entry-count. |
 | `MIN_FREE_KIB` | Preflight free-disk minimum. |
 | `TARGET_PREPARE_CMD` | Steps before the build, not wrapped by Bear (`cd`, configure, exports). Thread `${INJECT_CFLAGS:-}` into the compiler flags so `--inject-fault` works. Same shell as the build, so `cd` and exports hold (except with `--wrapper`, see dogfood-wrapper). |
 | `TARGET_BUILD_CMD` | The build alone, one command; put any `cd` in `TARGET_PREPARE_CMD`. The harness prefixes it with `bear ... --` or `strace ...`. Never call `bear` here. |
 | `PARSE_SH_CMD` | Optional; a dry run printing the build's shell text (`make -nw`), for `--parse-sh`. |
-| `REMAP_FROM` / `REMAP_TO` | Optional; enable `--remap`. Only for a target with relative include paths. |
 | `TARGET_FINISH_CMD` | Optional; runs after the build (curl copies CMake's database to `/out/oracle.json`). |
 | `BEAR_ARGS` | Optional; Bear's global options (nasm: `--config /opt/bear-config/duplicates.yaml`). |
 

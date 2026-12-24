@@ -1,10 +1,9 @@
 # Bear dogfooding harness
 
-A non-automated, release-time test harness. It runs Bear's *installed release*
-binaries against a real open-source project, pinned to a known revision, inside
-a throwaway container, then validates the `compile_commands.json` Bear captured.
-It proves the end-to-end interception loop works on a real build and catches
-regressions and correctness divergences in Bear's output before a release.
+A release-time test: does Bear work on real build systems? It runs pinned
+real projects in throwaway containers, and the maintainer runs it before a
+release. What it owns, and what other tests own, is in "Kinds of test" in
+[`.claude/rules/testing.md`](../../.claude/rules/testing.md).
 
 Nothing here touches your repo working tree, your devcontainer, or any cargo
 cache: the sources and toolchain live only inside the per-run container.
@@ -27,8 +26,7 @@ The harness ships six targets. Each has a default way of validating a capture:
 
 On top of the default, every target supports these on-demand checks, each
 selected by a flag. They need no baseline, so they run against any target
-(`--parse-sh` needs `PARSE_SH_CMD`, so zlib and ffmpeg; `--remap` needs `REMAP_FROM`/`REMAP_TO`,
-so zlib):
+(`--parse-sh` needs `PARSE_SH_CMD`, so zlib and ffmpeg):
 
 | Flag | Checks that... |
 |---|---|
@@ -36,9 +34,7 @@ so zlib):
 | `--split` | `bear intercept` then `bear rewrite` gives the same database as a combined run |
 | `--parse-strace` | the build recorded with `strace -f` and read with `bear parse strace` gives the same database as a combined run |
 | `--parse-sh` | (zlib, ffmpeg) a dry run read with `bear parse sh` gives the same database as a combined run |
-| `--remap[=N]` | (zlib) a capture remapped with `entry.paths.remap` still works in clang-tidy after the tree moves |
 | `--invariants` | the capture is structurally well-formed (no empty/duplicate entries; entry count matches objects built) |
-| `--consumer[=N]` | a real clang tool (clang-tidy) can parse a sample of entries |
 
 `ffmpeg`, `kernel`, `nasm`, and `openmpi` have no default gate (no golden, no
 CMake oracle), so they are run *only* with the on-demand checks; a plain run
@@ -89,7 +85,7 @@ tests/dogfooding/suite.sh --label rc1 --slow   # also ffmpeg and the kernel
 ### Parity with an older release
 
 `compare-labels.sh` reads only this checkout's `results/<target>/<label>/`.
-This harness needs Bear 5 (`bear config show`, `bear check`), so it cannot
+This harness needs Bear 5 (`bear config show`), so it cannot
 run a 4.x Bear. Capture the baseline with that release's own harness, from a
 worktree of its tag, then copy the capture here.
 
@@ -122,9 +118,7 @@ tests/dogfooding/run.sh --determinism zlib     # build twice, compare
 tests/dogfooding/run.sh --split curl           # intercept + rewrite vs combined
 tests/dogfooding/run.sh --parse-strace curl    # strace + parse strace vs combined
 tests/dogfooding/run.sh --parse-sh zlib        # make -nw | bear parse sh vs combined
-tests/dogfooding/run.sh --remap zlib           # remap /src to /work, use it there
 tests/dogfooding/run.sh --invariants curl      # structural well-formedness
-tests/dogfooding/run.sh --consumer curl        # feed 20 entries to clang-tidy
 tests/dogfooding/run.sh --invariants kernel    # scale target, checks only
 
 # Modifiers.
@@ -149,7 +143,7 @@ Every run prints one final `OUTCOME:` line and exits with:
 |---|---|---|
 | PASS | 0 | The check passed. No regression. |
 | FAIL | 1 | The check failed -- a real behavioral change or defect in Bear's output. Read the artifact for that check (below) and either fix Bear or, for the golden, rebless. |
-| INCONCLUSIVE | 2 | The target build failed for its own reasons (source fetch, sha, network, configure/make, OOM), or a sampling check verified nothing (every sampled entry was inconclusive). Not a Bear regression. |
+| INCONCLUSIVE | 2 | The target build failed for its own reasons (source fetch, sha, network, configure/make, OOM). Not a Bear regression. |
 | ERROR | 3 | Harness or Bear-infrastructure failure: podman missing, disk/digest preflight, base or target image build, an empty capture (a `libexec` / `INTERCEPT_LIBDIR` mismatch), or an oracle that matched 0 units. |
 
 ## Understanding a FAIL
@@ -163,12 +157,9 @@ On a FAIL, start there:
 | Oracle | Matched units diverge from CMake's own database. | the `matched but differing` section of `oracle-report.txt` |
 | Determinism | Two identical builds produced different captures -- real non-determinism or a race in Bear. | `determinism-diff.txt` |
 | Split | intercept + rewrite gave a different database than combined mode, or `bear rewrite` failed. | `split-diff.txt` (rewrite output in `build.run2.log`) |
-| Strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `parse-strace-diff.txt` (parse output in `build.run2.log`) |
+| Parse-strace | strace + `bear parse strace` gave a different database than combined mode, or the parse failed. | `parse-strace-diff.txt` (parse output in `build.run2.log`) |
 | Parse-sh | a dry run + `bear parse sh` gave a different database than combined mode (beyond the bare compiler name), or the parse failed. | `parse-sh-diff.txt` (parse output in `build.run2.log`) |
-| Remap | the remapped capture still names the old path, or clang-tidy rejected entries at the new place. | `consumer_result`, and the capture itself |
 | Invariants | Bear produced a malformed database (empty/duplicate entry, or the entry count is off from objects built). | `invariants-report.txt` |
-| Consumer | clang-tidy rejected a well-formed entry -- a semantically broken database (e.g. a wrong or missing `-I`). | `consumer_result` |
-| Check-append (in every default run and `--invariants`) | `bear check` found something wrong in a database Bear just wrote, or a rebuild that appends changed the database. | `check-append-report.txt` (rebuild output in `check-append-build.log`) |
 
 ## Reblessing the golden
 

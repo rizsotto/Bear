@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # OSU Micro-Benchmarks target image (Stage 7, MPI compiler wrapper). Layers on
-# the locally-built dogfooding base (which carries Bear-under-test + cdb-compare
-# + clang tooling) and installs the Open MPI wrappers plus gcc/make, then the
+# the locally-built dogfooding base (which carries Bear-under-test + cdb-compare)
+# and installs the Open MPI wrappers plus gcc/make, then the
 # pinned, sha256-verified source at the fixed path /src (dogfood-fixed-paths).
 # The OSU benchmarks build with autotools (mpicc/mpicxx). The actual 'make' is
 # wrapped by Bear at 'podman run' time, NOT here, so the image build stays free

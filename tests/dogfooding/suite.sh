@@ -30,8 +30,6 @@ curl default
 zlib determinism
 zlib split
 curl parse-strace
-zlib remap
-curl consumer
 nasm invariants
 openmpi invariants
 curl default --wrapper

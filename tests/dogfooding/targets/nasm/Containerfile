@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # x264 target image (Stage 7, assembler dialect). Layers on the locally-built
-# dogfooding base (which carries Bear-under-test + cdb-compare + clang tooling)
+# dogfooding base (which carries Bear-under-test + cdb-compare)
 # and installs x264's minimal build dependencies - gcc, make, and nasm - plus
 # the pinned, sha256-verified source at the fixed path /src (dogfood-fixed-
 # paths). x264 uses a hand-written POSIX-sh `configure` (no autotools, no

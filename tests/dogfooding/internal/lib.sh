@@ -156,8 +156,7 @@ cdb_compare() {
 # Spells the capture command line for every mode. Targets describe only their
 # build (TARGET_PREPARE_CMD, TARGET_BUILD_CMD, TARGET_FINISH_CMD, BEAR_ARGS in
 # config.env); the harness wraps the build here. Other Bear calls live in
-# check_append_post, run.sh's smoke step and its --remap
-# --set, so a CLI change touches those too, not every target.
+# run.sh's smoke step, so a CLI change touches that too, not every target.
 #
 #   $1  capture mode:
 #         combined  bear -- BUILD
@@ -209,60 +208,6 @@ wrapper_prepare() {
         "${BEAR_ARGS:-}" "$TARGET_PREPARE_CMD"
 }
 
-# --- check and append (dogfood-check-append) ---------------------------------
-#
-# Print the in-container post-build snippet that runs check_append
-# (internal/check-append.sh) on the fresh capture. The hooks it calls are
-# defined here from capture_cmd, so the loop never spells Bear's command line.
-# Its verdict lands in /out/c1_result and /out/c1_rc.
-#
-# Reads from the caller's environment: HERE, BEAR_ARGS, TARGET_BUILD_CMD.
-check_append_post() {
-    printf 'c1_check() { bear %s check -i "$1"; }\n' "${BEAR_ARGS:-}"
-    printf 'c1_rerun() { %s; }\n' "$(capture_cmd combined "" /out/c1-rerun.json)"
-    cat "$HERE/internal/check-append.sh"
-    printf '\ncheck_append /opt/bear/bin/cdb-compare /out/compile_commands.json /out/c1_result\n'
-    printf 'echo $? > /out/c1_rc\n'
-}
-
-# Copy the check-append verdict out of the stopped container and set
-# C1_OUTCOME / C1_REASON for finish_gate. A missing verdict is ERROR.
-#   $1  container name
-#
-# Reads from the caller's environment: RESULTS_DIR.
-check_append_collect() {
-    C1_RESULT="$RESULTS_DIR/check-append-report.txt"
-    if ! podman cp "$1:/out/c1_result" "$C1_RESULT" >&2 \
-            || ! podman cp "$1:/out/c1_rc" "$RESULTS_DIR/c1_rc" >&2; then
-        C1_OUTCOME=ERROR
-        C1_REASON="check-append verdict missing from the container"
-        return 0
-    fi
-    podman cp "$1:/out/c1-build.log" "$RESULTS_DIR/check-append-build.log" >/dev/null 2>&1 || true
-    cat "$C1_RESULT" >&2
-    _c1_tally="$(sed -n 's/^check-append: //p' "$C1_RESULT")"
-    case "$(tr -d ' \n\r\t' < "$RESULTS_DIR/c1_rc")" in
-        0) C1_OUTCOME=PASS ;;
-        1) C1_OUTCOME=FAIL ;;
-        2) C1_OUTCOME=INCONCLUSIVE ;;
-        *) C1_OUTCOME=ERROR ;;
-    esac
-    C1_REASON="check-append $C1_OUTCOME (${_c1_tally:-no tally}; see $C1_RESULT)"
-    info "$C1_REASON"
-}
-
-# finish, folding in the check-append verdict when one was collected: the
-# worse outcome wins (FAIL > ERROR > INCONCLUSIVE > PASS) and the reason names
-# both parts.
-finish_gate() {
-    if [ -z "${C1_OUTCOME:-}" ]; then finish "$1" "$2"; fi
-    _fg_rank() { case "$1" in FAIL) echo 3 ;; ERROR) echo 2 ;; INCONCLUSIVE) echo 1 ;; *) echo 0 ;; esac; }
-    if [ "$(_fg_rank "$C1_OUTCOME")" -gt "$(_fg_rank "$1")" ]; then
-        finish "$C1_OUTCOME" "$C1_REASON; gate: $1 - $2"
-    fi
-    finish "$1" "$2; $C1_REASON"
-}
-
 # --- build-and-capture (dogfood-run-containerized + dogfood-fixed-paths) ------
 #
 # Run the real target build wrapped by Bear in a fresh throwaway container and
@@ -280,8 +225,7 @@ finish_gate() {
 #       build, with `set +e` (so its own failing commands do not abort the
 #       script). It runs in the
 #       same shell as the build, so it keeps the build's working directory.
-#       Used by invariants mode (write /out/object_count) and consumer mode (run
-#       the consumer loop and write /out/consumer_result), which both need the
+#       Used by invariants mode (write /out/object_count), which needs the
 #       container's source/object tree still present before teardown.
 #   $6  optional host path for the rprof metrics artifact (dogfood-metrics-
 #       collect). When non-empty, the build is profiled with rprof and
@@ -328,7 +272,7 @@ build_and_capture() {
         $_bac_capture
         ${TARGET_FINISH_CMD:-:}
         { grep -c '\"file\"' /out/compile_commands.json || :; } > /out/entry_count
-        # Post-build step (invariants/consumer) runs without set -e so its own
+        # Post-build step (invariants) runs without set -e so its own
         # expected failures do not abort the container; it writes result files
         # under /out that the caller pulls out and gates on.
         set +e

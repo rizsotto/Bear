@@ -8,11 +8,11 @@
 #
 # It runs INSIDE the base image (no evaluation on the host): on the host it
 # builds or reuses bear-dogfood-base:<sha> (the same image run.sh builds; it
-# carries /opt/bear/bin/cdb-compare and a compiler), mounts tests/dogfooding
+# carries /opt/bear/bin/cdb-compare), mounts tests/dogfooding
 # read-only, and re-runs itself there with --in-container. Inside, it runs the
-# image's cdb-compare against tiny, committed fault fixtures under faults/, and
-# the check-append loop with faked hooks. Every fault MUST be caught (the check
-# must exit non-zero); if any fault slips through, the self-test fails.
+# image's cdb-compare against tiny, committed fault fixtures under faults/.
+# Every fault MUST be caught (the check must exit non-zero); if any fault
+# slips through, the self-test fails.
 #
 # Usage:
 #   tests/dogfooding/internal/selftest.sh
@@ -101,13 +101,13 @@ assert_caught "dropped entry (entry-count, --expected-objects 3)" \
         --format human "$FAULTS/undercount.json"
 printf '\n' >&2
 
-# 5. Blank directory => non-empty-directory invariant FAILS (a `cd ""` consumer
+# 4. Blank directory => non-empty-directory invariant FAILS (a `cd ""` consumer
 #    silently lands in the wrong tree).
 assert_caught "blank directory (non-empty-directory)" \
     "$CDB_COMPARE" invariants --format human "$FAULTS/blank-directory.json"
 printf '\n' >&2
 
-# 6. Control: an honest 2-entry CDB with NO expected-count must PASS invariants
+# 5. Control: an honest 2-entry CDB with NO expected-count must PASS invariants
 #    (a sanity check that the invariants do not false-fire on a clean input).
 if "$CDB_COMPARE" invariants --format human "$FAULTS/undercount.json" >/dev/null 2>&1; then
     printf 'CONTROL OK  honest CDB passes invariants (no false positive)\n' >&2
@@ -116,63 +116,6 @@ else
     printf 'CONTROL FAIL  honest CDB unexpectedly failed invariants\n' >&2
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
-printf '\n' >&2
-
-# 7-9. check-append (dogfood-check-append), with the hooks faked so no build
-#      is needed. A one-entry database over a real source and output.
-# shellcheck source=tests/dogfooding/internal/check-append.sh
-. "$HERE/check-append.sh"
-mkdir -p /out /tmp/c1tu
-cp "$FAULTS/tu/hello.c" /tmp/c1tu/
-: >/tmp/c1tu/hello.o
-printf '[\n  {\n    "file": "hello.c",\n    "arguments": [\n      "cc",\n      "-c",\n      "hello.c"\n    ],\n    "directory": "/tmp/c1tu",\n    "output": "hello.o"\n  }\n]\n' >/tmp/c1tu/cdb.json
-
-# Run check_append and require exactly the expected return code. $1 label,
-# $2 expected code.
-assert_check_append() {
-    # Inside `if`, set -e is off for the whole call, as in the build container.
-    if check_append "$CDB_COMPARE" /tmp/c1tu/cdb.json /tmp/c1tu/result >/dev/null 2>&1; then
-        _aca_rc=0
-    else
-        _aca_rc=$?
-    fi
-    if [ "$_aca_rc" -eq "$2" ]; then
-        printf 'OK     %s (exit %s)\n' "$1" "$_aca_rc" >&2
-        PASS_COUNT=$((PASS_COUNT + 1))
-    else
-        printf 'MISS   %s (exit %s, want %s)\n' "$1" "$_aca_rc" "$2" >&2
-        FAIL_COUNT=$((FAIL_COUNT + 1))
-    fi
-    sed 's/^/      /' /tmp/c1tu/result >&2
-}
-
-# 7. Control: a clean check and a rebuild that keeps the database => PASS.
-c1_check() { return 0; }
-c1_rerun() { touch /tmp/c1tu/hello.o; cp /tmp/c1tu/cdb.json /out/c1-rerun.json; }
-assert_check_append "check-append control (clean database)" 0
-printf '\n' >&2
-
-# 8. A rebuild whose append loses the entries => FAIL.
-c1_rerun() { touch /tmp/c1tu/hello.o; printf '[]\n' >/out/c1-rerun.json; }
-assert_check_append "append lost entries (check-append)" 1
-printf '\n' >&2
-
-# 8b. A rebuild that rebuilds the output but never adds the entry back (Bear
-#     ignored the new entry) => FAIL. The no-op step passes, the touch step not.
-c1_rerun() { touch /tmp/c1tu/hello.o; }
-assert_check_append "new entry ignored (check-append)" 1
-printf '\n' >&2
-
-# 8c. A rebuild that does not rebuild the touched output tested nothing =>
-#     INCONCLUSIVE, though the dropped entry stays missing.
-c1_rerun() { :; }
-assert_check_append "touched output not rebuilt (check-append)" 2
-printf '\n' >&2
-
-# 9. Findings from bear check on a fresh database => FAIL.
-c1_check() { echo "fake finding"; return 3; }
-c1_rerun() { touch /tmp/c1tu/hello.o; cp /tmp/c1tu/cdb.json /out/c1-rerun.json; }
-assert_check_append "check findings (check-append)" 1
 printf '\n' >&2
 
 printf '== self-test result: %s checks ok, %s failed ==\n' "$PASS_COUNT" "$FAIL_COUNT" >&2

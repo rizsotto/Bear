@@ -6,10 +6,6 @@
 # a pinned target, and passes/fails the captured compilation database against a
 # committed golden (dogfood-golden-regression).
 #
-# Every default run and --invariants also run the check-and-append test
-# (dogfood-check-append): `bear check` on the fresh capture, then a no-op and a
-# one-source rebuild that append, which must leave the database equivalent.
-#
 # Two validation modes, selected per-target by VALIDATION in config.env:
 #   golden  (zlib): gate the capture against a committed golden CDB.
 #   oracle  (curl): gate the capture against the database CMake itself
@@ -30,33 +26,20 @@
 #   --parse-sh      targets with PARSE_SH_CMD only: build once in combined mode,
 #                   and once read the dry run's shell text with `bear parse
 #                   sh`, and compare (dogfood-parse-sh). PASS iff equivalent.
-#   --remap[=N]     targets with REMAP_FROM/REMAP_TO only: capture with
-#                   entry.paths.remap set through --set, move the tree to the
-#                   new place, and feed up to N sampled entries (default 20)
-#                   to clang-tidy there (dogfood-remap). PASS iff no old path
-#                   is left and the consumer verifies every sampled entry.
 #   --invariants    assert structural invariants on the single capture with
 #                   cdb-compare (dogfood-invariants): non-empty arguments, no
 #                   true duplicates, and entry count within tolerance of the
 #                   object files the build produced. PASS iff all hold; FAIL =
 #                   a malformed CDB.
-#   --consumer[=N]  sample up to N entries (default 20) and feed each to a real
-#                   clang-tooling consumer (clang-tidy) reading the captured
-#                   compile_commands.json, INSIDE the build container
-#                   (dogfood-clang-consumer). PASS iff the tool built the AST for
-#                   every sampled entry (>=1 verified); FAIL = the tool rejects a
-#                   well-formed entry (a semantically broken DB, e.g. a wrong/
-#                   missing -I); all-inconclusive = INCONCLUSIVE.
 #
 # Usage:
 #   tests/dogfooding/run.sh [--label L] [--rebless] [--keep] [TARGET]
 #   tests/dogfooding/run.sh --determinism [--inject-fault] [--label L] [--keep] T
 #   tests/dogfooding/run.sh --split [--label L] [--keep] T
 #   tests/dogfooding/run.sh --parse-strace [--label L] [--keep] T
-#   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] zlib
-#   tests/dogfooding/run.sh --remap [--label L] [--keep] zlib
+#   tests/dogfooding/run.sh --parse-sh [--label L] [--keep] T
 #   tests/dogfooding/run.sh --invariants [--label L] [--keep] T
-#   tests/dogfooding/run.sh --consumer[=N] [--label L] [--keep] T
+#   tests/dogfooding/run.sh --wrapper [--label L] [--keep] T
 #   tests/dogfooding/run.sh --metrics [--invariants] [--label L] T  # + rprof profile
 #   tests/dogfooding/internal/selftest.sh  # base image only: prove the checks catch faults
 #
@@ -66,9 +49,6 @@
 #   --determinism   run the build twice and compare the two captures
 #                   (dogfood-determinism); skips the golden/oracle gate
 #   --invariants    assert structural invariants on one capture (dogfood-invariants)
-#   --consumer[=N]  feed up to N sampled entries to a clang-tooling consumer
-#                   (clang-tidy) in-container (dogfood-clang-consumer;
-#                   default N=20; also accepts `--consumer N`)
 #   --metrics       additionally profile bear-driver's CPU/memory with rprof and
 #                   keep the full JSONL at results/<target>/<label>/metrics.jsonl
 #                   (dogfood-metrics-collect); layers on any mode, or stands alone
@@ -106,11 +86,8 @@ DETERMINISM=0
 SPLIT=0
 PARSE_STRACE=0
 PARSE_SH=0
-REMAP=0
 INJECT_FAULT=0
 INVARIANTS=0
-CONSUMER=0
-CONSUMER_COUNT=20
 METRICS=0
 WRAPPER=0
 TARGET=""
@@ -124,12 +101,8 @@ while [ $# -gt 0 ]; do
         --split) SPLIT=1 ;;
         --parse-strace) PARSE_STRACE=1 ;;
         --parse-sh) PARSE_SH=1 ;;
-        --remap) REMAP=1 ;;
-        --remap=*) REMAP=1; CONSUMER_COUNT="${1#--remap=}" ;;
         --inject-fault) INJECT_FAULT=1 ;;
         --invariants) INVARIANTS=1 ;;
-        --consumer) CONSUMER=1 ;;
-        --consumer=*) CONSUMER=1; CONSUMER_COUNT="${1#--consumer=}" ;;
         --metrics) METRICS=1 ;;
         --wrapper) WRAPPER=1 ;;
         --keep) KEEP=1 ;;
@@ -138,13 +111,6 @@ while [ $# -gt 0 ]; do
             exit 0 ;;
         --*) finish ERROR "unknown option: $1" ;;
         *)
-            # A bare integer right after --consumer is its count (--consumer N).
-            if [ "$CONSUMER" -eq 1 ] && [ "$CONSUMER_COUNT" = "20" ]; then
-                case "$1" in
-                    *[!0-9]*) ;;  # not a number: fall through to target handling
-                    *) CONSUMER_COUNT="$1"; shift; continue ;;
-                esac
-            fi
             if [ -n "$TARGET" ]; then finish ERROR "only one target supported, got extra: $1"; fi
             TARGET="$1" ;;
     esac
@@ -152,29 +118,20 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$TARGET" ] || TARGET="zlib"
 
-# --determinism, --split, --parse-strace, --parse-sh, --remap,
-# --invariants, and --consumer are each a standalone
-# check that builds+captures once (or twice, for determinism) and
+# --determinism, --split, --parse-strace, --parse-sh and --invariants are each
+# a standalone check that builds+captures once (or twice, for determinism) and
 # SKIPS the golden/oracle gate. They are mutually exclusive with each other and
 # with --rebless (no golden is involved). --inject-fault is a self-test of
-# --determinism only. --consumer (dogfood-clang-consumer) is additive/standalone,
-# allowed on VALIDATION=none targets, gated on an in-container return code
-# mapped to PASS/FAIL/INCONCLUSIVE/ERROR.
-MODE_COUNT=$((DETERMINISM + SPLIT + PARSE_STRACE + PARSE_SH + REMAP + INVARIANTS + CONSUMER))
+# --determinism only.
+MODE_COUNT=$((DETERMINISM + SPLIT + PARSE_STRACE + PARSE_SH + INVARIANTS))
 if [ "$MODE_COUNT" -gt 1 ]; then
-    finish ERROR "--determinism, --split, --parse-strace, --parse-sh, --remap, --invariants, and --consumer are mutually exclusive"
+    finish ERROR "--determinism, --split, --parse-strace, --parse-sh, and --invariants are mutually exclusive"
 fi
 if [ "$MODE_COUNT" -ge 1 ] && [ "$REBLESS" -eq 1 ]; then
     finish ERROR "--rebless applies only to the default golden gate, not the on-demand checks"
 fi
 if [ "$INJECT_FAULT" -eq 1 ] && [ "$DETERMINISM" -eq 0 ]; then
     finish ERROR "--inject-fault is only meaningful with --determinism"
-fi
-case "$CONSUMER_COUNT" in
-    ''|*[!0-9]*) finish ERROR "--consumer/--remap count must be a positive integer: '$CONSUMER_COUNT'" ;;
-esac
-if { [ "$CONSUMER" -eq 1 ] || [ "$REMAP" -eq 1 ]; } && [ "$CONSUMER_COUNT" -lt 1 ]; then
-    finish ERROR "--consumer/--remap count must be >= 1"
 fi
 
 # Both values become path segments and a container-name segment; reject anything
@@ -188,14 +145,14 @@ TARGET_DIR="$HERE/targets/$TARGET"
 # shellcheck source=tests/dogfooding/targets/zlib/config.env
 # Optional target fields must come from config.env, never from the caller's
 # environment.
-unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD REMAP_FROM REMAP_TO
+unset BEAR_ARGS TARGET_FINISH_CMD PARSE_SH_CMD
 . "$TARGET_DIR/config.env"
 
 # Per-target validation selector. zlib's config predates this selector and omits
 # it, so golden is the default; curl sets oracle. Large scale-check targets (the
 # kernel, ffmpeg) set `none`: they have no committed golden and no CMake oracle
 # (unverifiable / non-CMake at scale), so they are only run with the
-# target-agnostic checks (--invariants/--determinism/--consumer/...).
+# target-agnostic checks (--invariants/--determinism/...).
 VALIDATION="${VALIDATION:-golden}"
 case "$VALIDATION" in
     golden|oracle|none) ;;
@@ -216,15 +173,12 @@ fi
 if [ "$PARSE_SH" -eq 1 ] && [ -z "${PARSE_SH_CMD:-}" ]; then
     finish ERROR "--parse-sh needs a target with PARSE_SH_CMD in config.env (a dry run of its build)"
 fi
-if [ "$REMAP" -eq 1 ] && { [ -z "${REMAP_FROM:-}" ] || [ -z "${REMAP_TO:-}" ]; }; then
-    finish ERROR "--remap needs a target with REMAP_FROM and REMAP_TO in config.env"
-fi
 
 # A VALIDATION=none target has no default gate; a no-mode run cannot do anything
 # meaningful, so direct the caller to an on-demand check rather than failing later
 # on a missing golden.
 if [ "$MODE_COUNT" -eq 0 ] && [ "$VALIDATION" = "none" ] && [ "$METRICS" -eq 0 ]; then
-    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --parse-strace, --consumer, ...) or --metrics"
+    finish ERROR "target '$TARGET' has no golden/oracle gate; run it with a check flag (--invariants, --determinism, --split, --parse-strace, ...) or --metrics"
 fi
 
 GOLDEN="$HERE/goldens/$TARGET/compile_commands.json"
@@ -247,7 +201,7 @@ CONTAINER="bear-dogfood-$TARGET-$LABEL-$$"
 # Determinism runs the build twice, in two distinct fresh containers.
 CONTAINER2="bear-dogfood-$TARGET-$LABEL-$$-2"
 
-info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT parse_strace=$PARSE_STRACE parse_sh=$PARSE_SH remap=$REMAP wrapper=$WRAPPER invariants=$INVARIANTS consumer=$CONSUMER consumer_count=$CONSUMER_COUNT inject_fault=$INJECT_FAULT keep=$KEEP"
+info "target=$TARGET label=$LABEL bear=$BEAR_SHA rebless=$REBLESS determinism=$DETERMINISM split=$SPLIT parse_strace=$PARSE_STRACE parse_sh=$PARSE_SH wrapper=$WRAPPER invariants=$INVARIANTS inject_fault=$INJECT_FAULT keep=$KEEP"
 
 # Cleanup of the throwaway container(s) unless --keep. Cached images are left in
 # place (mentioned in the final report); the harness only removes what it spun
@@ -484,50 +438,6 @@ if [ "$PARSE_SH" -eq 1 ]; then
         "--substitute-compiler cc"
 fi
 
-# === STEP 5 (remap): CAPTURE REMAPPED, USE IT ELSEWHERE (dogfood-remap) =======
-# The Docker recipe: build in one place, use the database in another. Capture
-# with entry.paths.remap (set through --set, so --set is exercised too), check
-# in the container that no path under REMAP_FROM is left, move the tree to
-# REMAP_TO, and run the clang-tidy consumer loop on the remapped database
-# there. Old paths left => FAIL; the consumer's verdict maps as in --consumer.
-
-if [ "$REMAP" -eq 1 ]; then
-    FRESH="$RESULTS_DIR/compile_commands.json"
-    [ -f "$HERE/internal/consumer-loop.sh" ] || finish ERROR "internal/consumer-loop.sh missing (commit the harness)"
-    # BEAR_ARGS is inserted into the in-container script as text, so the quotes
-    # around the --set value are parsed there. The smoke step already ran.
-    BEAR_ARGS="${BEAR_ARGS:-} --set 'entry.paths.remap=[{from: $REMAP_FROM, to: $REMAP_TO}]'"
-    REMAP_POST="old=\$(grep -c -e '\"$REMAP_FROM\"' -e '\"$REMAP_FROM/' /out/compile_commands.json)
-echo \"\$old\" > /out/remap_old
-if mv '$REMAP_FROM' '$REMAP_TO'; then echo 0; else echo 1; fi > /out/remap_mv_rc
-$(cat "$HERE/internal/consumer-loop.sh")
-consumer_cdb /opt/bear/bin/cdb-compare /out/compile_commands.json $CONSUMER_COUNT '$REMAP_TO' /out/consumer_result
-echo \$? > /out/consumer_rc"
-
-    build_and_capture "$CONTAINER" "$FRESH" "$RESULTS_DIR/build.log" "" "$REMAP_POST" "$METRICS_DEST"
-
-    for f in remap_old remap_mv_rc consumer_result consumer_rc; do
-        podman cp "$CONTAINER:/out/$f" "$RESULTS_DIR/$f" >&2 || \
-            finish ERROR "could not copy $f out of the container"
-    done
-    REMAP_OLD="$(tr -d ' \n\r\t' < "$RESULTS_DIR/remap_old")"
-    cat "$RESULTS_DIR/consumer_result" >&2
-    TALLY="$(sed -n 's/^consumer: //p' "$RESULTS_DIR/consumer_result")"
-    [ "$(tr -d ' \n\r\t' < "$RESULTS_DIR/remap_mv_rc")" = 0 ] || \
-        finish ERROR "could not move $REMAP_FROM to $REMAP_TO in the container"
-    case "$REMAP_OLD" in
-        0) ;;
-        ''|*[!0-9]*) finish ERROR "could not count old paths in the remapped capture" ;;
-        *) finish FAIL "$REMAP_OLD lines of the remapped capture still hold a path under $REMAP_FROM; see $FRESH" ;;
-    esac
-    case "$(tr -d ' \n\r\t' < "$RESULTS_DIR/consumer_rc")" in
-        0) finish PASS "remapped to $REMAP_TO (no directory, file or output under $REMAP_FROM left), clang-tidy verified the sample there: $TALLY" ;;
-        1) finish FAIL "clang-tidy rejected remapped entries at $REMAP_TO ($TALLY); see $RESULTS_DIR/consumer_result" ;;
-        2) finish INCONCLUSIVE "every sampled remapped entry was inconclusive ($TALLY)" ;;
-        *) finish ERROR "the consumer loop did not run to completion; see $RESULTS_DIR/consumer_result" ;;
-    esac
-fi
-
 # === STEP 5 (invariants): ONE BUILD + STRUCTURAL INVARIANTS (dogfood-invariants)
 # Build+capture once, then assert structural invariants on the single capture
 # with the image's cdb-compare (via cdb_compare), and gate on its exit code. No
@@ -564,17 +474,11 @@ if [ "$INVARIANTS" -eq 1 ]; then
     OBJECT_COUNT_CMD="${OBJECT_COUNT_CMD:-find \"$OBJECTS_DIR\" -name '*.o' 2>/dev/null | wc -l}"
     INV_POST="{ $OBJECT_COUNT_CMD ; } > /out/object_count 2>/dev/null"
 
-    # The check-and-append test (dogfood-check-append) runs after the object
-    # count, on copies; the invariants below still read the first capture.
-    INV_POST="$INV_POST
-$(check_append_post)"
-
     build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$INV_POST" "$METRICS_DEST"
-    check_append_collect "$CONTAINER"
 
     OBJ_COUNT_FILE="$RESULTS_DIR/object_count"
     if ! podman cp "$CONTAINER:/out/object_count" "$OBJ_COUNT_FILE" >&2; then
-        finish_gate ERROR "could not copy object_count out of the container"
+        finish ERROR "could not copy object_count out of the container"
     fi
     OBJ_COUNT="$(tr -d ' \n\r\t' < "$OBJ_COUNT_FILE")"
     # ENTRY_COUNT was counted in the container by build_and_capture.
@@ -605,83 +509,10 @@ $(check_append_post)"
     cat "$REPORT" >&2
 
     case "$INV_RC" in
-        0) finish_gate PASS "structural invariants hold (entries=$ENTRY_COUNT objects=$OBJ_COUNT); see $REPORT" ;;
+        0) finish PASS "structural invariants hold (entries=$ENTRY_COUNT objects=$OBJ_COUNT); see $REPORT" ;;
         1) err "an invariant failed; see $REPORT"
-           finish_gate FAIL "Bear produced a malformed CDB (invariant violated) - see $REPORT" ;;
-        *) finish_gate ERROR "cdb-compare invariants failed to run (exit $INV_RC); see $REPORT" ;;
-    esac
-fi
-
-# === STEP 5 (consumer): ONE BUILD + CLANG CONSUMER OVER A SAMPLE ==============
-# (dogfood-clang-consumer) The check the database exists for. Build+capture once,
-# then sample Bear's entries and feed each to a REAL clang-tooling consumer
-# (clang-tidy) reading the captured compile_commands.json, asserting the tool
-# can build the AST. This is the only check that validates the database WORKS in
-# the tool it exists for - catching a structurally-valid but semantically-broken
-# DB (a wrong/missing -I, a dropped -x or sysroot) that the other checks miss.
-#
-# It runs INSIDE the build container as part of the SAME podman run,
-# because the consumer needs the recorded sources and generated headers, which
-# exist there only before teardown - and because the clang tooling lives in the
-# image (the host has no clang). The consumer loop (consumer-loop.sh) is read
-# into the in-container script; the in-image clang-tidy consumes the gcc-recorded
-# database, mangling driver-incompatible flags itself.
-#
-# Categorization (per consumer-loop.sh): OK (AST built) / INCONCLUSIVE (missing
-# generated header, or a benign gcc-vs-clang flag clang-tidy cannot consume - a
-# cross-compiler difference, NOT a DB defect) / FAIL (the tool rejects a
-# well-formed entry: the canonical case is a wrong/missing -I). Gate (mirroring
-# the other checks): any FAIL => FAIL; all OK (inconclusive allowed) => PASS; every sampled
-# entry inconclusive (nothing consumed) => INCONCLUSIVE (no vacuous PASS).
-
-if [ "$CONSUMER" -eq 1 ]; then
-    FRESH="$RESULTS_DIR/compile_commands.json"
-    BUILD_LOG="$RESULTS_DIR/build.log"
-    CONSUMER_BUILD_DIR="${BUILD_DIR:?config.env must set BUILD_DIR for consumer mode}"
-
-    # Verify the in-image cdb-compare and clang-tidy exist before relying on them.
-    if ! podman run --rm "$TARGET_TAG" test -x /opt/bear/bin/cdb-compare; then
-        finish ERROR "in-image cdb-compare missing at /opt/bear/bin/cdb-compare"
-    fi
-    if ! podman run --rm "$TARGET_TAG" sh -c 'command -v clang-tidy >/dev/null 2>&1'; then
-        finish ERROR "in-image clang-tidy missing (base image must install clang-tools-extra)"
-    fi
-
-    # Build the in-container post-build snippet: the consumer function definition
-    # (from consumer-loop.sh) followed by one call against Bear's capture. The
-    # function writes its OK/FAIL/INCONCLUSIVE tally and any rejected entries to
-    # /out/consumer_result; its return code is recorded to /out/consumer_rc so the
-    # host gates on it without parsing JSON. The capture stays at /out alongside
-    # consumer_result; clang-tidy reads it via the -p flag the consumer loop passes.
-    [ -f "$HERE/internal/consumer-loop.sh" ] || finish ERROR "internal/consumer-loop.sh missing (commit the harness)"
-    CONSUMER_FN="$(cat "$HERE/internal/consumer-loop.sh")"
-    CONSUMER_POST="$CONSUMER_FN
-consumer_cdb /opt/bear/bin/cdb-compare /out/compile_commands.json $CONSUMER_COUNT \"$CONSUMER_BUILD_DIR\" /out/consumer_result
-echo \$? > /out/consumer_rc
-cat /out/consumer_result"
-
-    build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$CONSUMER_POST" "$METRICS_DEST"
-
-    CONSUMER_RESULT="$RESULTS_DIR/consumer_result"
-    CONSUMER_RC_FILE="$RESULTS_DIR/consumer_rc"
-    if ! podman cp "$CONTAINER:/out/consumer_result" "$CONSUMER_RESULT" >&2; then
-        finish ERROR "could not copy consumer_result out of the container"
-    fi
-    if ! podman cp "$CONTAINER:/out/consumer_rc" "$CONSUMER_RC_FILE" >&2; then
-        finish ERROR "could not copy consumer_rc out of the container"
-    fi
-    cat "$CONSUMER_RESULT" >&2
-    CONSUMER_RC="$(tr -d ' \n\r\t' < "$CONSUMER_RC_FILE")"
-    TALLY="$(sed -n 's/^consumer: //p' "$CONSUMER_RESULT")"
-    info "consumer: $TALLY (build-dir $CONSUMER_BUILD_DIR, sampled up to $CONSUMER_COUNT)"
-
-    case "$CONSUMER_RC" in
-        0) finish PASS "clang-tidy built the AST for all sampled entries (at least one verified): $TALLY" ;;
-        1) err "clang-tidy rejected a well-formed entry (semantically broken DB); see $CONSUMER_RESULT"
-           finish FAIL "clang consumer failed - the database does not work in the tool ($TALLY); see $CONSUMER_RESULT" ;;
-        2) finish INCONCLUSIVE "every sampled entry was inconclusive (missing inputs / gcc-vs-clang flags); the consumer verified nothing ($TALLY)" ;;
-        3) finish ERROR "in-container cdb-compare sample failed; the consumer could not start - see $CONSUMER_RESULT" ;;
-        *) finish ERROR "consumer loop did not run to completion (rc='$CONSUMER_RC'); see $CONSUMER_RESULT" ;;
+           finish FAIL "Bear produced a malformed CDB (invariant violated) - see $REPORT" ;;
+        *) finish ERROR "cdb-compare invariants failed to run (exit $INV_RC); see $REPORT" ;;
     esac
 fi
 
@@ -704,19 +535,14 @@ fi
 FRESH="$RESULTS_DIR/compile_commands.json"
 BUILD_LOG="$RESULTS_DIR/build.log"
 
-# The check-and-append test (dogfood-check-append) runs in the same container
-# after the capture, on copies, so the gate below reads the first capture. A
-# rebless only rewrites the golden, so it skips the test.
-if [ "$REBLESS" -eq 1 ]; then GATE_POST=""; else GATE_POST="$(check_append_post)"; fi
-build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "$GATE_POST" "$METRICS_DEST"
-[ "$REBLESS" -eq 1 ] || check_append_collect "$CONTAINER"
+build_and_capture "$CONTAINER" "$FRESH" "$BUILD_LOG" "" "" "$METRICS_DEST"
 
 # For oracle targets, also pull CMake's own database (the reference oracle the
 # in-container build wrote to /out/oracle.json).
 ORACLE="$RESULTS_DIR/oracle.json"
 if [ "$VALIDATION" = "oracle" ]; then
     if ! podman cp "$CONTAINER:/out/oracle.json" "$ORACLE" >&2; then
-        finish_gate ERROR "could not copy oracle.json (CMake's database) out of the container"
+        finish ERROR "could not copy oracle.json (CMake's database) out of the container"
     fi
     # An empty oracle is caught by the gate's matched=0 guard below (ERROR);
     # no evaluation of the database happens on the host.
@@ -761,7 +587,7 @@ if [ "$VALIDATION" = "oracle" ]; then
     # 1 for that too), so treat a missing summary as an infra ERROR, not a FAIL.
     SUMMARY="$(sed -n 's/^summary: //p' "$REPORT")"
     if [ -z "$SUMMARY" ]; then
-        finish_gate ERROR "cdb-compare did not produce an oracle comparison; see $REPORT"
+        finish ERROR "cdb-compare did not produce an oracle comparison; see $REPORT"
     fi
     info "oracle: $SUMMARY"
     info "full divergence report: $REPORT (machine-readable: $REPORT_JSON)"
@@ -771,15 +597,15 @@ if [ "$VALIDATION" = "oracle" ]; then
     # also enforces this under --intersection; this guard is kept as a harmless backstop.
     MATCHED="$(printf '%s' "$SUMMARY" | sed -n 's/^matched=\([0-9]*\) .*/\1/p')"
     if [ -z "$MATCHED" ] || [ "$MATCHED" -eq 0 ]; then
-        finish_gate ERROR "oracle matched 0 translation units - nothing was compared (matching broken?); see $REPORT"
+        finish ERROR "oracle matched 0 translation units - nothing was compared (matching broken?); see $REPORT"
     fi
 
     case "$ORACLE_RC" in
-        0) finish_gate PASS "matched TUs equivalent to the CMake oracle ($SUMMARY)" ;;
+        0) finish PASS "matched TUs equivalent to the CMake oracle ($SUMMARY)" ;;
         1) err "oracle mismatch: matched TUs diverge from CMake's database"
            err "see the 'matched but differing' section of $REPORT (and $REPORT_JSON)"
-           finish_gate FAIL "oracle mismatch - matched TUs differ from the CMake oracle; see $REPORT" ;;
-        *) finish_gate ERROR "cdb-compare failed during the oracle comparison (exit $ORACLE_RC); see $REPORT" ;;
+           finish FAIL "oracle mismatch - matched TUs differ from the CMake oracle; see $REPORT" ;;
+        *) finish ERROR "cdb-compare failed during the oracle comparison (exit $ORACLE_RC); see $REPORT" ;;
     esac
 fi
 
@@ -808,7 +634,7 @@ fi
 
 if [ ! -f "$GOLDEN" ]; then
     err "no golden at $GOLDEN; produce one with: $0 --rebless $TARGET"
-    finish_gate ERROR "missing golden (run --rebless first)"
+    finish ERROR "missing golden (run --rebless first)"
 fi
 
 info "gating fresh CDB against golden"
@@ -825,12 +651,12 @@ GOLDEN_RC=$?
 set -e
 cat "$DIFF_HUMAN" >&2
 if [ "$GOLDEN_RC" -eq 0 ]; then
-    finish_gate PASS "fresh CDB matches golden (no regression)"
+    finish PASS "fresh CDB matches golden (no regression)"
 elif [ "$GOLDEN_RC" -ne 1 ]; then
-    finish_gate ERROR "cdb-compare did not run (exit $GOLDEN_RC); see $DIFF_HUMAN"
+    finish ERROR "cdb-compare did not run (exit $GOLDEN_RC); see $DIFF_HUMAN"
 else
     # Save a machine-readable diff alongside the human one for review.
     cdb_compare compare --format json /results/golden.json "/results/${FRESH##*/}" >"$DIFF_JSON" 2>&1 || true
     err "golden mismatch; diffs saved to $DIFF_HUMAN and $DIFF_JSON"
-    finish_gate FAIL "fresh CDB differs from golden (regression) - see $DIFF_HUMAN"
+    finish FAIL "fresh CDB differs from golden (regression) - see $DIFF_HUMAN"
 fi
