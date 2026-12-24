@@ -154,10 +154,10 @@ impl Summary {
     }
 
     /// One-line tally for the human report. `only_in_a`/`only_in_b` are labelled
-    /// Bear-only/CMake-only after the oracle invocation order `bear.json cmake.json`.
+    /// Bear-only/oracle-only after the oracle invocation order `bear.json oracle.json`.
     fn to_line(&self) -> String {
         format!(
-            "summary: matched={} differing={} Bear-only={} CMake-only={}\n",
+            "summary: matched={} differing={} Bear-only={} oracle-only={}\n",
             self.matched, self.differing, self.only_in_a, self.only_in_b
         )
     }

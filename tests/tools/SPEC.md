@@ -39,7 +39,7 @@ default. Both subcommands accept:
   nothing (matched == 0, e.g. `--output-from-o` omitted so the match key never
   lines up) has an empty `differing` set and would otherwise pass green having
   compared nothing; instead it fails with a diagnostic on stderr. The human
-  report gains a one-line summary (matched/differing/Bear-only/CMake-only); the
+  report gains a one-line summary (matched/differing/Bear-only/oracle-only); the
   JSON report is unchanged. Default behavior (flag absent) is unchanged: any
   non-empty set fails.
 
