@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# A consumer tool image: one Fedora release and the LLVM it ships. No Bear
+# here; the shapes come from the dogfooding base image.
+
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+RUN dnf -y install clang clang-tools-extra \
+    && dnf -y clean all \
+    && rm -rf /var/cache/dnf \
+    && clangd --version && clang-tidy --version
