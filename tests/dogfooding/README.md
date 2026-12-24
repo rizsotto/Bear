@@ -202,6 +202,33 @@ tests/dogfooding/run.sh --metrics --determinism zlib   # two builds, two profile
 The harness only *collects* the file; render and compare runs yourself with
 `rprof view`. It is harmless when `--metrics` is not given.
 
+## Turn a real build into an integration fixture
+
+1. `tests/dogfooding/run.sh --split --label L TARGET` keeps the real build's
+   events as `results/TARGET/L/compile_commands.run2.events.json`.
+2. `tests/dogfooding/sample-fixture.sh TARGET L [N]` picks N compiler events
+   (default 5, spread over the build; the rule is in the script header) and
+   writes `results/TARGET/L/fixture/events.json` plus `expected.json`, the
+   output of `bear rewrite --no-local-lookups` on them. It runs in the base
+   image; nothing is read on the host.
+   The image is the current HEAD's base image, not necessarily the Bear that
+   made the events. `expected.json` is a golden from the Bear under test: it
+   freezes today's behavior and catches regressions only. The script blanks
+   each event's environment (so env-derived flags such as CPATH drop out; the
+   pair stays consistent), reads Bear-made events only, and checks
+   `expected.json` against the run's real capture with `cdb-compare compare
+   --intersection`.
+3. Review both files. Only compile calls with `-c` are picked, so link steps
+   are skipped.
+4. Copy the reviewed pair into `tests/integration/tests/fixtures/data/`
+   (next to `zlib.make-n.sh`), named after the target, and add a test in
+   `tests/integration/tests/cases/rewrite.rs` that reads `events.json` with
+   `include_str!`, runs `bear rewrite --no-local-lookups` and compares with
+   `expected.json`. Tag it `// Requirements: input-events-format`.
+
+Licensing: command-line excerpts from zlib, curl and pixman are likely fine.
+Check the licence before you commit excerpts from the kernel or ffmpeg.
+
 ## What the harness does NOT do
 
 - It does not modify the repo working tree, the devcontainer image, or any cargo

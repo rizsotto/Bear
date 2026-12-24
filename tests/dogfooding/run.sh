@@ -20,6 +20,8 @@
 #   --split         build once in combined mode and once with `bear intercept`
 #                   then `bear rewrite`, and compare (dogfood-split). PASS iff
 #                   equivalent; FAIL = the two paths disagree or rewrite failed.
+#                   Run 2 keeps its events next to the capture as
+#                   compile_commands.run2.events.json (sample-fixture.sh).
 #   --parse-strace  build once in combined mode and once under strace -f, read
 #                   the log with `bear parse strace`, and compare
 #                   (dogfood-parse-strace). PASS iff equivalent.

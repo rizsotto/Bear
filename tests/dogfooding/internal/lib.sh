@@ -295,6 +295,12 @@ build_and_capture() {
         finish INCONCLUSIVE "target build failed (configure/make) - log at $_bac_log"
     fi
 
+    # Split mode: keep the real build's events, even when rewrite failed.
+    if [ "$_bac_mode" = split ]; then
+        podman cp "$_bac_container:/out/events.json" "${_bac_dest%.json}.events.json" >/dev/null 2>&1 ||
+            warn "could not copy events.json out of the container"
+    fi
+
     # A Bear verb that ran after the build (split mode's rewrite) records its
     # exit code in /out/verb_rc; non-zero is Bear's failure, not the build's.
     _bac_verb_rc_file="${_bac_dest%.json}.verb_rc"

@@ -180,6 +180,10 @@ PASS if equal. FAIL if they differ or `bear rewrite` exits non-zero
 (`/out/verb_rc`, which tells a failing verb from a failing build, which stays
 INCONCLUSIVE). Artifact: `split-diff.txt`.
 
+It also keeps the second container's events as `compile_commands.run2.events.json` in the results
+directory (a real build's events). `sample-fixture.sh` samples them into an
+integration fixture candidate.
+
 Known limit: a build that deletes a source or response file after compiling it
 can make the two differ, since rewrite reads the file system later. Record such
 a target here rather than allow-list it.
