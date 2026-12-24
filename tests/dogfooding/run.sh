@@ -64,7 +64,7 @@
 #                   compiler flag so the captures legitimately diverge - a
 #                   self-test that the determinism check catches a fault
 #   --keep          keep the throwaway container(s) and scratch instead of removing
-#   TARGET          one of zlib, curl, nasm, openmpi, ffmpeg, kernel (default: zlib)
+#   TARGET          one of zlib, curl, pixman, nasm, openmpi, ffmpeg, kernel (default: zlib)
 #
 # Outcomes / exit codes (dogfood-build-failure-taxonomy):
 #   PASS=0  FAIL=1  INCONCLUSIVE=2  ERROR=3
@@ -563,7 +563,7 @@ if [ "$VALIDATION" = "oracle" ]; then
 fi
 
 # === STEP 6: GATE ============================================================
-# Dispatch on the per-target validation selector: oracle (curl) or
+# Dispatch on the per-target validation selector: oracle (curl, pixman) or
 # golden (zlib).
 
 if [ "$VALIDATION" = "oracle" ]; then

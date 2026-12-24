@@ -25,25 +25,15 @@ Options considered:
 
 ## Decision
 
-Bear has three kinds of test, each with one job:
-
-- Integration tests check that Bear does what the requirements say. They
-  always run, and they have the biggest coverage.
-- Dogfooding tests check that each interception mechanism and each
-  parse-mode log format works on real build systems, at scale. The maintainer runs them before a release.
-- Consumer tests check which database shapes work with which consumer
-  tools and versions. The maintainer runs them now and then. They are a
-  report, not a gate.
-
-The rule lives in [testing.md](../../.claude/rules/testing.md).
+Bear has three kinds of test besides unit tests: integration, dogfooding
+and consumer. Each has one job, and a check lives in one kind only. Who
+runs what, and what each kind owns, is in
+[testing.md](../../.claude/rules/testing.md).
 
 ## Consequences
 
-- A check lives in one kind only. Dogfooding does not repeat integration
-  checks.
-- Consumer results are findings. They go to the task tracker, then to
-  rationale entries, and maybe to requirements and integration tests.
-- Sampled dogfooding output can become integration fixtures.
+- Consumer results are findings, not a gate: they feed the task tracker,
+  then rationale, then maybe requirements and integration tests.
 - Revisit if the consumer report is never read, or if a consumer result
   needs to gate a release.
 

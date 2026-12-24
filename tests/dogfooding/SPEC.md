@@ -8,9 +8,10 @@ These are contracts on the TEST HARNESS, not on Bear, so they live here and NOT
 under `specs/requirements/`.
 
 Scope: what the dogfooding test owns, and what other tests own, is in "Kinds
-of test" in [`.claude/rules/testing.md`](../../.claude/rules/testing.md). It is
-non-automated: the maintainer runs it before a release, with the installed
-release binaries inside a throwaway container. Sources and toolchain live only
+of test" in [`.claude/rules/testing.md`](../../.claude/rules/testing.md). It
+runs the installed release binaries inside a throwaway container. The suite
+must not span a commit: `suite.sh` reports ERROR and `head_moved` if HEAD
+changed. Sources and toolchain live only
 in the container, never in the repo or the devcontainer image. The orchestrator
 is POSIX `sh` on the host; each target runs in a per-project container.
 
@@ -56,8 +57,8 @@ staged into the run directory first, so one mount covers both sides.
 
 ## dogfood-fixed-paths
 
-The build runs at fixed container paths (zlib in-tree at `/src`; curl source
-`/src`, build `/build`), so absolute paths in `directory` and arguments do not
+The build runs at fixed container paths (zlib in-tree at `/src`; curl and pixman
+source `/src`, build `/build`), so absolute paths in `directory` and arguments do not
 vary and the raw multiset matches.
 
 ## dogfood-pinned-target

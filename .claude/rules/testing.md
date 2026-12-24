@@ -10,7 +10,7 @@ Where tests live and how to write them.
 
 ## Kinds of test
 
-Bear has three kinds of test. Each has one job. A check lives in one kind
+Besides unit tests, Bear has three kinds of test. Each has one job. A check lives in one kind
 only. Why: [three-kinds-of-test](../../specs/rationale/three-kinds-of-test.md).
 
 - **Unit tests**: next to the code (`#[cfg(test)] mod tests` at the

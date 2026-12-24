@@ -1,3 +1,4 @@
+#!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Turn a real build's events into an integration fixture candidate.
@@ -27,7 +28,7 @@
 # or zero matches. Review the files before you copy them anywhere.
 #
 # Everything runs in the base image (bear-dogfood-base:<HEAD sha>); nothing is
-# read or edited on the host. Exit: 0 ok, 3 harness error.
+# read or edited on the host. Exit: 0 ok, 1 sanity check failed, 3 harness error.
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

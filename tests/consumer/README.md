@@ -88,6 +88,10 @@ what was true when the row was added.
 
 ## Drift guard
 
+Run it before you commit a new matrix, and after an intentional change to
+what Bear emits for entries or paths. It is the check that the templates
+and Bear still agree.
+
     tests/consumer/regen.sh
 
 For each shape with Bear options, it renders the template and runs
@@ -127,9 +131,7 @@ a regression.
 
 ## From a changed cell to a contract
 
-1. Open a task in the task tracker: the shape, the file, the old and the
-   new cell, the tool version.
-2. If it changes why Bear emits what it emits, record it in a rationale
-   entry (`specs/rationale/CLAUDE.md`), citing the matrix.
-3. If Bear should emit something else, change the requirement
-   (`specs/requirements/CLAUDE.md`); the integration tests follow.
+Findings go to the task tracker, then on to rationale and requirements as
+described in "Kinds of test" in
+[`.claude/rules/testing.md`](../../.claude/rules/testing.md).
+

@@ -1,9 +1,12 @@
 # Bear dogfooding harness
 
-A release-time test: does Bear work on real build systems? It runs pinned
-real projects in throwaway containers, and the maintainer runs it before a
-release. What it owns, and what other tests own, is in "Kinds of test" in
+Runs pinned real projects in throwaway containers, on a host with Podman.
+What it owns, and what other tests own, is in "Kinds of test" in
 [`.claude/rules/testing.md`](../../.claude/rules/testing.md).
+
+Do not commit while a suite runs: each run reads HEAD, so the suite would
+mix versions. `suite.sh` ends with ERROR and a `head_moved` line if HEAD
+moved.
 
 Nothing here touches your repo working tree, your devcontainer, or any cargo
 cache: the sources and toolchain live only inside the per-run container.

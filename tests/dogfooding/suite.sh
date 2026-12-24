@@ -151,6 +151,14 @@ if [ "$ANY_FAIL" -eq 1 ]; then _suite=FAIL
 elif [ "$ANY_ERROR" -eq 1 ]; then _suite=ERROR
 elif [ "$ANY_INCONCLUSIVE" -eq 1 ]; then _suite=INCONCLUSIVE
 else _suite=PASS; fi
+# run.sh reads HEAD per run, so a commit during the suite mixes versions.
+_end_commit="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [ "$_end_commit" != "$BEAR_COMMIT" ]; then
+    printf '\nhead_moved: %s -> %s\n' "$BEAR_COMMIT" "$_end_commit" >>"$TABLE"
+    echo "suite: ERROR: HEAD moved during the suite ($BEAR_COMMIT -> $_end_commit); do not commit while a suite runs" >&2
+    ANY_ERROR=1
+    if [ "$ANY_FAIL" -eq 0 ]; then _suite=ERROR; fi
+fi
 printf '\nsuite_outcome: %s\n' "$_suite" >>"$TABLE"
 
 printf '\n[suite] label %s (logs in %s)\n' "$LABEL" "$LOG_DIR" >&2
