@@ -161,8 +161,7 @@ fn non_empty_arguments(database: &CompilationDatabase) -> Check {
 
 /// Every entry must carry a non-empty `directory`. A blank `directory` makes the
 /// recorded command non-replayable: a consumer that does `cd "$directory"` lands
-/// in an unrelated tree, and the replay loop's `cd ""` is a silent no-op that
-/// would validate the entry against the wrong working directory.
+/// in an unrelated tree.
 fn non_empty_directory(database: &CompilationDatabase) -> Check {
     let offenders: Vec<Offender> = database
         .entries

@@ -11,7 +11,6 @@ pub mod cdb;
 pub mod compare;
 pub mod invariants;
 pub mod matcher;
-pub mod sample;
 
 pub use cdb::{CdbError, CompilationDatabase, Entry, Normalization};
 pub use compare::{DiffReport, DifferingEntry, compare};

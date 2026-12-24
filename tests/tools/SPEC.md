@@ -68,15 +68,3 @@ default. Both subcommands accept:
   `{"file", "output"?, "count"?}` (absent fields omitted); `offenders` is
   omitted when empty and `detail` (`{"entries", "expected"?, "tolerance_pct"?,
   "min"?}`) appears only on the entry-count check.
-
-- `sample --count K [--build-dir DIR] CDB`
-  selects up to `K` entries deterministically (stable order, no RNG) and prints
-  one shell-safe replay line each. With `--build-dir DIR`, entries whose
-  `arguments` carry no `-I` include path under `DIR` (attached `-I<path>` or
-  split `-I <path>`, matched component-wise so `/buildother` is not under
-  `/build`) rank first; the rest fill up to `min(K, total)`. `--count 0` emits
-  nothing; `K` larger than the database emits all. Each line is the entry's
-  `directory` followed by its `arguments`, every token individually quoted with
-  `shell_words::quote` and space-joined, so a jq-less consumer does
-  `eval "set -- $line"; dir=$1; shift; ( cd "$dir" && "$@" ... )`. `sample`
-  takes no normalization flags and never execs.

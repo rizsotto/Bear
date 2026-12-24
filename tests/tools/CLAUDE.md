@@ -1,7 +1,7 @@
 ## tests/tools
 
 The behavioral contract for `cdb-compare` (subcommands, normalization flags,
-invariants checks, JSON shapes, sampler) lives in `SPEC.md`. Read it before
+invariants checks, JSON shapes) lives in `SPEC.md`. Read it before
 changing what the tool does, and keep it in sync when you change behavior.
 
 ## Single implementation

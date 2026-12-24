@@ -8,7 +8,7 @@
 //! emits a canonical database, the way a golden manifest is produced.
 
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -18,7 +18,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use bear_test_tools::cdb::{CompilationDatabase, Normalization};
 use bear_test_tools::compare::{DiffReport, compare};
 use bear_test_tools::invariants::{self, CountExpectation};
-use bear_test_tools::sample;
 
 #[derive(Debug, Parser)]
 #[command(name = "cdb-compare", about = "Compare or normalize JSON compilation databases")]
@@ -35,8 +34,6 @@ enum Command {
     Normalize(NormalizeArgs),
     /// Assert structural invariants on a single database.
     Invariants(InvariantsArgs),
-    /// Select replayable entries and emit shell-safe replay lines.
-    Sample(SampleArgs),
 }
 
 /// Normalization flags shared by both subcommands. Every operation is off by
@@ -126,18 +123,6 @@ struct InvariantsArgs {
     #[arg(long, value_enum, default_value_t = Format::Human)]
     format: Format,
     /// Database to check.
-    cdb: PathBuf,
-}
-
-#[derive(Debug, Args)]
-struct SampleArgs {
-    /// Maximum number of entries to emit.
-    #[arg(long, value_name = "K")]
-    count: usize,
-    /// Prefer entries with no `-I` include path under this directory.
-    #[arg(long, value_name = "DIR")]
-    build_dir: Option<PathBuf>,
-    /// Database to sample.
     cdb: PathBuf,
 }
 
@@ -264,24 +249,12 @@ fn run_invariants(args: InvariantsArgs) -> Result<ExitCode> {
     Ok(if report.pass { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn run_sample(args: SampleArgs) -> Result<ExitCode> {
-    let db = load(&args.cdb)?;
-    let selected = sample::select(&db, args.count, args.build_dir.as_deref());
-    let stdout = io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
-    for entry in selected {
-        writeln!(out, "{}", sample::to_line(entry)).context("failed to write to stdout")?;
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Command::Compare(args) => run_compare(args),
         Command::Normalize(args) => run_normalize(args),
         Command::Invariants(args) => run_invariants(args),
-        Command::Sample(args) => run_sample(args),
     }
 }
 
