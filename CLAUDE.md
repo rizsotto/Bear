@@ -21,6 +21,9 @@ keeps the ones it recognizes as compiler calls, and writes them out.
 | `tests/tools` | Shared test tooling; library + `cdb-compare` binary (package `bear-test-tools`) |
 | `tests/integration` | End-to-end tests (package `integration-tests`) |
 
+`tests/dogfooding` (and later `tests/consumer`) are shell harnesses, not
+crates; see `.claude/rules/testing.md`.
+
 Build prerequisites (C compiler, linker) are in `INSTALL.md`.
 
 ## Routing - read before modifying
@@ -38,6 +41,7 @@ These files contain rules, context, and constraints specific to that area.
 | Touch the preload interception library | `crates/intercept-preload/CLAUDE.md` |
 | Touch driver-side interception (supervise, collector, build env) | `crates/intercept-supervisor/CLAUDE.md` |
 | Touch the shell-completions binary | `crates/bear-completions/CLAUDE.md` |
+| Add a test, or decide where a test belongs | `.claude/rules/testing.md` |
 | Write or modify integration tests | `tests/integration/CLAUDE.md` |
 | Edit the test-tooling comparator or normalization | `tests/tools/CLAUDE.md` (behavior in `tests/tools/SPEC.md`) |
 | Edit or regenerate the man page | `man/CLAUDE.md` |
@@ -102,8 +106,8 @@ Always-on, language-agnostic standards for every workspace crate:
 - No speculative features or over-engineering.
 
 Rust file conventions live in `.claude/rules/rust.md`, and test
-conventions in `.claude/rules/testing.md`. Both are path-scoped to `.rs`
-files. The per-crate `CLAUDE.md` files add only crate-specific constraints.
+conventions in `.claude/rules/testing.md`. The first is path-scoped to
+`.rs` files, the second to `.rs` files and `tests/**`. The per-crate `CLAUDE.md` files add only crate-specific constraints.
 
 ## Commit messages
 

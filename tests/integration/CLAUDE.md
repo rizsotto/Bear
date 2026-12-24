@@ -4,6 +4,9 @@ The test infrastructure (TestEnvironment, BearOutput, CompilationDatabase, the
 `bear_test!` macro) lives in `tests/fixtures/infrastructure/`; read those
 sources for the full API and platform-specific patterns.
 
+What integration tests own, against dogfooding and consumer tests, is in
+`.claude/rules/testing.md`.
+
 ## Before writing tests
 
 - A debug build must exist: run `cargo build` first. The tests run the

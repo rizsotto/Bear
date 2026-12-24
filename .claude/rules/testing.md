@@ -1,18 +1,47 @@
 ---
 paths:
   - "**/*.rs"
+  - "tests/**"
 ---
 
 # Test conventions
 
 Where tests live and how to write them.
 
-- **Placement**: unit tests live next to the code they exercise
-  (`#[cfg(test)] mod tests` at the bottom of the `.rs` file); behavioural
-  contracts get integration tests under `tests/integration/`, each tagged
-  `// Requirements: <id>` (see `tests/integration/CLAUDE.md` for the
-  linkage rules and the test harness). A unit test that protects a
-  requirement carries the same tag.
+## Kinds of test
+
+Bear has three kinds of test. Each has one job. A check lives in one kind
+only. Why: [three-kinds-of-test](../../specs/rationale/three-kinds-of-test.md).
+
+- **Unit tests**: next to the code (`#[cfg(test)] mod tests` at the
+  bottom of the `.rs` file). A unit test that protects a requirement
+  carries the same tag as an integration test.
+- **Integration tests** (`tests/integration`): does Bear do what the
+  requirements say? They always run, in CI, and have the biggest
+  coverage: append, signals, check, remap, parsers on fixtures. Each test
+  is tagged `// Requirements: <id>`; the linkage rules and the harness are
+  in `tests/integration/CLAUDE.md`.
+- **Dogfooding tests** (`tests/dogfooding`): does Bear work on real build
+  systems? Each interception mechanism (preload, wrapper) and each
+  parse-mode log format (strace, shell text) runs on real projects and
+  must give the expected database, at scale. The maintainer runs them
+  before a release, on a host with Podman. They are not in CI and not in
+  the devcontainer. They do not repeat what the integration tests cover. Their sampled output can
+  become integration fixtures.
+- **Consumer tests** (`tests/consumer`, being built): which database
+  shapes work with which consumer tools (clangd, clang-tidy) and
+  versions? The maintainer runs them now and then. They are not a gate.
+  The result is a report. It feeds the task tracker, then rationale
+  entries, then maybe requirements, then integration tests. A requirement
+  says what Bear emits. Which tools accept it belongs in rationale.
+
+Where does my test go?
+
+1. One function, no process: unit test, next to the code.
+2. Needs the built `bear` binary to show a requirement holds: integration
+   test.
+3. Needs a real project or a real build system: dogfooding test.
+4. Asks whether a tool accepts a database shape: consumer test.
 
 ## Style
 
