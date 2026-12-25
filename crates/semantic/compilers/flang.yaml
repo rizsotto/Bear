@@ -17,8 +17,18 @@ recognize:
     cross_compilation: false
 slash_prefix: false
 flags:
-  - match: {pattern: "-J{ }*"}
+  - match: {pattern: "-target", count: 1}
     result: configures_compiling
+  - match: {pattern: "--config", count: 1}
+    result: driver_option
+  - match: {pattern: "-mllvm{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-mmlir", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-resource-dir", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-rpath", count: 1}
+    result: configures_linking
   - match: {pattern: "-Xflang", count: 1}
     result: configures_compiling
   - match: {pattern: "-cpp"}

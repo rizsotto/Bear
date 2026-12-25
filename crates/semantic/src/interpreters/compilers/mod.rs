@@ -507,6 +507,79 @@ mod tests {
             );
         }
 
+        /// The value of these flags may be the next argument. It is part of the flag,
+        /// not an input of the call.
+        // Requirements: output-compilation-entries
+        #[test]
+        fn separate_value_stays_with_its_flag() {
+            let cases = [
+                ("--param", "ssp-buffer-size=4", configures(CompilerPass::Compiling)),
+                ("--sysroot", "/opt/sdk", configures(CompilerPass::Preprocessing)),
+                ("--include", "config.h", configures(CompilerPass::Preprocessing)),
+                ("--imacros", "macros.h", configures(CompilerPass::Preprocessing)),
+                ("--define-macro", "DEBUG=1", configures(CompilerPass::Preprocessing)),
+                ("--undefine-macro", "DEBUG", configures(CompilerPass::Preprocessing)),
+                ("--include-directory", "include", configures(CompilerPass::Preprocessing)),
+                ("--include-directory-after", "include", configures(CompilerPass::Preprocessing)),
+                ("--prefix", "/opt/bin", configures(CompilerPass::Preprocessing)),
+                ("--output", "main.o", Output),
+                ("--language", "c", configures(CompilerPass::Compiling)),
+                ("-specs", "nano.specs", driver()),
+                ("--specs", "nano.specs", driver()),
+                ("-F", "/Frameworks", configures(CompilerPass::Compiling)),
+                ("--library-directory", "lib", configures(CompilerPass::Linking)),
+                ("--entry", "start", configures(CompilerPass::Linking)),
+                ("--for-linker", "--gc-sections", configures(CompilerPass::Linking)),
+                ("-Ttext", "0x7c00", configures(CompilerPass::Linking)),
+                ("--for-assembler", "-L", configures(CompilerPass::Assembling)),
+            ];
+
+            assert_calls(
+                cases
+                    .into_iter()
+                    .map(|(flag, value, item)| {
+                        (
+                            vec!["gcc", flag, value, "-c", "main.c"],
+                            vec![
+                                (Compiler, vec!["gcc"]),
+                                (item, vec![flag, value]),
+                                (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                                (source(), vec!["main.c"]),
+                            ],
+                        )
+                    })
+                    .collect(),
+            );
+        }
+
+        /// `-J` and `-fintrinsic-modules-path` take a directory, often as the next
+        /// argument (`-J build/mod`).
+        // Requirements: output-compilation-entries
+        #[test]
+        fn gfortran_module_directory_stays_with_its_flag() {
+            let cases = [
+                ("-J", "build/mod", configures(CompilerPass::Compiling)),
+                ("-fintrinsic-modules-path", "finclude", configures(CompilerPass::Compiling)),
+            ];
+
+            assert_calls(
+                cases
+                    .into_iter()
+                    .map(|(flag, value, item)| {
+                        (
+                            vec!["gfortran", flag, value, "-c", "main.f90"],
+                            vec![
+                                (Compiler, vec!["gfortran"]),
+                                (item, vec![flag, value]),
+                                (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                                (source(), vec!["main.f90"]),
+                            ],
+                        )
+                    })
+                    .collect(),
+            );
+        }
+
         #[test]
         fn response_file() {
             let sut = CompilerInterpreter::default();
@@ -1175,6 +1248,48 @@ mod tests {
             );
         }
 
+        /// The value of these flags may be the next argument. It is part of the flag,
+        /// not an input of the call.
+        // Requirements: output-compilation-entries
+        #[test]
+        fn separate_value_stays_with_its_flag() {
+            let cases = [
+                ("--param", "ssp-buffer-size=4", configures(CompilerPass::Compiling)),
+                ("--stdlib", "libc++", configures(CompilerPass::Preprocessing)),
+                ("--std", "c11", configures(CompilerPass::Compiling)),
+                ("-include-pch", "pch.pch", configures(CompilerPass::Preprocessing)),
+                ("-cxx-isystem", "include", configures(CompilerPass::Preprocessing)),
+                ("-iframework", "/Frameworks", configures(CompilerPass::Preprocessing)),
+                ("-ivfsoverlay", "overlay.yaml", configures(CompilerPass::Preprocessing)),
+                ("-working-directory", "/project", configures(CompilerPass::Compiling)),
+                ("-serialize-diagnostics", "main.dia", driver()),
+                ("-fdebug-compilation-dir", ".", configures(CompilerPass::Compiling)),
+                ("-mmlir", "--help", configures(CompilerPass::Compiling)),
+                ("-Xoffload-linker", "--lto", configures(CompilerPass::Linking)),
+                ("-compatibility_version", "1.0", configures(CompilerPass::Linking)),
+                ("-exported_symbols_list", "symbols.txt", configures(CompilerPass::Linking)),
+                ("-undefined", "dynamic_lookup", configures(CompilerPass::Linking)),
+                ("-weak_framework", "Cocoa", configures(CompilerPass::Linking)),
+            ];
+
+            assert_calls(
+                cases
+                    .into_iter()
+                    .map(|(flag, value, item)| {
+                        (
+                            vec!["clang", flag, value, "-c", "main.c"],
+                            vec![
+                                (Compiler, vec!["clang"]),
+                                (item, vec![flag, value]),
+                                (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                                (source(), vec!["main.c"]),
+                            ],
+                        )
+                    })
+                    .collect(),
+            );
+        }
+
         #[test]
         fn specific_flags() {
             let sut = CompilerInterpreter::default();
@@ -1820,6 +1935,37 @@ mod tests {
                 panic!("Expected compiler command for Flang");
             }
         }
+
+        /// The value of these flags may be the next argument. It is part of the flag,
+        /// not an input of the call.
+        // Requirements: output-compilation-entries
+        #[test]
+        fn separate_value_stays_with_its_flag() {
+            let cases = [
+                ("-J", "build/mod", configures(CompilerPass::Compiling)),
+                ("-target", "aarch64-linux-gnu", configures(CompilerPass::Compiling)),
+                ("-resource-dir", "/opt/flang", configures(CompilerPass::Compiling)),
+                ("-mllvm", "-debug", configures(CompilerPass::Compiling)),
+                ("-rpath", "/opt/lib", configures(CompilerPass::Linking)),
+            ];
+
+            assert_calls(
+                cases
+                    .into_iter()
+                    .map(|(flag, value, item)| {
+                        (
+                            vec!["flang", flag, value, "-c", "main.f90"],
+                            vec![
+                                (Compiler, vec!["flang"]),
+                                (item, vec![flag, value]),
+                                (stops_at(CompilerPass::Assembling), vec!["-c"]),
+                                (source(), vec!["main.f90"]),
+                            ],
+                        )
+                    })
+                    .collect(),
+            );
+        }
     }
 
     mod cuda {
@@ -2392,7 +2538,7 @@ mod tests {
         /// option, never as a source file.
         // Requirements: recognition-compiler-names
         #[test]
-        fn bare_variant_listing_flag_is_a_driver_option() {
+        fn bare_variant_listing_flag_is_a_driver() {
             let sut = CompilerInterpreter::default();
             let execution = create_execution("qcc", vec!["qcc", "-V", "-c", "hello.c"], "/project");
             let result = sut.recognize(execution);

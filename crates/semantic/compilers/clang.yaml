@@ -36,10 +36,6 @@ ignore_when:
   flags: ["-cc1"]
 slash_prefix: false
 flags:
-  - match: {pattern: "--prefix=*"}
-    result: configures_preprocessing
-  - match: {pattern: "-F{ }*"}
-    result: configures_compiling
   - match: {pattern: "-ObjC"}
     result: none
   - match: {pattern: "-ObjC++"}
@@ -83,7 +79,7 @@ flags:
     result: configures_linking
   - match: {pattern: "-bundle_loader", count: 1}
     result: configures_linking
-  - match: {pattern: "-client_name*"}
+  - match: {pattern: "-client_name{ }*"}
     result: none
   - match: {pattern: "--config", count: 1}
     result: driver_option
@@ -153,8 +149,6 @@ flags:
     result: configures_compiling
   - match: {pattern: "-multiply_defined*", count: 1}
     result: configures_linking
-  - match: {pattern: "--output{=}*"}
-    result: output
   - match: {pattern: "-objcmt*"}
     result: configures_compiling
   - match: {pattern: "-object"}
@@ -188,8 +182,10 @@ flags:
     result: configures_linking
   - match: {pattern: "-sub_*"}
     result: configures_linking
-  - match: {pattern: "--sysroot{=}*"}
-    result: configures_preprocessing
+  - match: {pattern: "-sub_library{ }*"}
+    result: configures_linking
+  - match: {pattern: "-sub_umbrella{ }*"}
+    result: configures_linking
   - match: {pattern: "--target{=}*"}
     result: configures_compiling
   - match: {pattern: "-target", count: 1}
@@ -208,8 +204,6 @@ flags:
     result: configures_linking
   - match: {pattern: "--unwindlib=*"}
     result: configures_linking
-  - match: {pattern: "--language{=}*"}
-    result: configures_compiling
   - match: {pattern: "-Xassembler", count: 1}
     result: configures_assembling
   - match: {pattern: "-Xclang", count: 1}
@@ -240,3 +234,118 @@ flags:
     result: configures_compiling
   - match: {pattern: "-plugin-arg-*"}
     result: configures_compiling
+  # Flags that take their value as the next argument.
+  - match: {pattern: "--mhwdiv{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--rtlib{=}*"}
+    result: configures_linking
+  - match: {pattern: "--std{=}*"}
+    result: configures_compiling
+  - match: {pattern: "--stdlib{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--system-header-prefix{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--no-system-header-prefix{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "-include-pch", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-cxx-isystem{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-stdlib++-isystem{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-isystem-after{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-iwithsysroot{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-iframework{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-iframeworkwithsysroot{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-iapinotes-modules{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-ivfsoverlay{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-vfsoverlay{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "--vfsoverlay{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "-working-directory{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-serialize-diagnostics", count: 1}
+    result: driver_option
+  - match: {pattern: "--serialize-diagnostics", count: 1}
+    result: driver_option
+  - match: {pattern: "-module-dependency-dir", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-fmodule-implementation-of", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-fmodules-user-build-path", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-fdebug-compilation-dir{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-fnew-alignment{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-ftrapv-handler{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-fexperimental-openacc-macro-override{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-gen-cdb-fragment-path", count: 1}
+    result: driver_option
+  - match: {pattern: "-object-file-name{=}*"}
+    result: configures_compiling
+  - match: {pattern: "-meabi", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-mthread-model", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-mmlir", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-darwin-target-variant", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-darwin-target-variant-triple", count: 1}
+    result: configures_compiling
+  - match: {pattern: "-Xmicrosoft-visualc-tools-root", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-Xmicrosoft-visualc-tools-version", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-Xmicrosoft-windows-sdk-root", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-Xmicrosoft-windows-sdk-version", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-Xmicrosoft-windows-sys-root", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "-Xoffload-linker", count: 1}
+    result: configures_linking
+  - match: {pattern: "-Xoffload-linker-*", count: 1}
+    result: configures_linking
+  - match: {pattern: "-alias_list", count: 1}
+    result: configures_linking
+  - match: {pattern: "-compatibility_version{ }*"}
+    result: configures_linking
+  - match: {pattern: "-dylinker_install_name{ }*"}
+    result: configures_linking
+  - match: {pattern: "-exported_symbols_list", count: 1}
+    result: configures_linking
+  - match: {pattern: "-unexported_symbols_list", count: 1}
+    result: configures_linking
+  - match: {pattern: "-filelist", count: 1}
+    result: configures_linking
+  - match: {pattern: "-pagezero_size{ }*"}
+    result: configures_linking
+  - match: {pattern: "-read_only_relocs", count: 1}
+    result: configures_linking
+  - match: {pattern: "-reexport_framework", count: 1}
+    result: configures_linking
+  - match: {pattern: "-reexport_library{ }*"}
+    result: configures_linking
+  - match: {pattern: "-segs_read_only_addr", count: 1}
+    result: configures_linking
+  - match: {pattern: "-segs_read_write_addr", count: 1}
+    result: configures_linking
+  - match: {pattern: "-undefined{ }*"}
+    result: configures_linking
+  - match: {pattern: "-weak_framework", count: 1}
+    result: configures_linking
+  - match: {pattern: "-weak_library", count: 1}
+    result: configures_linking
+  - match: {pattern: "-weak_reference_mismatches", count: 1}
+    result: configures_linking

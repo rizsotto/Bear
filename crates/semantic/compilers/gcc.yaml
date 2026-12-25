@@ -30,6 +30,8 @@ slash_prefix: false
 flags:
   - match: {pattern: "-x{ }*"}
     result: sets_language
+  - match: {pattern: "--language{=}*"}
+    result: configures_compiling
   - match: {pattern: "-c"}
     result: stops_at_assembling
   - match: {pattern: "-S"}
@@ -40,12 +42,22 @@ flags:
     result: stops_at_preprocessing
   - match: {pattern: "-o{ }*"}
     result: output
+  - match: {pattern: "--output{=}*"}
+    result: output
   - match: {pattern: "-dumpbase", count: 1}
     result: driver_option
   - match: {pattern: "-dumpbase-ext", count: 1}
     result: driver_option
   - match: {pattern: "-dumpdir", count: 1}
     result: driver_option
+  - match: {pattern: "--dumpbase", count: 1}
+    result: driver_option
+  - match: {pattern: "--dumpbase-ext", count: 1}
+    result: driver_option
+  - match: {pattern: "--dumpdir", count: 1}
+    result: driver_option
+  - match: {pattern: "--dump{=}*"}
+    result: none
   - match: {pattern: "-v"}
     result: driver_option
   - match: {pattern: "-###"}
@@ -60,7 +72,9 @@ flags:
     result: driver_option
   - match: {pattern: "-pipe"}
     result: driver_option
-  - match: {pattern: "-specs=*"}
+  - match: {pattern: "-specs{=}*"}
+    result: driver_option
+  - match: {pattern: "--specs{=}*"}
     result: driver_option
   - match: {pattern: "-wrapper", count: 1}
     result: driver_option
@@ -70,15 +84,27 @@ flags:
     result: configures_compiling
   - match: {pattern: "-fplugin-arg-*"}
     result: configures_compiling
+  - match: {pattern: "--param{=}*"}
+    result: configures_compiling
   - match: {pattern: "-A{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "--assert{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-D{ }*"}
     result: configures_preprocessing
+  - match: {pattern: "--define-macro{=}*"}
+    result: configures_preprocessing
   - match: {pattern: "-U{ }*"}
+    result: configures_preprocessing
+  - match: {pattern: "--undefine-macro{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-include{ }*"}
     result: configures_preprocessing
+  - match: {pattern: "--include{=}*"}
+    result: configures_preprocessing
   - match: {pattern: "-imacros", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "--imacros{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-undef"}
     result: configures_preprocessing
@@ -126,6 +152,12 @@ flags:
     result: configures_preprocessing
   - match: {pattern: "-I{ }*"}
     result: configures_preprocessing
+  - match: {pattern: "--include-directory{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--embed-directory{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "-F{ }*"}
+    result: configures_compiling
   - match: {pattern: "-iplugindir=*"}
     result: configures_preprocessing
   - match: {pattern: "-iquote", count: 1}
@@ -134,11 +166,21 @@ flags:
     result: configures_preprocessing
   - match: {pattern: "-idirafter", count: 1}
     result: configures_preprocessing
+  - match: {pattern: "--include-directory-after{=}*"}
+    result: configures_preprocessing
   - match: {pattern: "-iprefix", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "--include-prefix{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-iwithprefix", count: 1}
     result: configures_preprocessing
   - match: {pattern: "-iwithprefixbefore", count: 1}
+    result: configures_preprocessing
+  - match: {pattern: "--include-with-prefix{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--include-with-prefix-after{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--include-with-prefix-before{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-isysroot", count: 1}
     result: configures_preprocessing
@@ -146,9 +188,13 @@ flags:
     result: configures_preprocessing
   - match: {pattern: "-L{ }*"}
     result: configures_linking
+  - match: {pattern: "--library-directory{=}*"}
+    result: configures_linking
   - match: {pattern: "-B{ }*"}
     result: configures_preprocessing
-  - match: {pattern: "--sysroot=*"}
+  - match: {pattern: "--prefix{=}*"}
+    result: configures_preprocessing
+  - match: {pattern: "--sysroot{=}*"}
     result: configures_preprocessing
   - match: {pattern: "-flinker-output=*"}
     result: configures_linking
@@ -167,6 +213,8 @@ flags:
   - match: {pattern: "-e", count: 1}
     result: configures_linking
   - match: {pattern: "-entry=*"}
+    result: configures_linking
+  - match: {pattern: "--entry{=}*"}
     result: configures_linking
   - match: {pattern: "-pie"}
     result: configures_linking
@@ -188,15 +236,27 @@ flags:
     result: configures_linking
   - match: {pattern: "-T", count: 1}
     result: configures_linking
+  - match: {pattern: "-Tbss{=}*"}
+    result: configures_linking
+  - match: {pattern: "-Tdata{=}*"}
+    result: configures_linking
+  - match: {pattern: "-Ttext{=}*"}
+    result: configures_linking
   - match: {pattern: "-Xlinker", count: 1}
+    result: configures_linking
+  - match: {pattern: "--for-linker{=}*"}
     result: configures_linking
   - match: {pattern: "-Wl,*"}
     result: configures_linking
   - match: {pattern: "-u", count: 1}
     result: configures_linking
+  - match: {pattern: "--force-link{=}*"}
+    result: configures_linking
   - match: {pattern: "-z", count: 1}
     result: configures_linking
   - match: {pattern: "-Xassembler", count: 1}
+    result: configures_assembling
+  - match: {pattern: "--for-assembler{=}*"}
     result: configures_assembling
   - match: {pattern: "-Wa,*"}
     result: configures_assembling
@@ -217,6 +277,11 @@ flags:
   # C++20 modules: explicit so the family stands out; the remaining
   # -f...modules spellings ride the -f* catch-all below.
   - match: {pattern: "-fmodule*"}
+    result: configures_compiling
+  # gfortran: where module files are written and where they are found.
+  - match: {pattern: "-J{ }*"}
+    result: configures_compiling
+  - match: {pattern: "-fintrinsic-modules-path{=}*"}
     result: configures_compiling
   - match: {pattern: "-f*"}
     result: configures_compiling

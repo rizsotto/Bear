@@ -1822,6 +1822,59 @@ fn clang_framework_search_path_preserves_separated_and_joined_operand() -> Resul
 
 // Requirements: output-compilation-entries
 //
+// The value of these flags is a separate argument. An unknown flag takes no
+// value, so the value was read as an input file and left out of the entry, and
+// the next argument (`-c` here) took its place. `bear rewrite` runs the
+// interpreter without executing the compilers, so no toolchain is required.
+#[test]
+fn separate_flag_values_stay_in_the_entry() -> Result<()> {
+    let env = TestEnvironment::new("separate_flag_values")?;
+    let temp_dir = env.test_dir().to_str().unwrap();
+
+    let commands = [
+        ["gcc", "--param", "ssp-buffer-size=4", "-c", "param.c"],
+        ["gcc", "--sysroot", "/opt/sdk", "-c", "sysroot.c"],
+        ["gcc", "--include", "config.h", "-c", "include.c"],
+        ["gfortran", "-J", "build/mod", "-c", "module.f90"],
+        ["clang", "-include-pch", "all.pch", "-c", "pch.c"],
+        ["clang", "-iframework", "/Frameworks", "-c", "framework.c"],
+        ["flang", "-target", "aarch64-linux-gnu", "-c", "target.f90"],
+    ];
+
+    let events: Vec<String> = commands
+        .iter()
+        .map(|arguments| {
+            json!({
+                "executable": arguments[0],
+                "arguments": arguments,
+                "working_dir": temp_dir,
+                "environment": {}
+            })
+            .to_string()
+        })
+        .collect();
+    env.create_source_files(&[("events.json", &events.join("\n"))])?;
+    for arguments in &commands {
+        env.create_source_files(&[(arguments[4], "")])?;
+    }
+
+    env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
+
+    let db = env.load_compilation_database("compile_commands.json")?;
+    db.assert_count(commands.len())?;
+    for arguments in &commands {
+        db.assert_contains(&compilation_entry!(
+            file: arguments[4].to_string(),
+            directory: temp_dir.to_string(),
+            arguments: arguments.iter().map(|argument| argument.to_string()).collect::<Vec<_>>()
+        ))?;
+    }
+
+    Ok(())
+}
+
+// Requirements: output-compilation-entries
+//
 // Vala's `valac` is a transpiler-driver: it parses GNU-style (GOption) flags,
 // many of which take a separate-token value (`--pkg gio-2.0`, `--basedir ../src`).
 // Because Bear classifies any bare argument as a source file, an unrecognized
