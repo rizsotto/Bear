@@ -35,7 +35,7 @@ static GCC_FLAGS: [FlagRule; 136] = [
     FlagRule::new(FlagPattern::ExactlyWithEq("-iplugindir"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-static-pie", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
     FlagRule::new(FlagPattern::Exactly("-Xassembler", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Assembling))),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("--dumpbase", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-trigraphs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-idirafter", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

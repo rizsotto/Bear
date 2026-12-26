@@ -143,7 +143,7 @@ static ARMCLANG_FLAGS: [FlagRule; 296] = [
     FlagRule::new(FlagPattern::Exactly("-emit-llvm", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--hip-path"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithGluedOrSep("-undefined"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Linking))),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("--dumpbase", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-trigraphs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-idirafter", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

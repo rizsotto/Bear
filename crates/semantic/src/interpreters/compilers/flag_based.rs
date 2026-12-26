@@ -394,18 +394,10 @@ fn classify_tokens(flag_analyzer: &FlagAnalyzer, args: &[String], slash_prefix: 
 /// The meaning of the tokens one flag rule matched. `tokens[0]` is the flag.
 fn class_of(rule: &FlagRule, tokens: &[String]) -> Class {
     match rule.kind {
-        RuleKind::SetsLanguage => {
-            // The language is glued to the flag (`-xc`) or the next token.
-            let language = if tokens.len() == 1 {
-                tokens[0].get(rule.pattern.flag().len()..)
-            } else {
-                tokens.get(1).map(String::as_str)
-            };
-            match language.and_then(file_type_of_language) {
-                Some(file_type) => Class::SetsLanguage(file_type),
-                None => Class::Flag(PassEffect::Configures(CompilerPass::Compiling)),
-            }
-        }
+        RuleKind::SetsLanguage => match file_type_of_language(&value_of(rule, tokens)) {
+            Some(file_type) => Class::SetsLanguage(file_type),
+            None => Class::Flag(PassEffect::Configures(CompilerPass::Compiling)),
+        },
         RuleKind::SetsCallLanguage(language) => Class::SetsCallLanguage(forced_type(language)),
         RuleKind::Output(pass) => Class::Output { path: value_of(rule, tokens), pass },
         RuleKind::Input(Some(language)) => {
@@ -416,7 +408,7 @@ fn class_of(rule: &FlagRule, tokens: &[String]) -> Class {
     }
 }
 
-/// The path a flag carries, glued to the flag or in the next token.
+/// The value a flag carries, glued to the flag or in the next token.
 fn value_of(rule: &FlagRule, tokens: &[String]) -> String {
     match tokens {
         [token] => {
@@ -428,8 +420,8 @@ fn value_of(rule: &FlagRule, tokens: &[String]) -> String {
                 .to_string()
         }
         [_, value] => value.clone(),
-        // Output and input rules match the flag alone, or the flag and one value.
-        _ => unreachable!("Output or input file should be specified with glued or separate value"),
+        // Output, input and language rules match the flag alone, or the flag and one value.
+        _ => unreachable!("Output, input or language should be specified with glued or separate value"),
     }
 }
 

@@ -651,6 +651,7 @@ mod tests {
         };
 
         assert!(entry("-x{ }*", None).validate().is_ok());
+        assert!(entry("--language{=}*", None).validate().is_ok());
         assert!(entry("-x{ }*", Some(Count::Fixed(1))).validate().is_err());
         assert!(entry("-x*", None).validate().is_err());
     }

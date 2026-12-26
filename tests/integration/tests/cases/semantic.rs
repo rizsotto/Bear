@@ -466,23 +466,41 @@ fn semantic_language_flag_makes_an_unknown_extension_a_source() -> Result<()> {
     let env = TestEnvironment::new("semantic_language_flag")?;
     let temp_dir = env.test_dir().to_str().unwrap();
 
-    let event = json!({
-        "executable": "gcc",
-        "arguments": ["gcc", "-x", "c", "-c", "gen.inc"],
-        "working_dir": temp_dir,
-        "environment": {}
-    });
-    env.create_source_files(&[("events.json", &format!("{event}\n")), ("gen.inc", "")])?;
+    let commands: [&[&str]; 4] = [
+        &["gcc", "-x", "c", "-c", "short.inc"],
+        &["gcc", "--language", "c", "-c", "separate.inc"],
+        &["gcc", "--language=c", "-c", "joined.inc"],
+        &["clang", "--language", "c", "-c", "clang.inc"],
+    ];
+
+    let events: Vec<String> = commands
+        .iter()
+        .map(|arguments| {
+            json!({
+                "executable": arguments[0],
+                "arguments": arguments,
+                "working_dir": temp_dir,
+                "environment": {}
+            })
+            .to_string()
+        })
+        .collect();
+    env.create_source_files(&[("events.json", &events.join("\n"))])?;
+    for arguments in &commands {
+        env.create_source_files(&[(arguments[arguments.len() - 1], "")])?;
+    }
 
     env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     let result = env.load_compilation_database("compile_commands.json")?;
-    result.assert_count(1)?;
-    result.assert_contains(&compilation_entry!(
-        file: "gen.inc".to_string(),
-        directory: temp_dir.to_string(),
-        arguments: ["gcc", "-x", "c", "-c", "gen.inc"].map(String::from).to_vec()
-    ))?;
+    result.assert_count(commands.len())?;
+    for arguments in &commands {
+        result.assert_contains(&compilation_entry!(
+            file: arguments[arguments.len() - 1].to_string(),
+            directory: temp_dir.to_string(),
+            arguments: arguments.iter().map(|argument| argument.to_string()).collect::<Vec<_>>()
+        ))?;
+    }
 
     Ok(())
 }

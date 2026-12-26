@@ -31,7 +31,7 @@ flags:
   - match: {pattern: "-x{ }*"}
     result: sets_language
   - match: {pattern: "--language{=}*"}
-    result: configures_compiling
+    result: sets_language
   - match: {pattern: "-c"}
     result: stops_at_assembling
   - match: {pattern: "-S"}

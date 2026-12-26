@@ -196,7 +196,7 @@ static CUDA_FLAGS: [FlagRule; 406] = [
     FlagRule::new(FlagPattern::Exactly("--restrict", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
     FlagRule::new(FlagPattern::ExactlyWithEqOrSep("-diag-warn"), RuleKind::Effect(PassEffect::None)),
     FlagRule::new(FlagPattern::Exactly("-res-usage", 0), RuleKind::Effect(PassEffect::DriverOption)),
-    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::Effect(PassEffect::Configures(CompilerPass::Compiling))),
+    FlagRule::new(FlagPattern::ExactlyWithEqOrSep("--language"), RuleKind::SetsLanguage),
     FlagRule::new(FlagPattern::Exactly("--dumpbase", 1), RuleKind::Effect(PassEffect::DriverOption)),
     FlagRule::new(FlagPattern::Exactly("-trigraphs", 0), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),
     FlagRule::new(FlagPattern::Exactly("-idirafter", 1), RuleKind::Effect(PassEffect::Configures(CompilerPass::Preprocessing))),

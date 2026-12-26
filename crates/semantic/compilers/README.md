@@ -136,7 +136,8 @@ An `input` rule can add `language:` (for example `c` or `c++`): its file is a
 source of that language whatever its extension (`/Tc{ }*` with `language: c`).
 
 `sets_language` goes with `count: 1` on an exact flag (the value is the next
-token), or with a `{ }*` pattern and no count (glued `-xc` or separate `-x c`).
+token), or with a `{ }*` or `{=}*` pattern and no count (glued `-xc`, joined
+`--language=c`, or separate `-x c`).
 The value is a language name as gcc's `-x` takes it, plus clang's and nvcc's
 (`cuda`, `hip`, `cl`, `cu`). `none` brings back the extension rule, `c-header`,
 `c++-header` and the like give a header, `cpp-output` and `c++-cpp-output` a
