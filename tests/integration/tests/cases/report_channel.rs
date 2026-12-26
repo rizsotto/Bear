@@ -240,19 +240,8 @@ fn root_build_that_drops_to_another_user() -> Result<()> {
         eprintln!("skipped: setpriv cannot drop privileges here");
         return Ok(());
     }
-    // Some sandboxes keep capabilities or map users so that the dropped user can still enter a
-    // directory only root can enter. The `owner` setting cannot close the socket there.
-    let root_only = short_dir("br_root_only")?;
-    let root_only_open = command_works(
-        "setpriv",
-        &[DROP_USER.as_slice(), &["test", "-x", root_only.path().to_str().unwrap()]].concat(),
-    );
     let cases = [("default", "", 1), ("owner", "  socket:\n    access: owner\n", 0)];
     for (name, socket, expected) in cases {
-        if name == "owner" && root_only_open {
-            eprintln!("skipped: the dropped user can still enter a root-only directory");
-            continue;
-        }
         let env = TestEnvironment::new(&format!("report_socket_drop_user_{name}"))?;
         env.create_source_files(&[("test.c", "int main() { return 0; }")])?;
         std::fs::set_permissions(env.test_dir(), std::fs::Permissions::from_mode(0o777))?;
@@ -263,10 +252,16 @@ fn root_build_that_drops_to_another_user() -> Result<()> {
         // `XDG_RUNTIME_DIR` is 0700, so the other user cannot enter it: Bear must use `/tmp`.
         let runtime = short_dir("br")?;
 
+        // `setpriv` keeps the capabilities of root until it executes a program, and that
+        // execution is reported from inside `setpriv`. The shell has lost them, so the compiler
+        // is reported by a real other user.
         let result = run(
             &env,
             &config,
-            &format!("export CCACHE_DISABLE=1\nsetpriv {} $CC -c test.c\n", DROP_USER.join(" ")),
+            &format!(
+                "export CCACHE_DISABLE=1\nsetpriv {} {SHELL_PATH} -c '$CC -c test.c'\n",
+                DROP_USER.join(" ")
+            ),
             &[("XDG_RUNTIME_DIR", runtime.path())],
         )?;
 
