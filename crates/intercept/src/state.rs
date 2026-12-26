@@ -4,6 +4,7 @@
 
 use crate::wire::Address;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 /// Represents the state information needed for preload-based interception.
 ///
@@ -25,10 +26,10 @@ impl TryInto<String> for PreloadState {
         serde_json::to_string(&self)
     }
 }
-impl TryFrom<&str> for PreloadState {
-    type Error = serde_json::Error;
+impl FromStr for PreloadState {
+    type Err = serde_json::Error;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         serde_json::from_str(value)
     }
 }

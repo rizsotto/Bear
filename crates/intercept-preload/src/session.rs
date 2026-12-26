@@ -134,7 +134,7 @@ unsafe fn from_envp(envp: *const *const c_char) -> Option<PreloadState> {
     // rest of envp_iter's contract (null-terminated array of NUL-terminated
     // strings).
     unsafe { envp_iter(envp) }.find(|(key, _, _)| *key == KEY_INTERCEPT_STATE).and_then(|(_, value, _)| {
-        match value.try_into() {
+        match value.parse() {
             Ok(state) => Some(state),
             Err(_) => {
                 log::debug!("BEAR_INTERCEPT found but failed to parse");
@@ -195,7 +195,7 @@ pub unsafe fn in_session(ctx: &SessionContext, envp: *const *const c_char) -> bo
     // needs.
     for (key, value, _) in unsafe { envp_iter(envp) } {
         if key == KEY_INTERCEPT_STATE {
-            if let Ok(parsed_state) = PreloadState::try_from(value) {
+            if let Ok(parsed_state) = value.parse::<PreloadState>() {
                 intercept_state_matches = parsed_state == ctx.state;
             }
         } else if key == PRELOAD_KEY {
