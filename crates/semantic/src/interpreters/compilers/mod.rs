@@ -2538,7 +2538,7 @@ mod tests {
         /// option, never as a source file.
         // Requirements: recognition-compiler-names
         #[test]
-        fn bare_variant_listing_flag_is_a_driver() {
+        fn bare_variant_listing_flag_is_a_driver_option() {
             let sut = CompilerInterpreter::default();
             let execution = create_execution("qcc", vec!["qcc", "-V", "-c", "hello.c"], "/project");
             let result = sut.recognize(execution);
