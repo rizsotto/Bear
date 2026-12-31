@@ -31,16 +31,13 @@ compilation database for you:
 - Unusual toolchains: embedded (ARM, TI, Microchip, QNX), HPC (Cray,
   Intel, NVIDIA, MPI wrappers), CUDA, cross-compilers, and compiler
   launchers such as ccache, distcc, and icecc.
-- A build you cannot run at all: parse `make -n` dry-run output or a
+- A build you cannot run at all: Bear reads `make -n` dry-run output or a
   saved build log instead.
+- A database you already have: Bear cleans it up, merges it with others,
+  or checks it in CI.
 
-Bear can intercept the build as it runs, recording what the compiler was
-actually invoked with, including flags injected by wrappers and entries for
-generated sources. Bear can also interpret the commands a build system plans
-to run, formatting those into a compilation database as if they had executed.
-
-If your project uses CMake, Meson, or Bazel, those tools can export a
-compilation database directly; use that when it is available.
+If your project uses CMake or Meson, they can export a compilation database
+themselves, and Bazel has an extractor. Use that when it is available.
 
 How to install
 --------------
@@ -52,22 +49,67 @@ distribution's package manager first. Alternatively, you can
 How to use
 ----------
 
-After installation, run:
+### Run your build
 
     bear -- <your-build-command>
 
 Bear writes `compile_commands.json` to the current working directory. Pass
-Bear's own options before `--`; everything after that is treated as part of
-the build command.
+Bear's own options before `--`; everything after that is the build command.
+A later run merges into the file, so you can rebuild only what changed. Use
+`--overwrite` to start from scratch.
 
-If you cannot run the build - all you have is a CI log or the build system's
-dry-run output - Bear can reconstruct the database from that text instead:
+To run the build once and try several configurations, save the events and
+make the database from them:
+
+    bear intercept -o events.json -- make
+    bear rewrite --overwrite -i events.json
+
+### Use a database you already have
+
+`bear rewrite` applies Bear's filters and settings to a database from CMake,
+Ninja, Meson, or Bear, without a build. It removes launchers, drops
+duplicates, missing sources and unknown compilers, can add entries for
+headers, and merges several databases into one:
+
+    bear rewrite -i core/build/compile_commands.json \
+                 -i plugins/build/compile_commands.json \
+                 -o compile_commands.json
+
+`bear check` writes nothing. It reports what a rewrite would change, and
+fails if there is anything, so a CI job can use it:
+
+    bear check -i compile_commands.json
+
+### Read a log
+
+From a dry run or a saved build log:
 
     make -n | bear parse sh
 
+For a build that Bear cannot intercept, such as one with statically linked
+tools, record it on Linux with `strace`. Then:
+
+    bear parse strace -i build.log
+
+### Find out why an entry is missing or wrong
+
+`bear explain` shows how Bear reads each command, and which rule drops it.
+It does not check for duplicates or missing sources:
+
+    bear explain -i events.json
+    bear explain -- gcc -c main.c
+
+### Configure
+
+Bear works without a configuration file. To filter sources, name a compiler
+Bear does not know, or change how entries are written, start from a commented
+file:
+
+    bear config init > bear.yml
+
 For more, run `bear --help` or read the man page. The
-[documentation site][DOCS] covers limitations, known issues, and
-platform- and toolchain-specific usage.
+[documentation site][DOCS] has recipes for build systems, platforms and
+toolchains, and the full configuration reference.
 
 Limitations
 -----------
@@ -85,7 +127,7 @@ Acknowledgments
 
 Bear is kept going by people who chip in. Thank you.
 
-- [@maflcko](https://github.com/maflcko) for regular sponsorship.
+- [@maflcko](https://github.com/maflcko) for past sponsorship.
 - [Anthropic](https://claude.ai/) for a free Claude subscription, which
   supported development work.
 
