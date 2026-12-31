@@ -368,8 +368,10 @@ These hold however good the parser is, because they come from the
 dry-run text itself. The man page must state them too.
 
 - Dry-run output can leave out commands. Recursive make may not pass
-  the dry-run flag on. Commands behind sources that are not generated
-  yet never appear, because the generator did not run. `$(shell ...)`
+  the dry-run flag on. A compile is missing when its source list comes
+  from `$(shell ...)` or `$(wildcard ...)` over files that are not built
+  yet. The compile of a generated source that the makefile names is
+  printed, although the file does not exist yet. `$(shell ...)`
   evaluated at parse time can differ from a real build.
 - The build system must support a dry run and print real commands in
   it. Silent rules, custom launchers, and response files lower fidelity.
