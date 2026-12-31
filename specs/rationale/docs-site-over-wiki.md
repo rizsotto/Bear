@@ -73,9 +73,9 @@ anything a reader can do with the tool.
   Usage page was a tutorial, several how-tos and a flag reference at
   once.
 - The reference section is generated where it can be: the command-line
-  page from the binary's help, the compiler list from the compiler
-  definitions. That is the only way a second copy of a contract stays
-  true. `man/bear.1.md` stays the offline copy.
+  page from the binary's help, the configuration keys from the man page,
+  the compiler list from the compiler definitions. That is the only way a
+  second copy of a contract stays true. `man/bear.1.md` stays the offline copy.
 
 ## References
 

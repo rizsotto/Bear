@@ -42,31 +42,11 @@
 #      block, without re-running the generator. Uses only the local
 #      checkout (no network access) and never writes to the committed
 #      page.
-#   6. `site/src/reference/configuration.md` must not name a config key
-#      that `man/bear.1.md` does not also mention. `man/bear.1.md` is
-#      the owner of configuration keys and defaults (see
-#      `site/CLAUDE.md`), so configuration.md is reference content that
-#      overlaps it by design; this is the drift check for that overlap,
-#      in place of a generator because there is no schema export to
-#      generate the page from. Extraction rule: every backticked,
-#      dot-separated, lowercase/underscore identifier of two or more
-#      segments in configuration.md (for example `format.paths.directory`)
-#      is a candidate key. For each one, its last segment (`directory`)
-#      must appear as a whole word somewhere in man/bear.1.md. This
-#      covers every key documented so far: man/bear.1.md always names a
-#      key's last segment, even where it does not spell out the full
-#      dotted path (compilers, sources, duplicates, and headers keys are
-#      written there under their own section heading, undotted). It does
-#      NOT cover a single-segment top-level key (`schema` is not
-#      dotted, so it is not extracted), and it does not verify a key's
-#      accepted values or default, only that the key name itself is not
-#      invented. A whole-word match is deliberately loose: it does not
-#      confirm the man page documents the key as configuration (a
-#      coincidental prose word would also pass), so this check only
-#      catches a key that man/bear.1.md never mentions at all, such as a
-#      typo or an invented key. That one-directional, name-only check is
-#      enough to catch the drift that matters here: a key added to the
-#      site page without ever being added to the man page.
+#   6. `src/reference/configuration.md` is generated, in part, from the
+#      CONFIGURATION section of `man/bear.1.md` by
+#      `scripts/generate-configuration-reference.py`. Same shape as part
+#      5: regenerate into a scratch file and diff against the committed
+#      page.
 #   8. Every `page.md#anchor` link must resolve to a heading that exists
 #      in the rendered HTML. mdBook does not check anchors and part 2
 #      strips them, so a renamed heading otherwise ships a link that
@@ -98,14 +78,11 @@
 # it.
 #
 # Exit codes:
-#   0 - the site builds clean, every link and page checks out, the
-#       generated compiler and command-line pages are up to date (or
-#       part 7 was skipped for lack of a binary), and every
-#       configuration key on configuration.md is also named in the man
-#       page
-#   1 - at least one build warning, broken link, unlisted page, a
-#       stale generated page, or a configuration key missing from the
-#       man page
+#   0 - the site builds clean, every link and page checks out, and the
+#       generated pages are up to date (or part 7 was skipped for lack of
+#       a binary)
+#   1 - at least one build warning, broken link, unlisted page, or stale
+#       generated page
 #   2 - invocation error (mdbook or python3 missing, site directory not
 #       found)
 
@@ -137,8 +114,7 @@ log="$(mktemp)"
 problems="$(mktemp)"
 toc="$(mktemp)"
 scratch="$(mktemp)"
-keys="$(mktemp)"
-trap 'rm -f "${log}" "${problems}" "${toc}" "${scratch}" "${keys}"' EXIT
+trap 'rm -f "${log}" "${problems}" "${toc}" "${scratch}"' EXIT
 
 # 1. Build, then treat any WARN or ERROR log line as a failure. mdBook
 #    0.5 prints the level as the first field of the line.
@@ -247,44 +223,18 @@ if ! diff -u "${src_dir}/reference/supported-compilers.md" "${scratch}" >"${log}
     exit 1
 fi
 
-# 6. reference/configuration.md must not name a configuration key that
-#    man/bear.1.md never mentions. man/bear.1.md owns configuration keys
-#    and defaults (see site/CLAUDE.md), so configuration.md necessarily
-#    overlaps it; this is the drift check for that overlap, standing in
-#    for a generator since there is no schema export to generate the
-#    page from. Extraction: every backticked, dot-separated,
-#    lowercase/underscore identifier of two or more segments in
-#    configuration.md is a candidate key, for example
-#    `format.paths.directory`. Only the LAST segment (`directory`) is
-#    checked, as a whole word, against man/bear.1.md: that page always
-#    names a key's last segment, even for sections where it does not
-#    spell out the full dotted path (compilers, sources, duplicates, and
-#    headers keys are written there under their own section heading,
-#    undotted). See the header comment for what this rule does and does
-#    not cover.
-config_page="${src_dir}/reference/configuration.md"
-man_page="${repo_root}/man/bear.1.md"
-if [ -f "${config_page}" ]; then
-    if [ ! -f "${man_page}" ]; then
-        echo "error: man page not found at ${man_page}" >&2
-        exit 2
-    fi
-    grep -oE '`[a-z][a-z0-9_]*(\.[a-z0-9_]+)+`' "${config_page}" |
-        sed -E 's/^`//; s/`$//' |
-        sort -u >"${keys}"
-    while read -r key; do
-        leaf="${key##*.}"
-        if ! grep -qw -F -- "${leaf}" "${man_page}"; then
-            echo "CONFIG KEY NOT IN MAN PAGE: configuration.md names" \
-                "'${key}' (checked as '${leaf}'), which man/bear.1.md" \
-                "never mentions" >>"${problems}"
-        fi
-    done <"${keys}"
+# 6. reference/configuration.md must match the generator's output from the
+#    current man/bear.1.md, the same way as part 5.
+if ! python3 "${script_dir}/generate-configuration-reference.py" "${scratch}" \
+        >"${log}" 2>&1; then
+    cat "${log}" >&2
+    echo "FAILED: generate-configuration-reference.py could not run" >&2
+    exit 1
 fi
-
-if [ -s "${problems}" ]; then
-    cat "${problems}" >&2
-    echo "FAILED: configuration.md names a key man/bear.1.md does not mention" >&2
+if ! diff -u "${src_dir}/reference/configuration.md" "${scratch}" >"${log}"; then
+    cat "${log}" >&2
+    echo "FAILED: configuration.md is stale" >&2
+    echo "fix: python3 scripts/generate-configuration-reference.py" >&2
     exit 1
 fi
 
@@ -327,7 +277,7 @@ fi
 #    inline code markup, and de-duplicates repeats; part 1 has just
 #    produced it.
 anchors="$(mktemp)"
-trap 'rm -f "${log}" "${problems}" "${toc}" "${keys}" "${scratch}" "${anchors}"' EXIT
+trap 'rm -f "${log}" "${problems}" "${toc}" "${scratch}" "${anchors}"' EXIT
 python3 - "${src_dir}" "${site_dir}/book" >"${anchors}" <<'PYEOF'
 import os, re, sys, pathlib
 
@@ -354,4 +304,4 @@ if [ -s "${anchors}" ]; then
     exit 1
 fi
 
-echo "OK: site builds clean, links resolve, every page is in SUMMARY.md, supported-compilers.md is up to date, command-line.md is ${command_line_status}, and every configuration.md key is in the man page"
+echo "OK: site builds clean, links resolve, every page is in SUMMARY.md, supported-compilers.md and configuration.md are up to date, and command-line.md is ${command_line_status}"

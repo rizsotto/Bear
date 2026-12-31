@@ -47,7 +47,7 @@ The `as` values for MSVC-style compilers are `msvc` and `clang_cl`; see
 [supported compilers](../reference/supported-compilers.md). MSVC's `CL`
 and `_CL_` environment variables are folded into the recorded
 arguments by default
-([`entry.arguments.from_environment`](../reference/configuration.md#entryarguments)).
+([`entry.arguments.from_environment`](../reference/configuration.md#entry)).
 Native Windows build tools such as MSBuild and `nmake` do not read
 `CC`/`CXX` from the environment, so setting those does not route their
 compiler calls through the wrapper.

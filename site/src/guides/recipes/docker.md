@@ -79,7 +79,7 @@ compile_commands.json](empty-compilation-database.md#wrapper-mode-the-build-neve
 By default Bear records `directory` and `file` exactly as the build used
 them, with no transformation
 ([`entry.directory.path` and
-`entry.file.path`](../../reference/configuration.md#entrydirectory-and-entryfile)). Inside
+`entry.file.path`](../../reference/configuration.md#entry)). Inside
 a container that path is almost always absolute under the container's
 own filesystem root, for example `/src/main.c`. clangd, clang-tidy, and
 similar tools normally run on the host, where `/src` does not exist; a
@@ -107,8 +107,7 @@ Three ways to deal with it, in order of how little they change:
 
 ## Remap the container path to the host path
 
-Tell Bear which prefix to replace with
-[`entry.paths.remap`](../../reference/configuration.md#entrypaths)
+[`entry.paths.remap`](../../reference/configuration.md#entry)
 maps a `from` prefix to a `to` prefix. The reference says which paths
 the rule changes and which it leaves alone, such as `-I`.
 

@@ -566,7 +566,7 @@ filter:
     exclude: [nvcc]
   sources:
     include: [., ./tests/integration]   # default: none
-    exclude: [./tests]                  # default: none
+    exclude: [./tests, "moc_*.cpp", "**/gen/*.c"]   # default: none
   duplicates: [directory, file]   # default
   missing_sources: drop           # default
 entry:

@@ -22,7 +22,7 @@ explanation), and the rules below apply it.
 | `src/tutorials/` | The tutorial pages. |
 | `src/guides/` | `troubleshooting.md` and `migrate-to-schema-5.md`, plus `recipes/` below them. |
 | `src/guides/recipes/` | Task pages plus `index.md`, the recipe index. |
-| `src/reference/` | `command-line.md`, `configuration.md`, `exit-status.md` and `supported-compilers.md`. `command-line.md` and `supported-compilers.md` are partly generated: only the block between the `BEGIN GENERATED` and `END GENERATED` markers comes from the script; the prose outside it is edited here. |
+| `src/reference/` | `command-line.md`, `configuration.md`, `exit-status.md` and `supported-compilers.md`. `command-line.md`, `configuration.md` and `supported-compilers.md` are partly generated: only the block between the `BEGIN GENERATED` and `END GENERATED` markers comes from the script; the prose outside it is edited here. |
 | `src/understanding/` | The explanation pages. |
 | `src/platforms/` | One page per operating system. |
 | `theme/head.hbs` | Site-wide static `<head>` content: the Google Search Console token and nothing else. Removing it un-verifies the property. |
@@ -36,6 +36,8 @@ Diataxis type. Moving a page between sections means moving its file too.
 - **Command-line flags, configuration keys, and their defaults**: check
   them against `man/bear.1.md` or `bear --help`. Pages link the site's
   `src/reference/` pages, not the man page.
+  The generated block of `src/reference/configuration.md` is the man
+  page's CONFIGURATION section, so change a fact about a key there.
 - **Recognized compiler and launcher names**:
   `build-support/compilers-codegen/tests/snapshots/snapshots__snapshot_recognition.snap`,
   or `bear explain --compilers` for the live form. Do not copy
@@ -180,6 +182,8 @@ the mdBook version to install locally. Two habits it depends on:
   example link to a missing page needs a non-`.md` name.
 - Regenerate the generated reference pages with their source change:
   `scripts/generate-supported-compilers.py` after a compiler YAML edit,
+  `scripts/generate-configuration-reference.py` after an edit of the man
+  page's CONFIGURATION section,
   `scripts/generate-command-line-reference.py` after a CLI change (needs
   the scratch install above).
 

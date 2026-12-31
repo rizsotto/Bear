@@ -10,6 +10,17 @@ After editing `bear.1.md`, regenerate from the `man/` directory:
 pandoc -s -t man bear.1.md -o bear.1
 ```
 
+The CONFIGURATION section is also the body of the site page
+`site/src/reference/configuration.md`. After editing it, run from the
+repository root:
+
+```sh
+python3 scripts/generate-configuration-reference.py
+```
+
+The script fails on Markdown it does not know. A top level bullet that
+starts in bold must name keys, as in `- **socket.dir**:`.
+
 ## Rules
 
 - Keep `bear.1.md` and `bear.1` in sync -- always regenerate after edits

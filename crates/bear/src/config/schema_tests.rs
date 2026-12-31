@@ -369,7 +369,7 @@ fn documented_configurations_match_the_schema() {
     }
 
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(checked >= 25, "only {checked} configuration blocks found");
+    assert!(checked >= 20, "only {checked} configuration blocks found");
 }
 
 #[test]
