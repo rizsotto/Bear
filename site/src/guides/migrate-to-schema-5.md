@@ -187,12 +187,23 @@ found](../reference/configuration.md#where-the-file-is-found).
 | `bear semantic` | `bear rewrite` |
 | `bear parse-sh` | `bear parse sh` |
 | `bear semantic --print-compilers` | `bear explain --compilers` |
-| `bear -- make` replaced the database | `bear -- make` appends to it |
-| `bear semantic` and `bear parse-sh` replaced the database | `bear rewrite` and `bear parse sh` append to it |
+| every command that writes a database replaced it, unless given `--append` | every one appends to it, unless given `--overwrite` |
 | `bear --append -- make` | `bear -- make` (`--append` is still accepted) |
 
-A script that needs a fresh database adds `--overwrite`. Bear 4.3
-accepts that option too. In Bear 4.0 and 4.1, `bear semantic` read
+Every command that writes a database now appends to one that exists:
+`bear -- make`, `bear rewrite` and `bear parse`. An old entry stays until
+a run with `--overwrite`, unless its source file is gone, a filter drops
+it, or a new entry takes its place. Two cases do not append: output to
+stdout, and `bear rewrite` when the output is also an input.
+
+A script that needs a fresh database adds `--overwrite`:
+
+```sh
+bear --overwrite -- make
+bear rewrite --overwrite -i events.json
+```
+
+Bear 4.3 accepts that option too. In Bear 4.0 and 4.1, `bear semantic` read
 `events.json` by default: name it with `bear rewrite -i events.json`.
 `bear intercept` wrote `events.json` by default there: name it with
 `bear intercept -o events.json -- make`.
