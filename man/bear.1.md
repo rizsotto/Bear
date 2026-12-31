@@ -688,6 +688,8 @@ duplicate entries, because `filter.missing_sources` and
 `filter.duplicates` have defaults. A schema 4 file is rejected with a
 message that points to the migration guide,
 <https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html>.
+A JSON Schema for editors is at
+<https://rizsotto.github.io/Bear/reference/bear-schema-5.json>.
 
 ## base
 

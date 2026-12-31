@@ -1,0 +1,208 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rizsotto.github.io/Bear/reference/bear-schema-5.json",
+  "title": "Bear configuration (bear.yml, schema 5)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema"],
+  "properties": {
+    "schema": {
+      "description": "Version of the configuration format. Write 5.",
+      "enum": [5, "5"]
+    },
+    "base": {
+      "description": "Absolute directory that relative paths in this file start from. Without it they start from the directory of the file.",
+      "type": ["string", "null"]
+    },
+    "intercept": {
+      "description": "How Bear watches the build.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "Interception method. The default is preload on Linux and the BSDs, wrapper on macOS and Windows.",
+          "enum": ["preload", "wrapper"]
+        },
+        "socket": {
+          "description": "Where the report socket lives and who may use it. Not on Windows.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "dir": {
+              "description": "Absolute path of an existing directory to make the socket in.",
+              "type": ["string", "null"]
+            },
+            "access": {
+              "description": "Who can connect. The default is owner, or all when Bear runs as root.",
+              "enum": ["owner", "all"]
+            }
+          }
+        }
+      }
+    },
+    "recognize": {
+      "description": "Tells Bear the compiler family of a program.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["match", "as"],
+        "properties": {
+          "match": {
+            "description": "A path, a name, or a name pattern with *, ? or [.",
+            "type": "string"
+          },
+          "as": {
+            "description": "Compiler family. Run `bear explain --compilers` to see the accepted values.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "filter": {
+      "description": "Which entries to drop.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "description": "Drops entries by the compiler.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "exclude": {
+              "description": "Names, name patterns or paths of compilers to drop.",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "sources": {
+          "description": "Drops entries by the source file path.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "include": {
+              "description": "Paths to keep, no patterns. When not empty, every file outside these paths is dropped.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "exclude": {
+              "description": "Paths, patterns or bare names to drop.",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "duplicates": {
+          "description": "Entry fields that make two entries the same. Do not list both command and arguments.",
+          "type": "array",
+          "items": { "enum": ["directory", "file", "arguments", "command", "output"] },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["directory", "file"]
+        },
+        "missing_sources": {
+          "description": "What to do with an entry whose source file is missing.",
+          "enum": ["drop", "keep"],
+          "default": "drop"
+        }
+      }
+    },
+    "entry": {
+      "description": "The shape of each entry.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "description": "The directory field.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "Format of the path.",
+              "enum": ["as-is", "absolute", "canonical"],
+              "default": "as-is"
+            }
+          }
+        },
+        "file": {
+          "description": "The file field.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "Format of the path.",
+              "enum": ["as-is", "absolute", "canonical", "relative"],
+              "default": "as-is"
+            }
+          }
+        },
+        "arguments": {
+          "description": "How the compiler arguments are built and written.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "write_as": {
+              "description": "Write the arguments array or the command string.",
+              "enum": ["arguments", "command"],
+              "default": "arguments"
+            },
+            "from_response_files": {
+              "description": "Replace @file arguments with the content of the file. On by default, off with --no-local-lookups.",
+              "type": ["boolean", "null"]
+            },
+            "from_environment": {
+              "description": "Add flags from compiler environment variables, such as CPATH.",
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "output": {
+          "description": "The output field.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "include": {
+              "description": "Write the field.",
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "paths": {
+          "description": "Applies to every path of the entry.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "remap": {
+              "description": "Rules that move paths from one prefix to another.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["from", "to"],
+                "properties": {
+                  "from": { "description": "Absolute path prefix to replace.", "type": "string" },
+                  "to": { "description": "New prefix.", "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "description": "Adds entries for header files. Without this section there are none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "description": "How headers are found: next to compiled sources, or from the .d files of the build.",
+          "enum": ["siblings", "dependency-files"]
+        }
+      }
+    }
+  }
+}

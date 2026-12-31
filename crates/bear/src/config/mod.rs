@@ -66,6 +66,8 @@ pub use types::*;
 mod keys;
 mod loader;
 mod render;
+#[cfg(test)]
+mod schema_tests;
 mod source_rule;
 mod types;
 mod validation;

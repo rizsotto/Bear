@@ -294,6 +294,20 @@ header-entry synthesis is on. Rejected with `--no-local-lookups`.
 - **`headers.from`**: `siblings` or `dependency-files`. Required. An
   empty `headers` section is an error that lists both choices.
 
+## Editor completion
+
+Editors that use
+[yaml-language-server](https://github.com/redhat-developer/yaml-language-server)
+can complete keys and mark errors in `bear.yml`. Put this on the first
+line of the file:
+
+```
+# yaml-language-server: $schema=https://rizsotto.github.io/Bear/reference/bear-schema-5.json
+```
+
+The [schema](bear-schema-5.json) does not hold every rule. `bear config
+show` checks the file in full.
+
 ## One-off overrides
 
 `--set KEY=VALUE` changes one key for one run, without editing the file.
