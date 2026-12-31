@@ -198,6 +198,44 @@ fn socket_dir_that_cannot_hold_a_socket_is_an_error() -> Result<()> {
     Ok(())
 }
 
+/// A build that deletes the socket goes on, but Bear ends with an error and leaves the existing
+/// database as it was, without the entries captured before.
+// Requirements: interception-report-channel, output-atomic-write
+#[test]
+#[cfg(all(has_executable_compiler_c, has_executable_shell))]
+fn socket_removed_during_the_build_keeps_the_database() -> Result<()> {
+    for mechanism in MECHANISMS {
+        if !preload_available(mechanism) {
+            continue;
+        }
+        let env = TestEnvironment::new(&format!("report_socket_removed_{mechanism}"))?;
+        env.create_source_files(&[
+            ("old.c", "int old() { return 0; }"),
+            ("before.c", "int before() { return 0; }"),
+            ("after.c", "int after() { return 0; }"),
+        ])?;
+        let base = short_dir("br")?;
+        let config = config_for(mechanism, &format!("  socket:\n    dir: {}\n", base.path().display()));
+        let first = run(&env, &config, "$CC -c old.c\n", &[])?;
+        assert!(first.status.success(), "case {mechanism}: {}", String::from_utf8_lossy(&first.stderr));
+        let existing = env.read_file("compile_commands.json")?;
+        assert!(existing.contains("old.c"), "case {mechanism}: {existing}");
+        let build = "set -e\n\
+                     $CC -c before.c\n\
+                     rm -r \"${SOCKET_BASE:?}\"/bear-*\n\
+                     $CC -c after.c\n";
+
+        let result = run(&env, &config, build, &[("SOCKET_BASE", base.path())])?;
+
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(env.file_exists("after.o"), "case {mechanism}: the build stopped:\n{stderr}");
+        assert!(!result.status.success(), "case {mechanism}: bear succeeded:\n{stderr}");
+        assert!(stderr.contains("cannot reach the report socket"), "case {mechanism}: {stderr}");
+        assert_eq!(env.read_file("compile_commands.json")?, existing, "case {mechanism}");
+    }
+    Ok(())
+}
+
 /// A build step in its own network namespace has no loopback, but shares the file system.
 // Requirements: interception-report-channel
 #[test]
