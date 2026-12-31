@@ -571,6 +571,7 @@ pub fn cli() -> Command {
         .subcommand_precedence_over_arg(true)
         .arg_required_else_help(true)
         .args(&[config_arg(), override_arg()])
+        .after_help("Documentation: https://rizsotto.github.io/Bear/")
         .subcommand(
             Command::new(MODE_INTERCEPT_SUBCOMMAND)
                 .about("intercepts command execution")
@@ -706,6 +707,26 @@ pub fn cli() -> Command {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn test_only_the_top_level_help_ends_with_the_documentation_site() {
+        let cases = [
+            (vec!["bear", "--help"], true),
+            (vec!["bear", "-h"], true),
+            (vec!["bear", "rewrite", "--help"], false),
+            (vec!["bear", "parse", "sh", "--help"], false),
+            (vec!["bear", "config", "show", "--help"], false),
+        ];
+
+        for (line, expected) in cases {
+            let error = cli().try_get_matches_from(line.clone()).expect_err("help ends the parsing");
+
+            let result =
+                error.to_string().trim_end().ends_with("Documentation: https://rizsotto.github.io/Bear/");
+
+            assert_eq!(result, expected, "line: {line:?}");
+        }
+    }
 
     #[test]
     fn test_intercept_call() {

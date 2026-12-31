@@ -76,6 +76,8 @@ Bear is a tool that generates a compilation database for clang tooling.
 | `-h, --help` | Print help | - |
 | `-V, --version` | Print version | - |
 
+Documentation: https://rizsotto.github.io/Bear/
+
 ## bear intercept
 
 intercepts command execution
