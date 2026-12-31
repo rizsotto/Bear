@@ -225,7 +225,6 @@ bear check -i compile_commands.json
 
 Nothing is written. Each warning names an entry that `bear rewrite` would
 drop, change or add, and the exit status is 3 when there is one. Entries
-of compilers that Bear does not recognize are different: one warning
-gives their count, and they do not change the exit status. Name the
-compiler in `recognize` to keep them. An entry that the old rules already
-dropped is not in that database, so it cannot show up.
+of compilers that Bear does not recognize share one warning with their
+count: name the compiler in `recognize` to keep them. An entry that the
+old rules already dropped is not in that database, so it cannot show up.

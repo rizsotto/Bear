@@ -181,10 +181,12 @@ impl Interceptor {
         let exit_status = outcome.status;
         producer_result?.map_err(RuntimeError::Producer)?;
         let output = consumer_result?.map_err(RuntimeError::Consumer)?;
+        let cut_short = outcome.interrupted && !exit_status.success();
         if publishes(&outcome, self.when_interrupted.publish) {
-            commit(output)?;
+            // The warning below already says that the result is partial.
+            commit(if cut_short { output.warning(None) } else { output })?;
         }
-        if outcome.interrupted && !exit_status.success() {
+        if cut_short {
             log::warn!("{}", self.when_interrupted.warning);
         }
 

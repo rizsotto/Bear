@@ -39,7 +39,7 @@ pub struct OutputWriter {
     writer: writers::SemanticCommandWriter,
     stats: Arc<OutputStatistics>,
     suggest_no_local_lookups: bool,
-    nothing_added_reason: &'static str,
+    no_entry_reason: &'static str,
 }
 
 impl OutputWriter {
@@ -52,25 +52,20 @@ impl OutputWriter {
         let stats = OutputStatistics::new();
         let writer = writers::create_pipeline(args, config, tools, Arc::clone(&stats))?;
 
-        Ok(Self {
-            writer,
-            stats,
-            suggest_no_local_lookups: false,
-            nothing_added_reason: "no entry was produced",
-        })
+        Ok(Self { writer, stats, suggest_no_local_lookups: false, no_entry_reason: "no entry was produced" })
     }
 
-    /// Names `--no-local-lookups` in the empty-output error. Set it only for
+    /// Names `--no-local-lookups` in the empty-output warning. Set it only for
     /// the modes that accept the option.
     pub fn suggesting_no_local_lookups(mut self, suggest: bool) -> Self {
         self.suggest_no_local_lookups = suggest;
         self
     }
 
-    /// Says why a run produced no entry, for the info line of a merge that
-    /// added nothing.
+    /// Says why a run without a compiler call produced no entry, for the
+    /// messages about a merge that added nothing and an empty database.
     pub fn explaining_no_entries(mut self, reason: &'static str) -> Self {
-        self.nothing_added_reason = reason;
+        self.no_entry_reason = reason;
         self
     }
 
@@ -93,38 +88,43 @@ impl OutputWriter {
         // Log pipeline statistics
         log::info!("{}", self.stats);
 
-        // If nothing was written and entries were dropped, surface that as one
-        // ERROR so the empty compilation database is never silent. The
-        // per-entry logs explain individual drops; this one explains the shape
-        // of the whole output.
         let load =
             |counter: &std::sync::atomic::AtomicUsize| counter.load(std::sync::atomic::Ordering::Relaxed);
         let written = load(&self.stats.entries_written);
-        let invalid = load(&self.stats.entries_dropped_invalid);
-        let invalid_existing = load(&self.stats.entries_dropped_invalid_existing);
-        let missing_directory = load(&self.stats.entries_dropped_missing_directory);
         let missing = load(&self.stats.entries_dropped_missing_source);
-        let filtered = load(&self.stats.entries_filtered_by_source);
-        let invalid = invalid + invalid_existing;
-        let unrecognized = load(&self.stats.entries_dropped_unrecognized);
-        let produced = load(&self.stats.compilation_entries_produced);
-        if merges && produced == 0 && result.is_ok() {
-            log::info!("{}", nothing_added_message(&path, written, self.nothing_added_reason));
+        let drops = Drops {
+            invalid: load(&self.stats.entries_dropped_invalid)
+                + load(&self.stats.entries_dropped_invalid_existing),
+            missing,
+            missing_directory: load(&self.stats.entries_dropped_missing_directory),
+            // The missing sources are counted by the source filter too.
+            by_rule: load(&self.stats.entries_filtered_by_source) - missing
+                + load(&self.stats.entries_filtered_by_tool),
+            unrecognized: load(&self.stats.entries_dropped_unrecognized),
+        };
+        let reason = if load(&self.stats.compiler_calls) > 0 {
+            "no compiler call compiled a source file"
+        } else {
+            self.no_entry_reason
+        };
+        if merges && load(&self.stats.compilation_entries_produced) == 0 && result.is_ok() {
+            log::info!("{}", nothing_added_message(&path, written, reason));
         }
-        if unrecognized > 0 {
-            log::warn!("{}", dropped_unrecognized_message(unrecognized));
-        }
-        if written == 0 && (invalid > 0 || missing_directory > 0 || (missing > 0 && missing == filtered)) {
-            log::error!(
-                "{}",
-                empty_output_message(invalid, missing, missing_directory, self.suggest_no_local_lookups)
-            );
-        } else if written > 0 && invalid > 0 {
-            // The per-entry lines are lost in a long build log; this one comes last.
-            log::warn!("{}", dropped_invalid_message(invalid));
-        }
+        let empty_input = self.stats.empty_input.get().copied();
+        let warning = if written == 0 {
+            Some(empty_output_message(&drops, empty_input.unwrap_or(reason), self.suggest_no_local_lookups))
+        } else {
+            if drops.unrecognized > 0 {
+                log::warn!("{}", dropped_unrecognized_message(drops.unrecognized));
+            }
+            if drops.invalid > 0 {
+                // The per-entry lines are lost in a long build log; this one comes last.
+                log::warn!("{}", dropped_invalid_message(drops.invalid));
+            }
+            empty_input.map(String::from)
+        };
 
-        result
+        result.map(|output| output.warning(warning))
     }
 
     /// Returns the statistics collected during the output pipeline execution.
@@ -147,31 +147,47 @@ fn dropped_unrecognized_message(count: usize) -> String {
     format!("{count} {entries} dropped; name one in recognize to keep it")
 }
 
-fn empty_output_message(
+/// How many candidate entries were dropped, by cause.
+#[derive(Default)]
+struct Drops {
     invalid: usize,
     missing: usize,
     missing_directory: usize,
-    suggest_no_local_lookups: bool,
-) -> String {
-    let mut causes = Vec::new();
-    if invalid > 0 {
-        causes.push(format!("invalid: {invalid}"));
+    by_rule: usize,
+    unrecognized: usize,
+}
+
+/// `reason` says why there was no candidate entry; it is used when none was dropped.
+fn empty_output_message(drops: &Drops, reason: &str, suggest_no_local_lookups: bool) -> String {
+    let causes: Vec<_> = [
+        ("invalid", drops.invalid),
+        ("source file missing", drops.missing),
+        ("working directory missing", drops.missing_directory),
+        ("filter rule", drops.by_rule),
+        ("unrecognized compiler", drops.unrecognized),
+    ]
+    .iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(cause, count)| format!("{cause}: {count}"))
+    .collect();
+    if causes.is_empty() {
+        return format!("Compilation database is empty: {reason}");
     }
-    if missing > 0 {
-        causes.push(format!("source file missing: {missing}"));
+
+    let mut message =
+        format!("Compilation database is empty: all candidate entries were dropped ({})", causes.join(", "));
+    // The drops by a filter rule are not logged one by one.
+    if drops.by_rule == 0 {
+        message.push_str("; run with RUST_LOG=info to see each one");
     }
-    if missing_directory > 0 {
-        causes.push(format!("working directory missing: {missing_directory}"));
-    }
-    let mut message = format!(
-        "Compilation database is empty: all candidate entries were dropped ({}); run with RUST_LOG=info to see each one",
-        causes.join(", ")
-    );
-    if missing > 0 {
+    if drops.missing > 0 {
         message.push_str("; set filter.missing_sources: keep to keep entries whose source file is missing");
         if suggest_no_local_lookups {
             message.push_str(", or, when the input comes from another machine, pass --no-local-lookups");
         }
+    }
+    if drops.unrecognized > 0 {
+        message.push_str("; name the compiler in recognize to keep its entries");
     }
     message
 }
@@ -272,8 +288,9 @@ mod tests {
     #[test]
     fn empty_output_message_names_the_option_only_when_it_exists() {
         for (invalid, missing) in [(0, 2), (1, 2)] {
-            let with = empty_output_message(invalid, missing, 0, true);
-            let without = empty_output_message(invalid, missing, 0, false);
+            let drops = Drops { invalid, missing, ..Default::default() };
+            let with = empty_output_message(&drops, "", true);
+            let without = empty_output_message(&drops, "", false);
 
             assert!(with.contains("--no-local-lookups"), "{invalid}/{missing}: {with}");
             assert!(!without.contains("--no-local-lookups"), "{invalid}/{missing}: {without}");
@@ -283,7 +300,7 @@ mod tests {
 
     #[test]
     fn empty_output_message_for_a_missing_directory_names_no_option() {
-        let result = empty_output_message(0, 0, 2, true);
+        let result = empty_output_message(&Drops { missing_directory: 2, ..Default::default() }, "", true);
 
         assert!(result.contains("working directory missing: 2"), "{result}");
         assert!(!result.contains("filter.missing_sources"), "{result}");

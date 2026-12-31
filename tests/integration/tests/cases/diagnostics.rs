@@ -176,7 +176,7 @@ fn warning_at_the_end_counts_invalid_previous_entries() -> Result<()> {
 
 // Requirements: cli-diagnostic-format, input-compilation-database, output-json-compilation-database
 #[test]
-fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result<()> {
+fn warning_when_only_invalid_previous_entries_leave_the_database_empty() -> Result<()> {
     let env = TestEnvironment::new("diagnostics_append_only_invalid")?;
     env.create_source_files(&[("compile_commands.json", r#"[{"file": "x.c"}]"#)])?;
 
@@ -186,9 +186,120 @@ fn error_when_only_invalid_previous_entries_leave_the_database_empty() -> Result
     assert_one_diagnostic(
         "only invalid previous entries",
         &result,
-        "bear: error: Compilation database is empty",
+        "bear: warning: Compilation database is empty",
     );
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
+    Ok(())
+}
+
+// Requirements: output-json-compilation-database, cli-diagnostic-format, cli-exit-codes
+#[test]
+fn an_empty_database_ends_with_one_warning_that_says_why() -> Result<()> {
+    const EMPTY: &str = "bear: warning: Compilation database is empty: ";
+    let database =
+        |arguments: &str| format!(r#"[{{"directory": "/", "file": "a.c", "arguments": [{arguments}]}}]"#);
+    let unrecognized = database(r#""iccarm", "-c", "a.c""#);
+    let excluded = database(r#""gcc", "-c", "a.c""#);
+    let links = database(r#""gcc", "a.o", "-o", "a""#);
+    let keep = "filter.missing_sources=keep";
+    // (case, arguments, standard input, the reason)
+    let cases: Vec<(&str, Vec<&str>, &str, &str)> = vec![
+        ("empty array", vec!["rewrite"], "[]", "no entries found in the input"),
+        ("empty events", vec!["rewrite"], "", "no events found in the input"),
+        ("empty text", vec!["parse", "sh"], "", "no commands found in the input"),
+        ("empty log", vec!["parse", "strace"], "", "no strace output found in the input"),
+        (
+            "no compiler",
+            vec!["parse", "sh"],
+            "mv a.o b.o\n",
+            "the input held no compiler call that Bear recognizes",
+        ),
+        ("nothing compiled", vec!["rewrite"], &links, "no compiler call compiled a source file"),
+        (
+            "unrecognized",
+            vec!["rewrite"],
+            &unrecognized,
+            "all candidate entries were dropped (unrecognized compiler: 1); \
+             run with RUST_LOG=info to see each one; name the compiler in recognize to keep its entries",
+        ),
+        (
+            "tool rule",
+            vec!["--set", keep, "--set", "filter.tools.exclude=[gcc]", "rewrite"],
+            &excluded,
+            "all candidate entries were dropped (filter rule: 1)",
+        ),
+        (
+            "source rule",
+            vec!["--set", keep, "--set", "filter.sources.exclude=[a.c]", "rewrite"],
+            &excluded,
+            "all candidate entries were dropped (filter rule: 1)",
+        ),
+    ];
+    for (case, mut arguments, stdin, reason) in cases {
+        let env = TestEnvironment::new("diagnostics_empty_database")?;
+        arguments.extend(["--output", "compile_commands.json"]);
+
+        let result = run(&env, &arguments, stdin.as_bytes(), true)?;
+
+        assert_eq!(result, vec![format!("{EMPTY}{reason}")], "{case}");
+        env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
+    }
+    Ok(())
+}
+
+// Requirements: output-json-compilation-database, cli-exit-codes
+#[test]
+#[cfg(all(has_preload_library, has_executable_shell))]
+fn a_build_without_a_compiler_warns_about_the_empty_database_and_keeps_its_status() -> Result<()> {
+    for status in [0, 7] {
+        let env = TestEnvironment::new("diagnostics_empty_build")?;
+
+        let result =
+            env.run_bear_with_stdin_default_log(&["--", SHELL_PATH, "-c", &format!("exit {status}")], b"")?;
+
+        assert_eq!(result.exit_code(), Some(status));
+        assert_eq!(
+            result.stderr().lines().collect::<Vec<_>>(),
+            vec![
+                "bear: warning: Compilation database is empty: the build ran no compiler that Bear recognizes"
+            ]
+        );
+        env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
+    }
+    Ok(())
+}
+
+// Requirements: output-append, input-events-format
+#[test]
+fn a_merge_that_keeps_entries_gives_no_empty_database_warning() -> Result<()> {
+    let entry = r#"[{"directory": "/", "file": "a.c", "arguments": ["gcc", "-c", "a.c"]}]"#;
+    // (case, standard input, the lines)
+    let cases = [
+        ("no compiler call", "mv a.o b.o\n", vec![]),
+        ("empty input", "", vec!["bear: warning: no commands found in the input".to_string()]),
+    ];
+    for (case, stdin, expected) in cases {
+        let env = TestEnvironment::new("diagnostics_merge_keeps")?;
+        env.create_source_files(&[("compile_commands.json", entry)])?;
+
+        let result =
+            run(&env, &["--set", "filter.missing_sources=keep", "parse", "sh"], stdin.as_bytes(), true)?;
+
+        assert_eq!(result, expected, "{case}");
+        env.load_compilation_database("compile_commands.json")?.assert_count(1)?;
+    }
+    Ok(())
+}
+
+// Requirements: output-json-compilation-database, cli-exit-codes
+#[test]
+fn a_run_that_fails_gives_no_empty_database_warning() -> Result<()> {
+    let env = TestEnvironment::new("diagnostics_failed_run")?;
+
+    let result = run(&env, &["rewrite"], b"not an event\n", false)?;
+
+    assert!(!result.iter().any(|line| line.contains("Compilation database is empty")), "{result:?}");
+    assert!(!env.test_dir().join("compile_commands.json").exists());
     Ok(())
 }
 

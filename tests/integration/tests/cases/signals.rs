@@ -916,6 +916,24 @@ fn interrupted_build_with_overwrite_replaces_the_output() -> Result<()> {
     Ok(())
 }
 
+/// An interrupted run that captured nothing prints only the interruption
+/// warning, not a second one about the empty database.
+// Requirements: output-json-compilation-database, output-append
+#[test]
+#[cfg(target_family = "unix")]
+#[cfg(all(has_executable_shell, has_executable_sleep, has_executable_compiler_c))]
+fn interrupted_build_that_compiled_nothing_gives_one_warning() -> Result<()> {
+    let build = format!("trap 'kill $!; exit 143' TERM; {SLEEP_PATH} 60 & echo ready > READY; wait");
+
+    let (result, _) =
+        run_interrupted("interrupted_empty", "--overwrite", &build, Some(("TERM", Target::Bear)))?;
+
+    assert_eq!(result.output.trim(), "[]", "stderr:\n{}", result.stderr);
+    assert_eq!(result.stderr.matches("bear: warning:").count(), 1, "stderr:\n{}", result.stderr);
+    assert!(result.stderr.contains("the build was interrupted"), "stderr:\n{}", result.stderr);
+    Ok(())
+}
+
 /// Intercept mode always replaces the events file, so an interrupted build
 /// still leaves the events captured so far.
 // Requirements: input-events-format

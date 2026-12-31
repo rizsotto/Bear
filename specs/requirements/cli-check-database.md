@@ -1,6 +1,6 @@
 ---
 title: Check whether a rewrite would change a database
-status: proposed
+status: implemented
 ---
 
 ## Intent

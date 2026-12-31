@@ -332,27 +332,102 @@ fn an_invalid_entry_is_a_finding() -> Result<()> {
     Ok(())
 }
 
+fn iccarm(env: &TestEnvironment, file: &str) -> Value {
+    json!({ "directory": directory(env), "file": file, "arguments": ["iccarm", "-c", file] })
+}
+
 // Requirements: cli-check-database, cli-exit-codes
 #[test]
-fn an_unrecognized_compiler_is_counted_and_is_no_finding() -> Result<()> {
+fn unrecognized_compilers_are_findings_that_share_one_warning() -> Result<()> {
     let env = TestEnvironment::new("check_unrecognized")?;
-    env.create_source_files(&[("a.c", "")])?;
-    let entry = json!({
-        "directory": directory(&env), "file": "a.c", "arguments": ["iccarm", "--cpu", "M4", "a.c"]
-    });
-    write_database(&env, DEFAULT_INPUT, &[entry])?;
+    env.create_source_files(&[("a.c", ""), ("b.c", "")])?;
+    write_database(&env, DEFAULT_INPUT, &[iccarm(&env, "a.c"), iccarm(&env, "b.c")])?;
 
     let result = check(&env, &[])?;
 
-    assert_eq!(result.exit_code(), Some(0), "{}", result.stderr());
+    assert_eq!(result.exit_code(), Some(3), "{}", result.stderr());
     assert_eq!(result.stdout(), "");
     assert_eq!(
         result.stderr().lines().collect::<Vec<_>>(),
         vec![
-            "bear: warning: 1 entry of an unrecognized compiler would be dropped; \
-             name one in recognize to keep it"
+            "bear: warning: 2 entries of unrecognized compilers would be dropped; \
+             name one in recognize to keep it",
+            "bear: 2 problems in 2 entries; fix with: a recognize item for the compiler",
         ]
     );
+    Ok(())
+}
+
+// Requirements: cli-check-database, cli-exit-codes
+#[test]
+fn unrecognized_compilers_add_to_the_other_findings() -> Result<()> {
+    let env = TestEnvironment::new("check_unrecognized_and_missing")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, DEFAULT_INPUT, &[iccarm(&env, "a.c"), compile(&env, "gone.c")])?;
+
+    let result = check(&env, &[])?;
+
+    assert_eq!(result.exit_code(), Some(3), "{}", result.stderr());
+    assert_eq!(warnings(&result).len(), 2, "{}", result.stderr());
+    assert_eq!(
+        last_line(&result),
+        "bear: 2 problems in 2 entries; fix with: bear rewrite -i compile_commands.json"
+    );
+    Ok(())
+}
+
+// Requirements: cli-check-database, cli-exit-codes
+#[test]
+fn a_hint_for_the_compiler_removes_the_finding() -> Result<()> {
+    let env = TestEnvironment::new("check_unrecognized_hint")?;
+    env.create_source_files(&[("a.c", "")])?;
+    write_database(&env, DEFAULT_INPUT, &[iccarm(&env, "a.c")])?;
+
+    let result = check(&env, &["--set", "recognize=[{match: iccarm, as: gcc}]"])?;
+
+    assert_eq!(result.exit_code(), Some(0), "{}", result.stderr());
+    assert_eq!(result.stderr(), "");
+    Ok(())
+}
+
+// Requirements: cli-check-database, cli-exit-codes
+#[test]
+fn inputs_without_an_entry_leave_nothing_to_check() -> Result<()> {
+    // (case, the content of each input, the line)
+    let cases: [(&str, &[&str], &str); 3] = [
+        ("empty array", &["[]"], "bear: error: nothing to check: db0.json has no entries"),
+        ("empty file", &[""], "bear: error: nothing to check: db0.json has no entries"),
+        ("two inputs", &["[]", "[]"], "bear: error: nothing to check: db0.json, db1.json have no entries"),
+    ];
+    for (case, contents, expected) in cases {
+        let env = TestEnvironment::new("check_empty")?;
+        let mut arguments = Vec::new();
+        let names: Vec<String> = (0..contents.len()).map(|index| format!("db{index}.json")).collect();
+        for (name, content) in names.iter().zip(contents) {
+            env.create_source_files(&[(name, content)])?;
+            arguments.extend(["-i", name]);
+        }
+
+        let result = check(&env, &arguments)?;
+
+        assert_eq!(result.exit_code(), Some(1), "{case}: {}", result.stderr());
+        assert_eq!(result.stdout(), "", "{case}");
+        assert_eq!(result.stderr().lines().collect::<Vec<_>>(), vec![expected], "{case}");
+    }
+    Ok(())
+}
+
+// Requirements: cli-check-database, cli-exit-codes
+#[test]
+fn an_empty_input_next_to_one_with_entries_is_no_finding() -> Result<()> {
+    let env = TestEnvironment::new("check_empty_among_inputs")?;
+    env.create_source_files(&[("a.c", ""), ("empty.json", "[]")])?;
+    write_database(&env, "db.json", &[compile(&env, "a.c")])?;
+
+    let result = check(&env, &["-i", "empty.json", "-i", "db.json"])?;
+
+    assert_eq!(result.exit_code(), Some(0), "{}", result.stderr());
+    assert!(!result.stderr().contains("bear: error:"), "{}", result.stderr());
     Ok(())
 }
 

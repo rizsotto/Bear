@@ -15,8 +15,8 @@
 //! filtered, or deduplicated at each stage.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// Statistics collected during the output pipeline execution.
 ///
@@ -39,6 +39,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub struct OutputStatistics {
     /// Number of semantic commands received by the converter.
     pub semantic_commands_received: AtomicUsize,
+
+    /// Number of recognized compiler calls, those that compile nothing included.
+    pub compiler_calls: AtomicUsize,
+
+    /// Set by the reader of an input that turned out to be empty: what it did not find.
+    pub empty_input: OnceLock<&'static str>,
 
     /// Number of compilation database entries produced by the converter.
     pub compilation_entries_produced: AtomicUsize,

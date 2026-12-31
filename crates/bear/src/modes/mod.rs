@@ -151,7 +151,7 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
-                    "the input held no compiler call",
+                    "the input held no compiler call that Bear recognizes",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
@@ -195,7 +195,13 @@ impl Mode {
                     args::DEFAULT_OUTPUT_FILE,
                 );
                 let findings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-                let checker = check::Checker::new(Box::new(interpreter), check, fix, Arc::clone(&findings));
+                let checker = check::Checker::new(
+                    Box::new(interpreter),
+                    check,
+                    impls::labels(&readers),
+                    fix,
+                    Arc::clone(&findings),
+                );
                 let source = impls::InputReaders::new(readers);
 
                 Ok(Self::Check(execution::Replayer::new(Box::new(source), Box::new(checker)), findings))
@@ -245,12 +251,15 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
-                    "the input held no compiler call",
+                    "the input held no compiler call that Bear recognizes",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
 
-                let replayer = execution::Replayer::new(Box::new(producer), Box::new(consumer));
+                let replayer = execution::Replayer::new(
+                    Box::new(producer.counting_in(consumer.statistics())),
+                    Box::new(consumer),
+                );
 
                 Ok(Self::Replay(replayer))
             }
@@ -267,12 +276,15 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
-                    "the input held no compiler call",
+                    "the input held no compiler call that Bear recognizes",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
 
-                let replayer = execution::Replayer::new(Box::new(producer), Box::new(consumer));
+                let replayer = execution::Replayer::new(
+                    Box::new(producer.counting_in(consumer.statistics())),
+                    Box::new(consumer),
+                );
 
                 Ok(Self::Replay(replayer))
             }
@@ -300,7 +312,7 @@ impl Mode {
                     hints,
                     tools,
                     suggest_no_local_lookups,
-                    "the build ran no compiler",
+                    "the build ran no compiler that Bear recognizes",
                     inline_response_files,
                 )
                 .map_err(ConfigurationError::ConsumerCreation)?;
@@ -1038,6 +1050,13 @@ mod impls {
         })
     }
 
+    /// What reading an input came to.
+    enum Content {
+        Some,
+        /// The input was empty; the message says what was not found.
+        Nothing(&'static str),
+    }
+
     /// Represents the input reader to be the source: an event file or a
     /// compilation database, told apart by content.
     ///
@@ -1104,13 +1123,12 @@ mod impls {
 
         /// Reads a compilation database. An entry that is invalid, or that has
         /// no word to run, is skipped and counted. The run fails when no entry
-        /// is usable, unless the database is an empty array: that is an empty
-        /// input, which only warns.
+        /// is usable, unless the database is an empty array.
         fn produce_entries(
             &self,
             source: impl io::Read,
             destination: &SyncSender<Candidate>,
-        ) -> Result<(), DynError> {
+        ) -> Result<Content, DynError> {
             let mut entries = output::clang::serialization::read_entries(
                 std::path::PathBuf::from(self.label()),
                 "entries",
@@ -1126,7 +1144,7 @@ mod impls {
                     for (position, reason) in entries.take_rejected() {
                         let invalid = Candidate::Invalid { input: self.label(), position, reason };
                         if destination.send(invalid).is_err() {
-                            return Ok(());
+                            return Ok(Content::Some);
                         }
                     }
                 }
@@ -1146,7 +1164,7 @@ mod impls {
                         let position = entries.position();
                         let invalid = Candidate::Invalid { input: self.label(), position, reason };
                         if destination.send(invalid).is_err() {
-                            return Ok(());
+                            return Ok(Content::Some);
                         }
                     }
                     continue;
@@ -1154,7 +1172,7 @@ mod impls {
                 usable += 1;
                 if destination.send(Candidate::DbEntry { execution, entry }).is_err() {
                     log::debug!("Consumer channel closed; stopping execution forwarding");
-                    return Ok(());
+                    return Ok(Content::Some);
                 }
             }
 
@@ -1171,9 +1189,9 @@ mod impls {
                 if entries.broke_before_first() {
                     return Err(ReplayReadError::Broken.into());
                 }
-                log::warn!("compilation database: no entries found in input");
+                return Ok(Content::Nothing("no entries found in the input"));
             }
-            Ok(())
+            Ok(Content::Some)
         }
 
         /// Reads an event file through `ExecutionEventDatabase::read`, the
@@ -1186,13 +1204,13 @@ mod impls {
         /// if every non-empty line was rejected, the run fails so the caller
         /// does not exit successfully having analyzed nothing. An entirely
         /// empty stream stays a success (an empty database is a valid
-        /// output) but is reported on stderr, since it is almost always a
+        /// output), but the caller reports it, since it is almost always a
         /// plumbing mistake.
         fn produce_events(
             &self,
             source: impl io::Read,
             destination: &SyncSender<Candidate>,
-        ) -> Result<(), DynError> {
+        ) -> Result<Content, DynError> {
             let mut nonempty = 0usize;
             let mut accepted = 0usize;
 
@@ -1213,19 +1231,18 @@ mod impls {
             }
 
             if nonempty == 0 {
-                log::warn!("event stream: no events found in input");
-            } else if accepted == 0 {
+                return Ok(Content::Nothing("no events found in the input"));
+            }
+            if accepted == 0 {
                 return Err(ReplayReadError::AllRejected(nonempty).into());
             }
 
-            Ok(())
+            Ok(Content::Some)
         }
-    }
 
-    impl execution::Producer<Candidate> for InputReader {
         /// Opens the input (a file, or standard input when the path is `-`),
         /// tells what it holds, and sends what it reads down the channel.
-        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+        fn read(&self, destination: &SyncSender<Candidate>) -> Result<Content, DynError> {
             let source: Box<dyn io::Read> = if super::is_stdio(&self.path) {
                 Box::new(io::stdin().lock())
             } else {
@@ -1240,10 +1257,10 @@ mod impls {
                 sniff(&mut source).map_err(|err| ReplayReadError::Open(self.path.clone(), err))?;
             let source = io::Read::chain(io::Cursor::new(head), source);
             match kind {
-                Kind::Database => self.produce_entries(source, &destination),
+                Kind::Database => self.produce_entries(source, destination),
                 Kind::Fragments => {
                     let (array, failure) = FragmentsAsArray::new(source);
-                    let result = self.produce_entries(array, &destination);
+                    let result = self.produce_entries(array, destination);
                     match failure.take() {
                         Some(Flaw::Malformed(reason)) => {
                             return Err(ReplayReadError::Fragments(self.label(), reason).into());
@@ -1257,7 +1274,7 @@ mod impls {
                 }
                 Kind::Events => {
                     let (lines, comma_line) = CommaLines::new(source);
-                    let result = self.produce_events(lines, &destination);
+                    let result = self.produce_events(lines, destination);
                     if comma_line.get() {
                         return Err(ReplayReadError::MixedFragments(self.label()).into());
                     }
@@ -1267,10 +1284,24 @@ mod impls {
         }
     }
 
+    impl execution::Producer<Candidate> for InputReader {
+        fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+            if let Content::Nothing(message) = self.read(&destination)? {
+                log::warn!("{message}");
+            }
+            Ok(())
+        }
+    }
+
     /// Several inputs read in the order named: the entries of an earlier one
-    /// come before those of a later one.
+    /// come before those of a later one. When all of them are empty the
+    /// consumer reports it, since only it knows what that means for the run.
     pub(super) struct InputReaders {
         readers: Vec<InputReader>,
+    }
+
+    pub(super) fn labels(readers: &[InputReader]) -> Vec<String> {
+        readers.iter().map(InputReader::label).collect()
     }
 
     impl InputReaders {
@@ -1281,8 +1312,20 @@ mod impls {
 
     impl execution::Producer<Candidate> for InputReaders {
         fn produce(&self, destination: SyncSender<Candidate>) -> Result<(), DynError> {
+            let mut empty = Vec::new();
             for reader in &self.readers {
-                reader.produce(destination.clone())?;
+                if let Content::Nothing(message) = reader.read(&destination)? {
+                    empty.push((reader, message));
+                }
+            }
+            if empty.len() == self.readers.len() {
+                if let Some((reader, message)) = empty.first() {
+                    let _ = reader.stats.empty_input.set(message);
+                }
+            } else {
+                for (reader, message) in empty {
+                    log::warn!("{}: {message}", reader.label());
+                }
             }
             Ok(())
         }
@@ -1309,6 +1352,7 @@ mod impls {
         path: std::path::PathBuf,
         working_dir: std::path::PathBuf,
         environment: HashMap<String, String>,
+        stats: Arc<output::OutputStatistics>,
     }
 
     impl ShellScriptReader {
@@ -1329,7 +1373,14 @@ mod impls {
                 check_input_file(path)?;
             }
 
-            Ok(Self { path: path.to_path_buf(), working_dir, environment })
+            let stats = output::OutputStatistics::new();
+            Ok(Self { path: path.to_path_buf(), working_dir, environment, stats })
+        }
+
+        /// Notes an empty input in `stats`, for the warning at the end of the run.
+        pub(super) fn counting_in(mut self, stats: Arc<output::OutputStatistics>) -> Self {
+            self.stats = stats;
+            self
         }
     }
 
@@ -1395,7 +1446,7 @@ mod impls {
                 if skipped > 0 {
                     return Err(ShellScriptReadError::AllSkipped.into());
                 }
-                log::warn!("parse sh: no commands found in input");
+                let _ = self.stats.empty_input.set("no commands found in the input");
             }
 
             Ok(())
@@ -1423,6 +1474,7 @@ mod impls {
     pub(super) struct StraceLogReader {
         path: std::path::PathBuf,
         working_dir: std::path::PathBuf,
+        stats: Arc<output::OutputStatistics>,
     }
 
     impl StraceLogReader {
@@ -1434,7 +1486,13 @@ mod impls {
                 check_input_file(path)?;
             }
 
-            Ok(Self { path: path.to_path_buf(), working_dir })
+            Ok(Self { path: path.to_path_buf(), working_dir, stats: output::OutputStatistics::new() })
+        }
+
+        /// Notes an empty input in `stats`, for the warning at the end of the run.
+        pub(super) fn counting_in(mut self, stats: Arc<output::OutputStatistics>) -> Self {
+            self.stats = stats;
+            self
         }
     }
 
@@ -1507,7 +1565,7 @@ mod impls {
                 return Err(StraceLogReadError::NoExecRead.into());
             }
             if !parser.has_content() {
-                log::warn!("{name}: no strace output found in input");
+                let _ = self.stats.empty_input.set("no strace output found in the input");
             }
 
             Ok(())
@@ -1587,7 +1645,7 @@ mod impls {
             hints: CompilerHints,
             tools: ProgramMatcher,
             suggest_no_local_lookups: bool,
-            nothing_added_reason: &'static str,
+            no_entry_reason: &'static str,
             inline_response_files: bool,
         ) -> Result<Self, WriterCreationError> {
             let interpreter = semantic::interpreters::create(
@@ -1597,7 +1655,7 @@ mod impls {
             );
             let writer = output::OutputWriter::new(&output, config, tools)?
                 .suggesting_no_local_lookups(suggest_no_local_lookups)
-                .explaining_no_entries(nothing_added_reason);
+                .explaining_no_entries(no_entry_reason);
 
             Ok(Self { interpreter: Box::new(interpreter), writer })
         }
@@ -1625,6 +1683,7 @@ mod impls {
                 };
                 match self.interpreter.recognize(execution) {
                     semantic::RecognizeResult::Recognized(recognized) => {
+                        stats.compiler_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         stats.semantic_commands_received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         Some(recognized)
                     }
@@ -2213,7 +2272,7 @@ mod tests {
                 CompilerHints::new(),
                 ProgramMatcher::new(),
                 false,
-                "the input held no compiler call",
+                "the input held no compiler call that Bear recognizes",
                 true,
             )
             .unwrap();

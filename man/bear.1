@@ -328,8 +328,28 @@ It carries the options that change the result (\f[B]\-c\f[R],
 A change of shape only is not a finding: a \f[CR]command\f[R] that would
 be written as \f[CR]arguments\f[R], an \f[CR]output\f[R] field that
 would be added, or flags that would come from response files.
-Entries of a compiler Bear does not recognize are not findings either:
-one warning counts them, and the exit status does not change.
+.PP
+Entries of a compiler Bear does not recognize are findings too, since a
+rewrite drops them.
+They share one warning.
+A \f[CR]recognize\f[R] item for the compiler keeps them; when there is
+no other finding, the last line says that and gives no command:
+.IP
+.EX
+bear: warning: 2 entries of unrecognized compilers would be dropped; name one in recognize to keep it
+bear: 2 problems in 2 entries; fix with: a recognize item for the compiler
+.EE
+.PP
+Inputs that hold no entry at all are an error, because there is nothing
+to check:
+.IP
+.EX
+bear: error: nothing to check: compile_commands.json has no entries
+.EE
+.PP
+A run without findings does not mean that the database is complete.
+Bear checks the entries that are there, not the compiler calls that
+never became one.
 .SS bear explain
 Shows how Bear reads each execution of its input, and what the output
 stage does with it.
@@ -533,7 +553,7 @@ actually be run.
 Entries are reconstructed from the text alone, but the output filters
 still see this machine\(cqs file system.
 With the default \f[CR]filter.missing_sources: drop\f[R], a log whose
-sources are absent gives an empty database, and Bear logs an error
+sources are absent gives an empty database, and Bear prints a warning
 saying so.
 .PP
 For a log from a CI runner, a container, or a colleague\(cqs machine,
@@ -1179,6 +1199,8 @@ When a signal reaches Bear and no build is running, Bear ends by that
 signal on Unix and exits with \f[CR]0xC000013A\f[R] on Windows.
 .PP
 If Bear exits 0, it published the output.
+An empty database does not change the exit status of a build, a rewrite
+or a parse: Bear prints one warning that says why it is empty.
 .PP
 \f[CR]bear config init\f[R] exits 0 once it has printed the starter
 file.
@@ -1196,9 +1218,10 @@ written, and so does a database that is an empty JSON array, with a
 warning.
 .PP
 In check mode, Bear exits 0 when a rewrite would leave the inputs alone
-and 3 when it would change at least one entry.
-An error of Bear\(cqs own exits 1 and a malformed command line exits 2,
-so a caller tells a stale database from a failed run.
+and 3 when it would change or drop at least one entry.
+An error of Bear\(cqs own exits 1, and so do inputs that hold no entry.
+A malformed command line exits 2.
+So a caller tells a stale database from a failed run.
 .PP
 In explain mode, Bear exits 0 when it could read the input, whatever the
 outcome of each execution, and non\-zero when it cannot read it.
@@ -1471,6 +1494,12 @@ include the output in the report:
 RUST_LOG=debug bear \-\- <build command>
 .EE
 .SS Empty output
+Bear ends the run with one warning that says why:
+.IP
+.EX
+bear: warning: Compilation database is empty: the build ran no compiler that Bear recognizes
+.EE
+.PP
 The most common cause is that the build executed no compiler: an
 incremental build with everything up to date runs nothing.
 Bear intercepts executed commands only; it does not read the build

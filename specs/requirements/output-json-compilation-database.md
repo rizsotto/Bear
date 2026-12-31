@@ -1,6 +1,6 @@
 ---
 title: JSON compilation database output
-status: proposed
+status: implemented
 ---
 
 ## Intent
@@ -74,7 +74,8 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
   warning at the end says that it is empty and why. The run does not fail
   for it (`cli-exit-codes`). The reasons are:
   - the build ran no compiler that Bear recognizes;
-  - the input was empty, or held no compiler call;
+  - the input was empty, or held no compiler call that Bear recognizes;
+  - there were compiler calls, but none compiled a source file;
   - every candidate entry was dropped. The warning gives the count per
     cause: failed validation, a missing source file, a missing working
     directory, a filter rule, an unrecognized compiler. For missing
@@ -82,9 +83,10 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
     unrecognized compilers that a recognition hint keeps them.
 - That warning is the only one about the empty result. A warning another
   requirement asks for about the same cause (an empty input, a count of
-  dropped entries) is this line, not a second one.
-- **Given** an interrupted build or a run that fails with an error of
-  Bear's own, **when** Bear ends, **then** it does not print that
+  dropped entries) is this line, not a second one. An invalid new entry
+  still has its own error.
+- **Given** an interrupted build that does not exit `0`, or a run that
+  fails with an error of Bear's own, **when** Bear ends, **then** it does not print that
   warning. The message for an interrupted build is owned by
   `output-append`.
 - **Given** a run that writes at least one entry and drops at least one

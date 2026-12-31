@@ -1,6 +1,6 @@
 ---
 title: Appending to an existing compilation database
-status: proposed
+status: implemented
 ---
 
 ## Intent

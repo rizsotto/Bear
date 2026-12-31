@@ -300,9 +300,24 @@ it reads the same ones. It carries the options that change the result
 
 A change of shape only is not a finding: a `command` that would be
 written as `arguments`, an `output` field that would be added, or flags
-that would come from response files. Entries of a compiler Bear does not
-recognize are not findings either: one warning counts them, and the exit
-status does not change.
+that would come from response files.
+
+Entries of a compiler Bear does not recognize are findings too, since a
+rewrite drops them. They share one warning. A `recognize` item for the
+compiler keeps them; when there is no other finding, the last line says
+that and gives no command:
+
+    bear: warning: 2 entries of unrecognized compilers would be dropped; name one in recognize to keep it
+    bear: 2 problems in 2 entries; fix with: a recognize item for the compiler
+
+Inputs that hold no entry at all are an error, because there is nothing
+to check:
+
+    bear: error: nothing to check: compile_commands.json has no entries
+
+A run without findings does not mean that the database is complete. Bear
+checks the entries that are there, not the compiler calls that never
+became one.
 
 ## bear explain
 
@@ -474,7 +489,7 @@ Prefer `bear -- <build command>` whenever the build can actually be run.
 Entries are reconstructed from the text alone, but the output filters
 still see this machine's file system. With the default
 `filter.missing_sources: drop`, a log whose sources are absent gives
-an empty database, and Bear logs an error saying so.
+an empty database, and Bear prints a warning saying so.
 
 For a log from a CI runner, a container, or a colleague's machine, pass
 `--no-local-lookups`. Commands before the first directory change in the
@@ -987,7 +1002,9 @@ the build alone, without "(core dumped)". When a signal reaches Bear and
 no build is running, Bear ends by that signal on Unix and exits with
 `0xC000013A` on Windows.
 
-If Bear exits 0, it published the output.
+If Bear exits 0, it published the output. An empty database does not
+change the exit status of a build, a rewrite or a parse: Bear prints one
+warning that says why it is empty.
 
 `bear config init` exits 0 once it has printed the starter file.
 `bear config show` exits 0 once it has printed the configuration, and
@@ -1002,9 +1019,9 @@ valid entry gives 0, even when no entry is written, and so does a
 database that is an empty JSON array, with a warning.
 
 In check mode, Bear exits 0 when a rewrite would leave the inputs alone
-and 3 when it would change at least one entry. An error of Bear's own
-exits 1 and a malformed command line exits 2, so a caller tells a stale
-database from a failed run.
+and 3 when it would change or drop at least one entry. An error of Bear's
+own exits 1, and so do inputs that hold no entry. A malformed command
+line exits 2. So a caller tells a stale database from a failed run.
 
 In explain mode, Bear exits 0 when it could read the input, whatever
 the outcome of each execution, and non-zero when it cannot read it.
@@ -1234,6 +1251,10 @@ include the output in the report:
     RUST_LOG=debug bear -- <build command>
 
 ## Empty output
+
+Bear ends the run with one warning that says why:
+
+    bear: warning: Compilation database is empty: the build ran no compiler that Bear recognizes
 
 The most common cause is that the build executed no compiler: an
 incremental build with everything up to date runs nothing. Bear

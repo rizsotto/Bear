@@ -19,6 +19,15 @@ instead of a build run under Bear, go to [Capture a complete dry run for
 `bear parse sh`](dry-run-capture.md), where the causes are the dry run's
 rather than interception's.
 
+Bear ends such a run with a warning that names the reason:
+
+| The warning says | Go to |
+|---|---|
+| `the build ran no compiler that Bear recognizes` | [The build had nothing to compile](#the-build-had-nothing-to-compile), then the sections after it |
+| `no compiler call compiled a source file` | The build only linked, preprocessed or asked for a version. Rebuild from clean |
+| `filter rule` | [Source filtering removed everything](#source-filtering-removed-everything) |
+| `source file missing` | [`filter.missing_sources`](../../reference/configuration.md#filter) |
+
 ## The build had nothing to compile
 
 An incremental build that finds every target up to date runs no
@@ -123,9 +132,9 @@ run, so this case shows up as an explicit error rather than an empty
 **Running against a container from the outside.** `bear -- docker exec
 ...` on the host does not work: the daemon runs the command inside the
 container's own process tree, which the host-side Bear process never
-observes, so the database comes out empty with no other symptom. Bear
-must run **inside** the container as part of the build. See [Run Bear
-inside a Docker container](docker.md) for the correct invocation.
+observes, so the database comes out empty. Bear must run **inside** the
+container as part of the build. See [Run Bear inside a Docker
+container](docker.md) for the correct invocation.
 
 In every one of these cases, wrapper mode is the general fallback, with
 one condition of its own: the build has to actually pick the wrapper up,
@@ -207,9 +216,10 @@ then rebuild under Bear.
 
 A `filter.sources` rule in the configuration file that is broader than
 intended can exclude every compiled file, leaving a `[]` even though the
-build compiled normally. (A `filter.duplicates` list cannot do this by
-itself: it always keeps the first occurrence of a group of duplicates,
-so it can shrink a database but never empty it out on its own; see
+build compiled normally. The warning then counts them as `filter rule`.
+(A `filter.duplicates` list cannot do this by itself: it always keeps
+the first occurrence of a group of duplicates, so it can shrink a
+database but never empty it out on its own; see
 [Troubleshooting](../troubleshooting.md#the-output-has-duplicate-entries)
 for that case.)
 

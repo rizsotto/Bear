@@ -245,7 +245,7 @@ fn parse_sh_all_skipped_input_exits_non_zero() -> Result<()> {
 // Requirements: input-shell-text, cli-exit-codes
 //
 // A clean parse with no recognized compiler is not an error: non-compiler
-// commands are valid candidates that simply produce no entries, silently.
+// commands are valid candidates that simply produce no entries.
 // This is distinct from the all-skipped failure above, where the parser
 // could not handle the input at all. Runs at the default log level, where
 // a nothing-skipped run keeps stderr quiet (the harness's `RUST_LOG=info`
@@ -644,7 +644,7 @@ fn parse_sh_log_with_absent_sources_reports_empty_database() -> Result<()> {
     let stderr = result.stderr();
     assert!(
         stderr.contains("source file missing: 1") && stderr.contains("filter.missing_sources"),
-        "expected the ERROR line naming the key; got:\n{stderr}"
+        "expected the warning naming the key; got:\n{stderr}"
     );
 
     Ok(())

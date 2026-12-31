@@ -16,19 +16,22 @@ use std::sync::mpsc::Receiver;
 pub(super) struct Checker {
     interpreter: Box<dyn Interpreter>,
     check: DatabaseCheck,
+    inputs: Vec<String>,
     fix: String,
     findings: Arc<AtomicUsize>,
 }
 
 impl Checker {
-    /// `findings` is shared with the caller, which turns it into the exit code.
+    /// `inputs` names the databases in messages. `findings` is shared with
+    /// the caller, which turns it into the exit code.
     pub(super) fn new(
         interpreter: Box<dyn Interpreter>,
         check: DatabaseCheck,
+        inputs: Vec<String>,
         fix: String,
         findings: Arc<AtomicUsize>,
     ) -> Self {
-        Self { interpreter, check, fix, findings }
+        Self { interpreter, check, inputs, fix, findings }
     }
 }
 
@@ -36,9 +39,13 @@ impl Checker {
 #[error("an events file is not a compilation database; check reads compilation databases")]
 pub(super) struct NotADatabase;
 
+#[derive(Debug, thiserror::Error)]
+#[error("nothing to check: {} {} no entries", .0.join(", "), if .0.len() == 1 { "has" } else { "have" })]
+struct NothingToCheck(Vec<String>);
+
 impl Consumer<Candidate> for Checker {
     fn consume(self: Box<Self>, candidates: Receiver<Candidate>) -> Result<AtomicFile, DynError> {
-        let Self { interpreter, mut check, fix, findings } = *self;
+        let Self { interpreter, mut check, inputs, fix, findings } = *self;
         let (mut entries, mut unrecognized, mut problems) = (0usize, 0usize, 0usize);
         let mut report = |lines: Vec<String>| {
             problems += lines.len();
@@ -70,11 +77,17 @@ impl Consumer<Candidate> for Checker {
         }
         report(check.finish());
 
+        if entries == 0 {
+            return Err(Box::new(NothingToCheck(inputs)));
+        }
+        // A rewrite would delete these entries, so it is not their fix.
+        let fix = if problems == 0 { "a recognize item for the compiler" } else { &fix };
         if unrecognized > 0 {
             log::warn!("{}", unrecognized_message(unrecognized));
         }
+        let problems = problems + unrecognized;
         if problems > 0 {
-            eprintln!("bear: {}", summary(problems, entries, &fix));
+            eprintln!("bear: {}", summary(problems, entries, fix));
         }
         findings.store(problems, Ordering::Relaxed);
         Ok(AtomicFile::none())

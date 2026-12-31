@@ -10,7 +10,7 @@ transform data report whether Bear understood its input.
 | `bear -- <build>` (combined) | The build's exit code, byte for byte: `0` on success, the same non-zero code otherwise. When a signal kills the build, Bear ends by the same signal. |
 | `bear intercept -- <build>` | Same as combined: the build's exit code. |
 | `bear rewrite` | `0` when at least one input event was understood, or the input was empty. Non-zero when the input was non-empty and every event was rejected. For a compilation database: `0` when at least one entry was valid, even if none is written, or when it is an empty array. Non-zero when it holds entries but no valid one, or breaks before its first entry. |
-| `bear check` | `0` when a rewrite would leave the inputs alone. `3` when it would change at least one entry. `1` for an error of Bear's own, such as an input that cannot be read, and `2` for a malformed invocation, such as an events file as input. |
+| `bear check` | `0` when a rewrite would leave the inputs alone. `3` when it would change or drop at least one entry, those of an unrecognized compiler included. `1` when the inputs hold no entry, or for an error of Bear's own, such as an input that cannot be read, and `2` for a malformed invocation, such as an events file as input. |
 | `bear explain` | `0` when the input could be read, whatever happened to each execution. Non-zero when it cannot be read. |
 | `bear parse sh` | `0` when at least one line parsed as a shell command, even when none of them named a recognized compiler, or when the input was empty. Non-zero when the input was non-empty and every line was skipped. |
 | `bear explain --compilers` | Always `0`. |
@@ -49,12 +49,19 @@ Bear prints one warning on standard error that starts with
 `bear: warning: the build was interrupted;` and names the case. Run the
 build again to get a full database.
 
-**Empty input is not an error.** An empty `rewrite` or `parse sh` run
-writes an empty database, exits `0`, and prints a notice on standard
-error so an accidentally empty pipeline does not pass unnoticed. The
-same holds for `parse sh` input that parses cleanly but names no
-compiler invocation, such as a lone `mv` command: no line is skipped, no
-diagnostic is printed, and the empty database is a success.
+**An empty database is not an error, except for `bear check`.** A build,
+`bear rewrite` and `bear parse` keep their exit status when the database
+comes out empty, and Bear ends the run with one warning that says why:
+
+```
+bear: warning: Compilation database is empty: the build ran no compiler that Bear recognizes
+```
+
+The same holds for an empty input. A run that appends and keeps earlier
+entries does not leave the database empty, so it prints no such warning.
+`bear check` exits `1` on an empty database, because there is nothing to
+check. See [Fail a CI job when compile_commands.json is
+stale](../guides/recipes/ci-check-database.md).
 
 **Bear can fail on its own, independent of the build or the input.** A
 configuration file that fails to parse, an invalid combination of flags

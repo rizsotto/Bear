@@ -382,7 +382,7 @@ fn missing_source_filter_resolves_relative_file_against_directory() -> Result<()
 // Requirements: output-missing-source-filter, output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
-fn empty_database_from_invalid_and_missing_entries_reports_one_error() -> Result<()> {
+fn empty_database_from_invalid_and_missing_entries_reports_one_warning() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("empty_invalid_and_missing")?;
@@ -405,24 +405,24 @@ fn empty_database_from_invalid_and_missing_entries_reports_one_error() -> Result
         env.run_bear_success(&["rewrite", "--input", "events.json", "--output", "compile_commands.json"])?;
 
     env.load_compilation_database("compile_commands.json")?.assert_count(0)?;
-    let errors: Vec<String> = output
+    let warnings: Vec<String> = output
         .stderr()
         .lines()
-        .filter(|l| l.contains("ERROR") && l.contains("Compilation database is empty"))
+        .filter(|l| l.contains("WARN") && l.contains("Compilation database is empty"))
         .map(String::from)
         .collect();
-    assert_eq!(errors.len(), 1, "expected exactly one empty-database ERROR line; got: {errors:?}");
+    assert_eq!(warnings.len(), 1, "expected exactly one empty-database warning; got: {warnings:?}");
     assert!(
         output.stderr().lines().any(|l| l.contains("ERROR") && l.contains("bogus.c")),
         "the invalid entry must have its own ERROR:\n{}",
         output.stderr()
     );
     assert!(
-        errors[0].contains("invalid: 1")
-            && errors[0].contains("source file missing: 1")
-            && errors[0].contains("filter.missing_sources"),
-        "the ERROR must name both causes and the key: {}",
-        errors[0]
+        warnings[0].contains("invalid: 1")
+            && warnings[0].contains("source file missing: 1")
+            && warnings[0].contains("filter.missing_sources"),
+        "the warning must name both causes and the key: {}",
+        warnings[0]
     );
 
     Ok(())
@@ -1490,11 +1490,11 @@ fn invalid_entry_is_dropped_with_error_not_fatal() -> Result<()> {
 
 /// When every candidate entry fails validation, the pipeline still exits 0
 /// and produces an empty compilation database, but emits a single
-/// ERROR-level summary line so the empty result is not silent.
+/// warning so the empty result is not silent.
 // Requirements: output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
-fn all_entries_dropped_emits_error_summary() -> Result<()> {
+fn all_entries_dropped_emits_one_warning() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("all_entries_dropped")?;
@@ -1517,7 +1517,7 @@ fn all_entries_dropped_emits_error_summary() -> Result<()> {
     let stderr = output.stderr();
     assert!(
         stderr.contains("Compilation database is empty"),
-        "expected ERROR summary line when every entry is dropped; got:\n{stderr}"
+        "expected a warning when every entry is dropped; got:\n{stderr}"
     );
 
     Ok(())
@@ -1603,11 +1603,11 @@ fn canonical_directory_failure_drops_entry_quietly() -> Result<()> {
 }
 
 /// With `directory: canonical`, when every entry is dropped because its
-/// working directory cannot be resolved, the all-dropped ERROR fires.
+/// working directory cannot be resolved, the empty-database warning fires.
 // Requirements: output-path-format, output-json-compilation-database
 #[test]
 #[cfg(target_family = "unix")]
-fn canonical_directory_failure_for_all_entries_emits_error_summary() -> Result<()> {
+fn canonical_directory_failure_for_all_entries_emits_one_warning() -> Result<()> {
     use serde_json::json;
 
     let env = TestEnvironment::new("canonical_directory_all_dropped")?;
@@ -1638,7 +1638,7 @@ fn canonical_directory_failure_for_all_entries_emits_error_summary() -> Result<(
     let stderr = output.stderr();
     assert!(
         stderr.contains("Compilation database is empty"),
-        "expected ERROR summary line when every entry is dropped; got:\n{stderr}"
+        "expected a warning when every entry is dropped; got:\n{stderr}"
     );
 
     Ok(())

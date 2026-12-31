@@ -33,7 +33,10 @@ use std::{fs, io, path};
 /// The file handle goes to the writer of the content, which is consumed by its write. So the
 /// handle is closed before the commit or the rollback, as Windows can not rename or remove an
 /// open file.
-pub struct AtomicFile(Option<Staged>);
+pub struct AtomicFile {
+    staged: Option<Staged>,
+    warning: Option<String>,
+}
 
 struct Staged {
     temp_path: path::PathBuf,
@@ -72,7 +75,7 @@ impl AtomicFile {
             match opened {
                 Ok(file) => {
                     let staged = Staged { temp_path, final_path: final_path.to_path_buf() };
-                    return Ok((Self(Some(staged)), file));
+                    return Ok((Self { staged: Some(staged), warning: None }, file));
                 }
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists && attempts < CREATE_RETRIES => {
                     attempts += 1;
@@ -84,7 +87,14 @@ impl AtomicFile {
 
     /// An output with nothing to commit: a stream, or a file written in place.
     pub(crate) fn none() -> Self {
-        Self(None)
+        Self { staged: None, warning: None }
+    }
+
+    /// Prints `warning` once the output is published. A run that rolls back
+    /// has its own message, so the warning goes away with the file.
+    pub(crate) fn warning(mut self, warning: Option<String>) -> Self {
+        self.warning = warning;
+        self
     }
 
     /// Publishes the content by renaming the temporary file to the final path.
@@ -92,15 +102,17 @@ impl AtomicFile {
     /// When the rename fails, the error references the final path (the likely cause), and the
     /// temporary file is kept for debugging.
     pub(crate) fn commit(mut self) -> Result<(), WriterError> {
-        let Some(Staged { temp_path, final_path }) = self.0.take() else {
-            return Ok(());
-        };
-        intercept_supervisor::cleanup::untrack(&temp_path, || fs::rename(&temp_path, &final_path)).map_err(
-            |err| {
-                log::warn!("Kept the temporary file for debugging: {}", temp_path.display());
-                WriterError::Io(final_path, SerializationError::Io(err))
-            },
-        )
+        if let Some(Staged { temp_path, final_path }) = self.staged.take() {
+            intercept_supervisor::cleanup::untrack(&temp_path, || fs::rename(&temp_path, &final_path))
+                .map_err(|err| {
+                    log::warn!("Kept the temporary file for debugging: {}", temp_path.display());
+                    WriterError::Io(final_path, SerializationError::Io(err))
+                })?;
+        }
+        if let Some(warning) = self.warning.take() {
+            log::warn!("{warning}");
+        }
+        Ok(())
     }
 }
 
@@ -114,7 +126,7 @@ fn random() -> u64 {
 
 impl Drop for AtomicFile {
     fn drop(&mut self) {
-        if let Some(staged) = self.0.take() {
+        if let Some(staged) = self.staged.take() {
             intercept_supervisor::cleanup::untrack(&staged.temp_path, || {
                 let _ = fs::remove_file(&staged.temp_path);
             });
