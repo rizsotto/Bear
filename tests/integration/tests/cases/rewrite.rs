@@ -359,8 +359,7 @@ fn a_written_command_is_read_back_as_the_same_arguments() -> Result<()> {
     let arguments = ["gcc", r"-IC:\my dir\inc\", r#"-DNAME="a b""#, "-c", "a.c"];
     let entry = json!({ "directory": directory(&env), "file": "a.c", "arguments": arguments });
     write_database(&env, "db.json", std::slice::from_ref(&entry))?;
-    let config =
-        env.create_config("schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: command\n")?;
+    let config = env.create_config("schema: 5\nentry:\n  arguments:\n    write_as: command\n")?;
     let config = config.to_str().unwrap();
 
     env.run_bear_success(&["--config", config, VERB, "-i", "db.json", "-o", "command.json"])?;

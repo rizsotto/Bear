@@ -30,7 +30,7 @@ pub struct UnresolvedDirectory {
 /// The format configuration is given at construction and applies to every
 /// entry.
 pub struct EntryConverter {
-    fields: config::Fields,
+    entry: config::Entry,
     directory_resolver: ResolveFn,
     file_resolver: ResolveFn,
 }
@@ -38,22 +38,15 @@ pub struct EntryConverter {
 impl EntryConverter {
     /// Creates a new EntryConverter with the specified entry configuration.
     pub fn new(entry: config::Entry) -> Self {
-        Self::from_resolvers(
-            entry.fields,
-            resolver_for(entry.paths.directory),
-            resolver_for(entry.paths.file),
-        )
+        let (directory, file) = (resolver_for(entry.directory.path), resolver_for(entry.file.path));
+        Self::from_resolvers(entry, directory, file)
     }
 
     /// Constructs the converter from raw resolver functions. Production code
     /// goes through `new`; tests use this directly to inject deterministic
     /// resolvers without touching the filesystem.
-    fn from_resolvers(
-        fields: config::Fields,
-        directory_resolver: ResolveFn,
-        file_resolver: ResolveFn,
-    ) -> Self {
-        Self { fields, directory_resolver, file_resolver }
+    fn from_resolvers(entry: config::Entry, directory_resolver: ResolveFn, file_resolver: ResolveFn) -> Self {
+        Self { entry, directory_resolver, file_resolver }
     }
 
     /// Converts a recognized call into compilation database entries.
@@ -113,7 +106,7 @@ impl EntryConverter {
         let formatted_source_file = self.format_file(formatted_directory, source);
         let command_args = self.build_command_args(arguments, formatted_directory);
 
-        if self.fields.arguments.write_as == config::WriteAs::Arguments {
+        if self.entry.arguments.write_as == config::WriteAs::Arguments {
             Entry::with_arguments(
                 formatted_source_file,
                 command_args,
@@ -135,7 +128,7 @@ impl EntryConverter {
     /// Returns the step's output, or `None` when the output field is off or
     /// the step has no output.
     fn format_output_file(&self, formatted_directory: &Path, output: Option<&Path>) -> Option<PathBuf> {
-        if !self.fields.output {
+        if !self.entry.output.include {
             return None;
         }
 
@@ -195,7 +188,7 @@ mod argv_regression;
 mod tests {
     use super::super::path_format::FormatError;
     use super::*;
-    use crate::config::{ArgumentsFields, Fields, PathResolver, Paths, WriteAs};
+    use crate::config::{ArgumentsFields, OutputField, PathField, PathResolver, WriteAs};
     use semantic::testing::Item;
     use semantic::{CompilerPass, FileType, PassEffect, Recognized};
     use std::ffi::OsStr;
@@ -217,13 +210,13 @@ mod tests {
         }
     }
 
-    fn fields(array: bool, output: bool) -> Fields {
+    fn format_of(array: bool, output: bool) -> config::Entry {
         let write_as = if array { WriteAs::Arguments } else { WriteAs::Command };
-        Fields { arguments: ArgumentsFields { write_as, ..ArgumentsFields::default() }, output }
-    }
-
-    fn format_with(fields: Fields) -> config::Entry {
-        config::Entry { paths: Paths::default(), fields }
+        config::Entry {
+            arguments: ArgumentsFields { write_as, ..Default::default() },
+            output: OutputField { include: output },
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -241,7 +234,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(Fields::default());
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -270,7 +263,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(Fields::default());
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -302,7 +295,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(Fields::default());
+            let format = config::Entry::default();
             EntryConverter::new(format)
         };
 
@@ -326,7 +319,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(fields(false, true));
+            let format = format_of(false, true);
             EntryConverter::new(format)
         };
 
@@ -355,7 +348,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -386,7 +379,7 @@ mod tests {
         );
 
         let sut = {
-            let format = format_with(fields(true, true));
+            let format = format_of(true, true);
             EntryConverter::new(format)
         };
 
@@ -400,7 +393,7 @@ mod tests {
     fn test_converted_entry_passes_validation() {
         // An entry from the converter passes `Entry::validate`.
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -421,7 +414,11 @@ mod tests {
 
     #[test]
     fn test_directory_format_failure_yields_no_entries() {
-        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_always_fails, resolver_identity);
+        let sut = EntryConverter::from_resolvers(
+            config::Entry::default(),
+            resolver_always_fails,
+            resolver_identity,
+        );
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -434,7 +431,11 @@ mod tests {
 
     #[test]
     fn test_file_format_failure_falls_back_to_original_path() {
-        let sut = EntryConverter::from_resolvers(Fields::default(), resolver_identity, resolver_always_fails);
+        let sut = EntryConverter::from_resolvers(
+            config::Entry::default(),
+            resolver_identity,
+            resolver_always_fails,
+        );
         let cmd = Recognized::from_strings(
             "/home/user",
             "/usr/bin/gcc",
@@ -450,7 +451,7 @@ mod tests {
     #[test]
     fn test_output_format_failure_falls_back_only_for_output() {
         let sut = EntryConverter::from_resolvers(
-            fields(true, true),
+            format_of(true, true),
             resolver_identity,
             resolver_fail_for_object_files,
         );
@@ -607,7 +608,7 @@ mod tests {
     #[test]
     fn test_compile_and_link_filters_linking_flags() {
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -769,7 +770,7 @@ mod tests {
     #[test]
     fn test_directory_source_and_output_paths_are_formatted() {
         let sut = {
-            let format = format_with(fields(true, true));
+            let format = format_of(true, true);
             EntryConverter::new(format)
         };
 
@@ -880,12 +881,9 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths {
-                    directory: PathResolver::Absolute,
-                    file: PathResolver::Absolute,
-                    remap: vec![],
-                },
-                fields: Fields::default(),
+                directory: PathField { path: PathResolver::Absolute },
+                file: PathField { path: PathResolver::Absolute },
+                ..Default::default()
             };
             EntryConverter::new(format)
         };
@@ -928,12 +926,9 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths {
-                    directory: PathResolver::Canonical,
-                    file: PathResolver::Canonical,
-                    remap: vec![],
-                },
-                fields: Fields::default(),
+                directory: PathField { path: PathResolver::Canonical },
+                file: PathField { path: PathResolver::Canonical },
+                ..Default::default()
             };
             EntryConverter::new(format)
         };
@@ -969,12 +964,9 @@ mod tests {
 
         let sut = {
             let format = config::Entry {
-                paths: Paths {
-                    directory: PathResolver::Absolute,
-                    file: PathResolver::Relative,
-                    remap: vec![],
-                },
-                fields: Fields::default(),
+                directory: PathField { path: PathResolver::Absolute },
+                file: PathField { path: PathResolver::Relative },
+                ..Default::default()
             };
             EntryConverter::new(format)
         };
@@ -1017,7 +1009,7 @@ mod tests {
     #[test]
     fn test_combined_sources_produce_single_entry() {
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -1057,7 +1049,7 @@ mod tests {
         // a combined entry serializes its single command (with every source) when
         // write_as is command.
         let sut = {
-            let format = format_with(fields(false, false));
+            let format = format_of(false, false);
             EntryConverter::new(format)
         };
 
@@ -1088,7 +1080,7 @@ mod tests {
     #[test]
     fn test_combined_sources_strip_link_only_flags() {
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -1202,7 +1194,7 @@ mod tests {
     #[test]
     fn test_per_source_full_produces_one_entry_per_source_with_full_arguments() {
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 
@@ -1253,7 +1245,7 @@ mod tests {
     #[test]
     fn test_per_source_full_strips_link_only_flags() {
         let sut = {
-            let format = format_with(fields(true, false));
+            let format = format_of(true, false);
             EntryConverter::new(format)
         };
 

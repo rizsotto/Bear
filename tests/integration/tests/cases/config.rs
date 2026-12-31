@@ -34,9 +34,10 @@ filter:
   missing_sources: drop
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
 
     let config_path = env.test_dir().join("config.yaml");
@@ -525,9 +526,10 @@ filter:
     exclude: ["{root}/src/test"]
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#
     );
     let config_path = env.test_dir().join("config.yaml");
@@ -597,9 +599,10 @@ filter:
     exclude: ["moc_*.cpp"]
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -661,9 +664,10 @@ filter:
     exclude: ["{}"]
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#,
         root.join("a.c").to_str().unwrap()
     );
@@ -716,9 +720,10 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -768,9 +773,10 @@ headers:
   from: siblings
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -834,9 +840,10 @@ headers:
   from: dependency-files
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -908,9 +915,10 @@ headers:
   from: siblings
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -974,9 +982,10 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1025,9 +1034,10 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: absolute
-    file: absolute
+  directory:
+    path: absolute
+  file:
+    path: absolute
 
 filter:
   missing_sources: drop
@@ -1099,9 +1109,10 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: canonical
-    file: canonical
+  directory:
+    path: canonical
+  file:
+    path: canonical
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1160,9 +1171,10 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: absolute
-    file: relative
+  directory:
+    path: absolute
+  file:
+    path: relative
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1219,13 +1231,14 @@ fn output_field_follows_file_path_format() -> Result<()> {
 schema: 5
 
 entry:
-  paths:
-    directory: absolute
-    file: relative
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: absolute
+  file:
+    path: relative
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1286,9 +1299,10 @@ fn canonical_file_format_falls_back_for_missing_source() -> Result<()> {
 schema: 5
 
 entry:
-  paths:
-    directory: canonical
-    file: canonical
+  directory:
+    path: canonical
+  file:
+    path: canonical
 
 filter:
   missing_sources: keep
@@ -1338,8 +1352,8 @@ fn absolute_directory_format_resolves_a_relative_working_directory_once() -> Res
 schema: 5
 
 entry:
-  paths:
-    directory: absolute
+  directory:
+    path: absolute
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1390,8 +1404,9 @@ fn relative_directory_format_is_rejected() -> Result<()> {
             ("events.json", &event.to_string()),
             ("main.c", "int main() { return 0; }"),
         ])?;
-        let config =
-            format!("schema: 5\n\nentry:\n  paths:\n    directory: relative\n    file: {file_format}\n");
+        let config = format!(
+            "schema: 5\n\nentry:\n  directory:\n    path: relative\n  file:\n    path: {file_format}\n"
+        );
         let config_path = env.test_dir().join("config.yaml");
         std::fs::write(&config_path, config)?;
 
@@ -1406,7 +1421,7 @@ fn relative_directory_format_is_rejected() -> Result<()> {
         ])?;
 
         let stderr = result.stderr();
-        assert!(stderr.contains("entry.paths.directory"), "{case}: stderr was: {stderr}");
+        assert!(stderr.contains("entry.directory.path"), "{case}: stderr was: {stderr}");
         assert!(stderr.contains("absolute"), "{case}: stderr was: {stderr}");
         assert!(!env.file_exists("compile_commands.json"), "{case}: a database was written");
     }
@@ -1514,9 +1529,10 @@ fn canonical_directory_config(env: &TestEnvironment) -> Result<std::path::PathBu
 schema: 5
 
 entry:
-  paths:
-    directory: canonical
-    file: as-is
+  directory:
+    path: canonical
+  file:
+    path: as-is
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -1893,10 +1909,10 @@ filter:
   duplicates: [file, output]
 
 entry:
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;
@@ -2475,10 +2491,7 @@ fn working_directory_config_wins_over_xdg_and_is_not_merged() -> Result<()> {
     let xdg = env.test_dir().join("xdg");
     write_at(&env.test_dir().join("bear.yml"), KEEP_MISSING)?;
     // Only the XDG file asks for the array-less `command` form.
-    write_at(
-        &xdg.join("bear.yml"),
-        "schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: command\n",
-    )?;
+    write_at(&xdg.join("bear.yml"), "schema: 5\nentry:\n  arguments:\n    write_as: command\n")?;
 
     let result = run_parse_sh_isolated(&env, &[], Some(xdg.to_str().unwrap()))?;
 
@@ -2517,7 +2530,7 @@ fn direct_xdg_file_wins_over_bear_subdirectory() -> Result<()> {
     let xdg = env.test_dir().join("xdg");
     write_at(
         &xdg.join("bear.yml"),
-        "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  fields:\n    arguments:\n      write_as: command\n",
+        "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  arguments:\n    write_as: command\n",
     )?;
     write_at(&xdg.join("Bear").join("bear.yml"), KEEP_MISSING)?;
 
@@ -2548,7 +2561,8 @@ fn empty_xdg_config_home_counts_as_unset() -> Result<()> {
 /// A configuration that keeps missing sources and writes `command`, so the
 /// database shows which of two files was read.
 #[cfg(windows)]
-const KEEP_AS_COMMAND: &str = "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  fields:\n    arguments:\n      write_as: command\n";
+const KEEP_AS_COMMAND: &str =
+    "schema: 5\nfilter:\n  missing_sources: keep\nentry:\n  arguments:\n    write_as: command\n";
 
 // Requirements: cli-configuration-file
 #[test]

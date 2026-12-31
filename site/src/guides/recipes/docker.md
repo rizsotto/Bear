@@ -96,7 +96,8 @@ compile_commands.json](empty-compilation-database.md#wrapper-mode-the-build-neve
 
 By default Bear records `directory` and `file` exactly as the build used
 them, with no transformation
-([`entry.paths`](../../reference/configuration.md#entrypaths)). Inside
+([`entry.directory.path` and
+`entry.file.path`](../../reference/configuration.md#entrydirectory-and-entryfile)). Inside
 a container that path is almost always absolute under the container's
 own filesystem root, for example `/src/main.c`. clangd, clang-tidy, and
 similar tools normally run on the host, where `/src` does not exist; a

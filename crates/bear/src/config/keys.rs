@@ -61,27 +61,23 @@ pub(super) const ROOT: &[(&str, Node)] = &[
     (
         "entry",
         Node::Section(&[
+            ("directory", Node::Section(&[("path", Node::Enum(&["as-is", "absolute", "canonical"]))])),
+            ("file", Node::Section(&[("path", Node::Enum(&["as-is", "absolute", "canonical", "relative"]))])),
             (
-                "paths",
+                "arguments",
                 Node::Section(&[
-                    ("directory", Node::Enum(&["as-is", "absolute", "canonical"])),
-                    ("file", Node::Enum(&["as-is", "absolute", "canonical", "relative"])),
-                    ("remap", Node::Items(&[("from", Node::Text), ("to", Node::Text)], &["from", "to"])),
+                    ("write_as", Node::Enum(&["arguments", "command"])),
+                    ("from_response_files", BOOLEAN),
+                    ("from_environment", BOOLEAN),
                 ]),
             ),
+            ("output", Node::Section(&[("include", BOOLEAN)])),
             (
-                "fields",
-                Node::Section(&[
-                    (
-                        "arguments",
-                        Node::Section(&[
-                            ("write_as", Node::Enum(&["arguments", "command"])),
-                            ("from_response_files", BOOLEAN),
-                            ("from_environment", BOOLEAN),
-                        ]),
-                    ),
-                    ("output", BOOLEAN),
-                ]),
+                "paths",
+                Node::Section(&[(
+                    "remap",
+                    Node::Items(&[("from", Node::Text), ("to", Node::Text)], &["from", "to"]),
+                )]),
             ),
         ]),
     ),
@@ -124,8 +120,30 @@ pub(super) fn check_path(path: &str) -> Result<(), KeyError> {
     Ok(())
 }
 
+/// Removes the sections with nothing under them, so they mean the same as
+/// a section left out.
+pub(super) fn drop_null_sections(root: &mut Value) {
+    drop_nulls(root, ROOT);
+}
+
+fn drop_nulls(value: &mut Value, children: &[(&str, Node)]) {
+    let Value::Object(map) = value else {
+        return;
+    };
+    for (name, node) in children {
+        if let Node::Section(next) = node {
+            match map.get_mut(*name) {
+                Some(Value::Null) => {
+                    map.remove(*name);
+                }
+                Some(section) => drop_nulls(section, next),
+                None => {}
+            }
+        }
+    }
+}
+
 fn check_mapping(value: &Value, children: &[(&str, Node)], prefix: &str) -> Result<(), KeyError> {
-    // A section that is not a mapping is the typed struct's error to report.
     let Value::Object(map) = value else {
         return Ok(());
     };
@@ -166,7 +184,11 @@ fn check_node(value: &Value, node: &Node, key: &str) -> Result<(), KeyError> {
             Value::Null => Ok(()),
             _ => wrong("a list"),
         },
-        Node::Section(children) => check_mapping(value, children, key),
+        Node::Section(children) => match value {
+            Value::Object(_) => check_mapping(value, children, key),
+            Value::Null => Ok(()),
+            _ => wrong("a section with keys under it"),
+        },
         Node::Items(children, required) => match value {
             Value::Array(items) => items.iter().enumerate().try_for_each(|(i, item)| {
                 let item_key = format!("{key}[{i}]");
@@ -214,11 +236,7 @@ mod tests {
         let cases = [
             ("filter:\n  source: {}\n", "filter.source", Some("sources")),
             ("recognize:\n  - mach: a\n", "recognize[0].mach", Some("match")),
-            (
-                "entry:\n  fields:\n    arguments:\n      write: x\n",
-                "entry.fields.arguments.write",
-                Some("write_as"),
-            ),
+            ("entry:\n  arguments:\n    write: x\n", "entry.arguments.write", Some("write_as")),
             ("zzzzqqq: 1\n", "zzzzqqq", None),
         ];
 
@@ -248,8 +266,12 @@ mod tests {
     fn wrong_types_name_the_key_and_the_expected_type() {
         let cases = [
             ("filter:\n  tools:\n    exclude: nvcc\n", "filter.tools.exclude", "a list of strings"),
-            ("entry:\n  fields:\n    output: yes please\n", "entry.fields.output", "true or false"),
+            ("entry:\n  output:\n    include: yes please\n", "entry.output.include", "true or false"),
             ("base: [a]\n", "base", "a string"),
+            ("filter: []\n", "filter", "a section with keys under it"),
+            ("headers: [siblings]\n", "headers", "a section with keys under it"),
+            ("entry:\n  file: relative\n", "entry.file", "a section with keys under it"),
+            ("entry:\n  output: true\n", "entry.output", "a section with keys under it"),
         ];
 
         for (yaml, key, expected) in cases {
@@ -286,7 +308,7 @@ mod tests {
             "filter",
             "filter.sources",
             "filter.sources.exclude",
-            "entry.fields.arguments.write_as",
+            "entry.arguments.write_as",
             "recognize",
             "headers.from",
         ];

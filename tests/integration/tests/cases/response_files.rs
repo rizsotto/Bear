@@ -20,19 +20,19 @@ const SRC: &str = "int main() { return 0; }";
 /// Minimal config; `None` leaves response-file inlining unset.
 fn config(from_response_files: Option<bool>) -> String {
     let setting =
-        from_response_files.map(|on| format!("\n      from_response_files: {on}")).unwrap_or_default();
+        from_response_files.map(|on| format!("\n    from_response_files: {on}")).unwrap_or_default();
     format!(
         r#"
 schema: 5
 intercept:
   mode: preload
 entry:
-  paths:
-    directory: as-is
-    file: as-is
-  fields:
-    arguments:
-      from_environment: true{}
+  directory:
+    path: as-is
+  file:
+    path: as-is
+  arguments:
+    from_environment: true{}
 "#,
         setting
     )

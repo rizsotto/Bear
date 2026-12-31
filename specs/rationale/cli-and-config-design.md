@@ -60,6 +60,28 @@ No flag mirrors a config key. Options turned down:
 - Accepting `--set` in the run that lists the compilers. Rejected: that
   run reads no configuration, so the override would be ignored silently.
 
+### An entry's settings sit under its own fields
+
+The children of `entry` are the fields of a database entry: `directory`,
+`file`, `arguments`, `output`. A user thinks in those names, so the key
+for a field is where the user looks for it. Each one is a section, even
+with one key in it, so a later key is not a breaking change. `paths` is
+the one child that is not a field. It holds what applies to every path
+of the entry. Options turned down:
+
+- Grouping by kind of setting (`entry.paths` for formats, `entry.fields`
+  for the rest). Rejected: the groups are Bear's words, and the settings
+  of one field were in two places.
+- A plain value for a one-key field (`file: relative`, `output: true`).
+  Rejected: the same place would mean a format in one field and "write
+  it" in another, and a second key would break the file.
+- `remap` next to the fields (`entry.remap`). Rejected: the other
+  children are nouns, and `paths` says what the rules act on.
+- Remap rules per field (`entry.file.remap`). Rejected: the fields and
+  the paths in the arguments live in one tree and move together. It
+  would also need a rule for which list wins, and for which one the
+  argument paths follow. Revisit if a user has a case.
+
 ### Files are never merged
 
 Bear reads one file: the one named with `-c`, else the first one found

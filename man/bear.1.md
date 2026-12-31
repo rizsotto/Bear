@@ -255,9 +255,9 @@ this machine.
 
 : The settings that read this machine's files are rejected at startup,
 and the error names the setting and the configuration file:
-`entry.paths.directory: canonical`, `entry.paths.file: canonical`,
-a `headers` section, and `entry.fields.arguments.from_response_files:
-true`. Leaving `entry.fields.arguments.from_response_files` unset is fine: it
+`entry.directory.path: canonical`, `entry.file.path: canonical`,
+a `headers` section, and `entry.arguments.from_response_files:
+true`. Leaving `entry.arguments.from_response_files` unset is fine: it
 runs with inlining off under this option. A configuration file found
 automatically applies as usual, so if it has one of these settings, pass
 `--config` with another file.
@@ -604,7 +604,7 @@ Bear prefers it over `command` because it avoids shell-escaping issues.
 **command**
 : The compilation command as a single string, quoted with POSIX
 shell rules, or the Windows command-line rules on Windows (written
-instead of `arguments` when `entry.fields.arguments.write_as` is
+instead of `arguments` when `entry.arguments.write_as` is
 `command`).
 
 **output**
@@ -612,8 +612,8 @@ instead of `arguments` when `entry.fields.arguments.write_as` is
 
 By default Bear does not transform paths: each entry records them as
 they appeared in the intercepted invocation, so `file` and `output` are
-often relative to `directory`. Use `entry.paths` in the configuration
-to normalize them.
+often relative to `directory`. Use `entry.directory.path` and
+`entry.file.path` in the configuration to normalize them.
 
 Two compilers produce an entry shape worth knowing about:
 
@@ -663,18 +663,20 @@ filter:
   duplicates: [directory, file]   # default
   missing_sources: drop           # default
 entry:
+  directory:
+    path: canonical             # default: as-is
+  file:
+    path: canonical             # default: as-is
+  arguments:
+    write_as: arguments         # default
+    from_response_files: true   # default: true, false with --no-local-lookups
+    from_environment: true      # default
+  output:
+    include: true               # default
   paths:
-    directory: canonical          # default: as-is
-    file: canonical               # default: as-is
-    remap:                        # default: none
+    remap:                      # default: none
       - from: /src
         to: .
-  fields:
-    arguments:
-      write_as: arguments         # default
-      from_response_files: true   # default: true, false with --no-local-lookups
-      from_environment: true      # default
-    output: true                  # default
 headers:
   from: siblings
 ```
@@ -831,7 +833,8 @@ and bare names are allowed in the exclude list only. They run after the
 paths, drop a file the paths kept, and no include rule brings it back.
 Matching is case-sensitive on every platform and does not touch the file
 system: symlinks are not resolved. Paths are compared after
-`entry.paths` formatting and before remapping. An empty item, a
+`entry.directory.path` and `entry.file.path` formatting and before
+remapping. An empty item, a
 malformed pattern, a pattern or a name in the include list, or the same
 path in both lists is an error. A relative path, and a
 relative pattern with a `/`, starts from the directory of the file, or
@@ -862,11 +865,31 @@ this key says.
 
 The shape of each entry.
 
-- **paths.directory**, **paths.file**: How to format these fields'
-paths: `as-is` (default, no transformation), `canonical` (resolve
+- **directory.path**, **file.path**: How to format the path in these
+fields: `as-is` (default, no transformation), `canonical` (resolve
 symlinks; requires the path to exist), `absolute`, or `relative`
-(`paths.file` only, relative to the `directory` field). The `canonical`
+(`file.path` only, relative to the `directory` field). The `canonical`
 format is rejected with `--no-local-lookups`.
+- **arguments.write_as**: `arguments` (default) writes the
+`arguments` array. `command` writes the `command` string, for consumers
+that read only that field.
+- **arguments.from_response_files**: Replace `@file`
+response-file references with the file's tokenized contents (resolved
+relative to the compilation's working directory, expanded recursively,
+using the compiler's quoting convention). Enabled by default. With
+`--no-local-lookups` it is always off, and an explicit `true` is an
+error. When off, an `@file` argument is recorded verbatim. A missing or
+unreadable file is left literal with a warning. Some build tools delete
+the file once the compile is done (Ninja does), so a later
+`bear rewrite` run may find it gone.
+- **arguments.from_environment**: Fold compiler environment
+variables that act as implicit flags into the arguments. GCC/Clang
+header-search paths (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
+`OBJC_INCLUDE_PATH`) become include flags, and MSVC's `CL` / `_CL_`
+become leading / trailing options. Enabled by default; set to `false` to
+record only the command-line flags. (Unrelated to the `CC="gcc -std=c11"`
+convention handled during interception; see TROUBLESHOOTING.)
+- **output.include**: Write the `output` field. Enabled by default.
 - **paths.remap**: A list of rules, each with `from` and `to`, both
 required. A path under `from` moves under `to`, so a database recorded
 in a container resolves on the host. Without rules, no path changes.
@@ -888,26 +911,6 @@ is an error with rules set: the old entries carry paths from the other
 side, and the checks would drop them. Use `--overwrite`, or capture
 without rules and run `bear rewrite --no-local-lookups` on the host (see
 EXAMPLES).
-- **fields.arguments.write_as**: `arguments` (default) writes the
-`arguments` array. `command` writes the `command` string, for consumers
-that read only that field.
-- **fields.arguments.from_response_files**: Replace `@file`
-response-file references with the file's tokenized contents (resolved
-relative to the compilation's working directory, expanded recursively,
-using the compiler's quoting convention). Enabled by default. With
-`--no-local-lookups` it is always off, and an explicit `true` is an
-error. When off, an `@file` argument is recorded verbatim. A missing or
-unreadable file is left literal with a warning. Some build tools delete
-the file once the compile is done (Ninja does), so a later
-`bear rewrite` run may find it gone.
-- **fields.arguments.from_environment**: Fold compiler environment
-variables that act as implicit flags into the arguments. GCC/Clang
-header-search paths (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
-`OBJC_INCLUDE_PATH`) become include flags, and MSVC's `CL` / `_CL_`
-become leading / trailing options. Enabled by default; set to `false` to
-record only the command-line flags. (Unrelated to the `CC="gcc -std=c11"`
-convention handled during interception; see TROUBLESHOOTING.)
-- **fields.output**: Write the `output` field. Enabled by default.
 
 ## headers
 
@@ -1262,7 +1265,7 @@ commands.
 
 vala-language-server reads the `command` field and ignores the
 `arguments` array; build the database with
-`entry.fields.arguments.write_as: command`. In a mixed C/Vala project,
+`entry.arguments.write_as: command`. In a mixed C/Vala project,
 clangd also indexes the `valac` entries and emits unknown-argument
 noise on them; suppress it with a `.clangd` file:
 

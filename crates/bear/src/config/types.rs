@@ -237,19 +237,30 @@ pub enum OutputFields {
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     #[serde(default)]
-    pub paths: Paths,
+    pub directory: PathField,
     #[serde(default)]
-    pub fields: Fields,
+    pub file: PathField,
+    #[serde(default)]
+    pub arguments: ArgumentsFields,
+    #[serde(default)]
+    pub output: OutputField,
+    #[serde(default)]
+    pub paths: Paths,
 }
 
-/// Format configuration of paths in the JSON compilation database.
+/// An entry field that holds a path.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathField {
+    /// How the path is formatted.
+    #[serde(default)]
+    pub path: PathResolver,
+}
+
+/// Settings that apply to every path of an entry.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Paths {
-    #[serde(default)]
-    pub directory: PathResolver,
-    #[serde(default)]
-    pub file: PathResolver,
     /// Prefix rules that move the paths of an entry. No rule, no change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remap: Vec<Remap>,
@@ -284,20 +295,18 @@ pub enum PathResolver {
     Absolute,
 }
 
-/// Which fields an entry carries and how its arguments are written.
+/// The `output` field of an entry.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Fields {
-    #[serde(default)]
-    pub arguments: ArgumentsFields,
-    /// Write the `output` field. Enabled by default.
+pub struct OutputField {
+    /// Write the field. Enabled by default.
     #[serde(default = "default_enabled")]
-    pub output: bool,
+    pub include: bool,
 }
 
-impl Default for Fields {
+impl Default for OutputField {
     fn default() -> Self {
-        Self { arguments: ArgumentsFields::default(), output: true }
+        Self { include: true }
     }
 }
 

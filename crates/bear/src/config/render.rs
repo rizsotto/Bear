@@ -26,10 +26,10 @@ schema: 5
 # intercept:
 #   mode: {mode}                  # default on Linux/BSD; wrapper on macOS/Windows
 # entry:
-#   paths: {{directory: as-is, file: as-is}}
-#   fields:
-#     arguments: {{write_as: arguments, from_environment: true}}
-#     output: true
+#   directory: {{path: as-is}}
+#   file: {{path: as-is}}
+#   arguments: {{write_as: arguments, from_environment: true}}
+#   output: {{include: true}}
 #
 # Teach Bear a tool (built-in recognition only, until written):
 # recognize:
@@ -43,10 +43,8 @@ schema: 5
 # intercept:
 #   socket: {{dir: /run/build, access: owner}}  # default: a private directory (see the man page)
 # entry:
-#   paths:
-#     remap: [{{from: /src, to: .}}]
-#   fields:
-#     arguments: {{from_response_files: true}}  # unset: on, except for input from another machine
+#   arguments: {{from_response_files: true}}  # unset: on, except for input from another machine
+#   paths: {{remap: [{{from: /src, to: .}}]}}
 # headers:
 #   from: siblings                 # siblings | dependency-files
 "
@@ -124,8 +122,8 @@ fn item(
 /// What the line of a key says when the key has no value.
 fn off_line(name: &str, path: &str, indent: &str, out: &mut Vec<String>) {
     match path {
-        "recognize" | "entry.paths.remap" => out.push(format!("{indent}# {name}: none")),
-        "entry.fields.arguments.from_response_files" => {
+        "recognize" => out.push(format!("{indent}# {name}: none")),
+        "entry.arguments.from_response_files" => {
             out.push(format!("{indent}# {name}: default (on, except for input from another machine)"))
         }
         // The section line says it; `base` has nothing to say.
@@ -345,7 +343,7 @@ mod tests {
     fn test_effective_marks_every_default_and_shows_the_off_lists() {
         let (main, origins, _dir) = load_with("schema: 5\n", &[]);
         let expected = format!(
-            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  paths:\n    directory: as-is               # default\n    file: as-is                    # default\n    # remap: none\n  fields:\n    arguments:\n      write_as: arguments          # default\n      # from_response_files: default (on, except for input from another machine)\n      from_environment: true       # default\n    output: true                   # default\n# headers: off",
+            "schema: 5\nintercept:\n  mode: {mode}                    # default\n  # socket: default\n# recognize: none\nfilter:\n  # tools: none\n  # sources: none\n  duplicates: [directory, file]    # default\n  missing_sources: drop            # default\nentry:\n  directory:\n    path: as-is                    # default\n  file:\n    path: as-is                    # default\n  arguments:\n    write_as: arguments            # default\n    # from_response_files: default (on, except for input from another machine)\n    from_environment: true         # default\n  output:\n    include: true                  # default\n  # paths: none\n# headers: off",
             mode = mode_word()
         );
 
@@ -424,7 +422,7 @@ mod tests {
         let result = effective(&main, &origins);
 
         assert!(result.contains("    remap:\n      - {from: "), "{result}");
-        assert!(!result.contains("# remap: none"), "{result}");
+        assert!(!result.contains("# paths: none"), "{result}");
         let (reread, _, _dir) = load_with(&result, &[]);
         assert_eq!(reread, main);
     }
@@ -454,7 +452,7 @@ mod tests {
              recognize:\n  - {{match: my-gcc.sh, as: gcc}}\n  - {{match: \"xtensa-*-elf-gcc\", as: gcc}}\n\
              filter:\n  tools: {{exclude: [nvcc]}}\n  sources:\n    include: [./src]\n    exclude: [\"moc_*.cpp\", third_party]\n\
              \x20 duplicates: [file, arguments]\n  missing_sources: keep\n\
-             entry:\n  paths: {{directory: canonical, file: relative}}\n  fields:\n    arguments: {{write_as: command, from_response_files: false, from_environment: false}}\n    output: false\n\
+             entry:\n  directory: {{path: canonical}}\n  file: {{path: relative}}\n  arguments: {{write_as: command, from_response_files: false, from_environment: false}}\n  output: {{include: false}}\n\
              headers:\n  from: dependency-files\n"
         );
         let (main, origins, _dir) = load_with(&file, &[("filter.missing_sources", "drop")]);
@@ -469,14 +467,13 @@ mod tests {
     #[test]
     fn test_effective_shows_an_unset_response_file_setting_as_a_comment() {
         let (main, origins, _dir) = load_with("schema: 5\n", &[]);
-        assert_eq!(main.entry.fields.arguments.from_response_files, None);
+        assert_eq!(main.entry.arguments.from_response_files, None);
 
         let result = effective(&main, &origins);
 
         assert!(
-            result.contains(
-                "      # from_response_files: default (on, except for input from another machine)\n"
-            ),
+            result
+                .contains("    # from_response_files: default (on, except for input from another machine)\n"),
             "{result}"
         );
         let (reread, _, _dir) = load_with(&result, &[]);

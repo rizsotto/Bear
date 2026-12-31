@@ -37,7 +37,7 @@ such as `-gencode`, `--generate-code`, `-Xcompiler`, `-Xptxas`, and
 so an entry recorded straight from an `nvcc` invocation can make clangd
 or clang-tidy reject the command line outright when they try to parse a
 `.cu` file with it. Bear itself has no option to filter or rewrite
-individual flags in a recorded entry; `entry.fields.arguments` in the
+individual flags in a recorded entry; `entry.arguments` in the
 [`bear(1)` man page][manpage] only covers `@file` expansion and a couple
 of environment-variable foldings, and `filter.sources` only decides which files
 get an entry, not what their recorded arguments contain.

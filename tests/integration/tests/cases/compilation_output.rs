@@ -1063,13 +1063,14 @@ intercept:
   mode: preload
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: as-is
+  file:
+    path: as-is
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
     let config_path = env.test_dir().join("config.yaml");
     std::fs::write(&config_path, config)?;

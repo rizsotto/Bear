@@ -459,7 +459,6 @@ mod tests {
             entry: config::Entry {
                 paths: config::Paths {
                     remap: vec![config::Remap { from: from.to_path_buf(), to: to.to_path_buf() }],
-                    ..Default::default()
                 },
                 ..Default::default()
             },

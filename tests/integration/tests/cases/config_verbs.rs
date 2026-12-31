@@ -261,11 +261,11 @@ fn show_prints_the_remap_rules_or_says_there_are_none() -> Result<()> {
 
     let with = run_in(&env, env.test_dir(), &["config", "show"])?;
 
-    assert!(text(&without.stdout).contains("    # remap: none\n"), "stdout: {}", text(&without.stdout));
+    assert!(text(&without.stdout).contains("  # paths: none\n"), "stdout: {}", text(&without.stdout));
     let stdout = text(&with.stdout);
     assert!(with.status.success(), "stderr: {}", text(&with.stderr));
     assert!(stdout.contains("    remap:\n      - {from: "), "stdout: {stdout}");
-    assert!(!stdout.contains("# remap: none"), "stdout: {stdout}");
+    assert!(!stdout.contains("# paths: none"), "stdout: {stdout}");
     Ok(())
 }
 
@@ -276,6 +276,6 @@ fn init_names_the_remap_key() -> Result<()> {
 
     let result = env.run_bear_success(&["config", "init"])?;
 
-    assert!(result.stdout().contains("#     remap: [{from: /src, to: .}]"), "{}", result.stdout());
+    assert!(result.stdout().contains("#   paths: {remap: [{from: /src, to: .}]}"), "{}", result.stdout());
     Ok(())
 }

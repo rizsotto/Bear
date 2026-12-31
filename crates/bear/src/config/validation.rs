@@ -59,9 +59,18 @@ pub enum ValidationError {
 }
 
 impl ValidationError {
-    /// The configuration key the error is about, so a diagnostic can name
-    /// where its value came from.
-    pub(super) fn key(&self) -> String {
+    /// The configuration keys the error is about, so a diagnostic can name
+    /// where their values came from.
+    pub(super) fn keys(&self) -> Vec<String> {
+        match self {
+            Self::PathFormatError { .. } => {
+                vec!["entry.directory.path".to_string(), "entry.file.path".to_string()]
+            }
+            _ => vec![self.key()],
+        }
+    }
+
+    fn key(&self) -> String {
         let text = |what: &str| what.split(':').next().unwrap_or_default().to_string();
         match self {
             Self::EmptyString { field } => field.clone(),
@@ -78,7 +87,7 @@ impl ValidationError {
             Self::EmptyDuplicates | Self::CommandAndArguments => "filter.duplicates".to_string(),
             Self::HeadersWithoutFrom => "headers".to_string(),
             Self::SocketUnsupported | Self::SocketDirNotAbsolute { .. } => "intercept.socket".to_string(),
-            Self::PathFormatError { .. } => "entry.paths".to_string(),
+            Self::PathFormatError { .. } => "entry".to_string(),
             Self::Multiple { .. } => String::new(),
         }
     }
@@ -152,7 +161,7 @@ fn validate_main(config: &Main, starts: Starts) -> Result<(), ValidationError> {
     extend_with(&mut errors, check_remap(&config.entry.paths.remap, starts));
     extend_with(&mut errors, check_socket(&config.intercept, cfg!(unix)));
     extend_with(&mut errors, check_duplicates(&config.filter.duplicates));
-    extend_with(&mut errors, Paths::validate(&config.entry.paths));
+    extend_with(&mut errors, Entry::validate(&config.entry));
     if matches!(config.headers, Some(Headers { from: None })) {
         errors.push(ValidationError::HeadersWithoutFrom);
     }
@@ -310,12 +319,12 @@ fn check_duplicates(fields: &[OutputFields]) -> Result<(), ValidationError> {
 /// Used when the input comes from another machine.
 fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
     let settings = [
-        ("entry.paths.directory: canonical", config.entry.paths.directory == PathResolver::Canonical),
-        ("entry.paths.file: canonical", config.entry.paths.file == PathResolver::Canonical),
+        ("entry.directory.path: canonical", config.entry.directory.path == PathResolver::Canonical),
+        ("entry.file.path: canonical", config.entry.file.path == PathResolver::Canonical),
         ("headers.from", config.headers.is_some()),
         (
-            "entry.fields.arguments.from_response_files: true",
-            config.entry.fields.arguments.from_response_files == Some(true),
+            "entry.arguments.from_response_files: true",
+            config.entry.arguments.from_response_files == Some(true),
         ),
     ];
     let errors = settings
@@ -326,7 +335,7 @@ fn reject_local_file_settings(config: &Main) -> Result<(), ValidationError> {
     collapse(errors)
 }
 
-impl Validator<Paths> for Paths {
+impl Validator<Entry> for Entry {
     type Error = ValidationError;
 
     /// Validates the path format configuration according to the rules:
@@ -334,12 +343,12 @@ impl Validator<Paths> for Paths {
     /// - When directory is canonical, file can't be absolute
     /// - When directory is absolute, file can't be canonical
     /// - When directory is as-is, file must be as-is too
-    fn validate(config: &Paths) -> Result<(), Self::Error> {
+    fn validate(config: &Entry) -> Result<(), Self::Error> {
         use PathResolver::*;
 
-        match (&config.directory, &config.file) {
+        match (&config.directory.path, &config.file.path) {
             (Relative, _) => Err(ValidationError::PathFormatError {
-                message: "The relative format is not supported for entry.paths.directory; use absolute",
+                message: "The relative format is not supported for entry.directory.path; use absolute",
             }),
             (Canonical, Absolute) => Err(ValidationError::PathFormatError {
                 message: "When directory is canonical, file can't be absolute",
@@ -478,13 +487,13 @@ mod tests {
             ("defaults", Main::default(), vec![]),
             (
                 "canonical directory",
-                with(|c| c.entry.paths.directory = PathResolver::Canonical),
-                vec!["entry.paths.directory"],
+                with(|c| c.entry.directory.path = PathResolver::Canonical),
+                vec!["entry.directory.path"],
             ),
             (
                 "canonical file",
-                with(|c| c.entry.paths.file = PathResolver::Canonical),
-                vec!["entry.paths.file"],
+                with(|c| c.entry.file.path = PathResolver::Canonical),
+                vec!["entry.file.path"],
             ),
             (
                 "headers",
@@ -493,22 +502,18 @@ mod tests {
             ),
             (
                 "response files",
-                with(|c| c.entry.fields.arguments.from_response_files = Some(true)),
-                vec!["entry.fields.arguments.from_response_files"],
+                with(|c| c.entry.arguments.from_response_files = Some(true)),
+                vec!["entry.arguments.from_response_files"],
             ),
-            ("response files unset", with(|c| c.entry.fields.arguments.from_response_files = None), vec![]),
-            (
-                "response files off",
-                with(|c| c.entry.fields.arguments.from_response_files = Some(false)),
-                vec![],
-            ),
+            ("response files unset", with(|c| c.entry.arguments.from_response_files = None), vec![]),
+            ("response files off", with(|c| c.entry.arguments.from_response_files = Some(false)), vec![]),
             (
                 "several",
                 with(|c| {
                     c.headers = Some(Headers { from: Some(HeaderStrategy::Siblings) });
-                    c.entry.fields.arguments.from_response_files = Some(true);
+                    c.entry.arguments.from_response_files = Some(true);
                 }),
-                vec!["headers", "entry.fields.arguments.from_response_files"],
+                vec!["headers", "entry.arguments.from_response_files"],
             ),
         ];
 
@@ -699,17 +704,25 @@ mod tests {
         }
     }
 
+    fn formats(directory: PathResolver, file: PathResolver) -> Entry {
+        Entry {
+            directory: PathField { path: directory },
+            file: PathField { path: file },
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn test_validate_paths_success() {
         let valid_configs = vec![
-            Paths { directory: PathResolver::AsIs, file: PathResolver::AsIs, remap: vec![] },
-            Paths { directory: PathResolver::Canonical, file: PathResolver::Relative, remap: vec![] },
-            Paths { directory: PathResolver::Absolute, file: PathResolver::Relative, remap: vec![] },
-            Paths { directory: PathResolver::Absolute, file: PathResolver::Absolute, remap: vec![] },
+            formats(PathResolver::AsIs, PathResolver::AsIs),
+            formats(PathResolver::Canonical, PathResolver::Relative),
+            formats(PathResolver::Absolute, PathResolver::Relative),
+            formats(PathResolver::Absolute, PathResolver::Absolute),
         ];
 
         for config in valid_configs {
-            assert!(Paths::validate(&config).is_ok(), "Config should be valid: {:?}", config);
+            assert!(Entry::validate(&config).is_ok(), "Config should be valid: {:?}", config);
         }
     }
 
@@ -718,29 +731,29 @@ mod tests {
     fn test_validate_paths_failures() {
         let invalid_configs = vec![
             (
-                Paths { directory: PathResolver::Relative, file: PathResolver::AsIs, remap: vec![] },
-                "The relative format is not supported for entry.paths.directory; use absolute",
+                formats(PathResolver::Relative, PathResolver::AsIs),
+                "The relative format is not supported for entry.directory.path; use absolute",
             ),
             (
-                Paths { directory: PathResolver::Relative, file: PathResolver::Relative, remap: vec![] },
-                "The relative format is not supported for entry.paths.directory; use absolute",
+                formats(PathResolver::Relative, PathResolver::Relative),
+                "The relative format is not supported for entry.directory.path; use absolute",
             ),
             (
-                Paths { directory: PathResolver::Canonical, file: PathResolver::Absolute, remap: vec![] },
+                formats(PathResolver::Canonical, PathResolver::Absolute),
                 "When directory is canonical, file can't be absolute",
             ),
             (
-                Paths { directory: PathResolver::Absolute, file: PathResolver::Canonical, remap: vec![] },
+                formats(PathResolver::Absolute, PathResolver::Canonical),
                 "When directory is absolute, file can't be canonical",
             ),
             (
-                Paths { directory: PathResolver::AsIs, file: PathResolver::Canonical, remap: vec![] },
+                formats(PathResolver::AsIs, PathResolver::Canonical),
                 "When directory as-is, file should be the same",
             ),
         ];
 
         for (config, expected_error) in invalid_configs {
-            let result = Paths::validate(&config);
+            let result = Entry::validate(&config);
             assert!(result.is_err(), "Config should be invalid: {:?}", config);
             if let Err(ValidationError::PathFormatError { message }) = result {
                 assert_eq!(message, expected_error);
@@ -788,7 +801,7 @@ mod tests {
                 },
                 "filter.sources.include",
             ),
-            (ValidationError::NeedsLocalFiles { key: "entry.paths.file: canonical" }, "entry.paths.file"),
+            (ValidationError::NeedsLocalFiles { key: "entry.file.path: canonical" }, "entry.file.path"),
             (ValidationError::HeadersWithoutFrom, "headers"),
         ];
 

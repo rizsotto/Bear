@@ -58,7 +58,7 @@ impl DatabaseCheck {
             duplicates,
             headers: config.headers.as_ref().and_then(|headers| headers.from),
             remapper: PathRemapper::new(&config.entry.paths.remap),
-            formats_argument_paths: config.entry.paths.file != config::PathResolver::AsIs,
+            formats_argument_paths: config.entry.file.path != config::PathResolver::AsIs,
             survivors: Vec::new(),
         })
     }

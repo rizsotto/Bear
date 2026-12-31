@@ -994,13 +994,14 @@ fn output_field_config() -> &'static str {
 schema: 5
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: as-is
+  file:
+    path: as-is
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#
 }
 
@@ -1515,13 +1516,14 @@ fn glued_output_path_is_rewritten_inside_the_token() -> Result<()> {
 schema: 5
 
 entry:
-  paths:
-    directory: absolute
-    file: absolute
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: absolute
+  file:
+    path: absolute
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
     env.create_source_files(&[("events.json", &event.to_string()), ("glued.c", "int main() { return 0; }")])?;
     let config_path = env.test_dir().join("config.yaml");
@@ -1583,13 +1585,14 @@ fn configured_file_format_reaches_the_argument_paths_but_not_flag_payloads() -> 
 schema: 5
 
 entry:
-  paths:
-    directory: absolute
-    file: absolute
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: absolute
+  file:
+    path: absolute
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -1661,9 +1664,10 @@ headers:
   from: siblings
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -1723,9 +1727,10 @@ headers:
   from: siblings
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 "#;
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -2553,7 +2558,7 @@ fn semantic_unread_response_file_stays_in_msvc_entry() -> Result<()> {
         "working_dir": temp_dir,
         "environment": {}
     });
-    let config = "schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: false\n";
+    let config = "schema: 5\nentry:\n  arguments:\n    from_response_files: false\n";
 
     env.create_source_files(&[
         ("events.json", &event.to_string()),
@@ -3395,13 +3400,14 @@ fn msvc_entry_output_is_the_object_not_the_program() -> Result<()> {
 schema: 5
 
 entry:
-  paths:
-    directory: as-is
-    file: as-is
-  fields:
-    arguments:
-      write_as: arguments
-    output: true
+  directory:
+    path: as-is
+  file:
+    path: as-is
+  arguments:
+    write_as: arguments
+  output:
+    include: true
 "#;
 
     for (index, (argv, expected)) in cases.iter().enumerate() {

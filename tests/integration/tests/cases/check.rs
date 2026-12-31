@@ -218,8 +218,9 @@ fn a_path_in_another_format_is_a_finding() -> Result<()> {
     let env = TestEnvironment::new("check_path_format")?;
     env.create_source_files(&[("a.c", "")])?;
     write_database(&env, DEFAULT_INPUT, &[compile(&env, "a.c")])?;
-    let config =
-        env.create_config("schema: 5\n\nentry:\n  paths:\n    directory: absolute\n    file: absolute\n")?;
+    let config = env.create_config(
+        "schema: 5\n\nentry:\n  directory:\n    path: absolute\n  file:\n    path: absolute\n",
+    )?;
 
     let result = check(&env, &["-c", config.to_str().unwrap()])?;
 
@@ -301,8 +302,9 @@ fn a_path_in_the_arguments_in_another_format_is_a_finding() -> Result<()> {
         "directory": directory(&env), "file": source, "arguments": ["gcc", "-c", source, "-o", "a.o"]
     });
     write_database(&env, DEFAULT_INPUT, &[entry])?;
-    let config =
-        env.create_config("schema: 5\n\nentry:\n  paths:\n    directory: absolute\n    file: absolute\n")?;
+    let config = env.create_config(
+        "schema: 5\n\nentry:\n  directory:\n    path: absolute\n  file:\n    path: absolute\n",
+    )?;
 
     let result = check(&env, &["-c", config.to_str().unwrap()])?;
 
@@ -363,8 +365,7 @@ fn a_change_of_shape_only_is_no_finding() -> Result<()> {
         "directory": directory(&env), "file": "a.c", "command": "gcc -c a.c"
     });
     write_database(&env, DEFAULT_INPUT, &[entry])?;
-    let config =
-        env.create_config("schema: 5\n\nentry:\n  fields:\n    arguments:\n      write_as: arguments\n")?;
+    let config = env.create_config("schema: 5\n\nentry:\n  arguments:\n    write_as: arguments\n")?;
 
     let result = check(&env, &["-c", config.to_str().unwrap()])?;
 

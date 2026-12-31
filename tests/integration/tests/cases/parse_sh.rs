@@ -886,13 +886,10 @@ fn parse_sh_no_local_lookups_overrides_explicit_filter_setting() -> Result<()> {
 #[test]
 fn parse_sh_no_local_lookups_rejects_settings_that_need_local_files() -> Result<()> {
     let cases = [
-        ("entry.paths.directory", "entry:\n  paths:\n    directory: canonical\n"),
-        ("entry.paths.file", "entry:\n  paths:\n    file: canonical\n"),
+        ("entry.directory.path", "entry:\n  directory:\n    path: canonical\n"),
+        ("entry.file.path", "entry:\n  file:\n    path: canonical\n"),
         ("headers", "headers:\n  from: siblings\n"),
-        (
-            "entry.fields.arguments.from_response_files",
-            "entry:\n  fields:\n    arguments:\n      from_response_files: true\n",
-        ),
+        ("entry.arguments.from_response_files", "entry:\n  arguments:\n    from_response_files: true\n"),
     ];
 
     for (key, yaml) in cases {

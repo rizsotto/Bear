@@ -136,11 +136,7 @@ mod tests {
         let stats = OutputStatistics::new();
         let (writer, collected) = CollectingWriter::new();
         let format = config::Entry {
-            paths: config::Paths {
-                directory: config::PathResolver::Canonical,
-                file: config::PathResolver::AsIs,
-                remap: vec![],
-            },
+            directory: config::PathField { path: config::PathResolver::Canonical },
             ..config::Entry::default()
         };
         let sut = ConverterClangOutputWriter::new(writer, &format, Arc::clone(&stats));

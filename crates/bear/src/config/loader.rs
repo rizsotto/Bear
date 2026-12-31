@@ -51,11 +51,20 @@ impl Origins {
     /// Names where the value of `key` came from: the last override that sets
     /// it or a section around it, else the file.
     pub fn name_of(&self, key: &str) -> String {
-        let key = key.split('[').next().unwrap_or_default();
+        self.name_of_any(&[key])
+    }
+
+    /// Names where the value of one of `keys` came from, the last override first.
+    fn name_of_any(&self, keys: &[impl AsRef<str>]) -> String {
+        let about = |set: &str| {
+            keys.iter()
+                .map(|key| key.as_ref().split('[').next().unwrap_or_default())
+                .any(|key| covers(set, key) || covers(key, set))
+        };
         self.set_keys
             .iter()
             .rev()
-            .find(|set| covers(set, key) || covers(key, set))
+            .find(|set| about(set))
             .map(|set| format!("--set {set}"))
             .unwrap_or_else(|| self.file_name())
     }
@@ -289,10 +298,11 @@ impl Loader {
             };
             key_error(origins.name_of(key), error)
         })?;
-        // A section with nothing under it is the same as an empty one.
+        // `headers` has a required key: a bare `headers:` is an error, not a section left out.
         if let Some(headers) = tree.get_mut("headers").filter(|headers| headers.is_null()) {
             *headers = serde_json::Value::Object(Default::default());
         }
+        keys::drop_null_sections(&mut tree);
         collect_paths(&tree, "", &mut origins.present);
         // `5` and `"5"` both pass the check; the typed struct wants the number.
         tree["schema"] = serde_json::Value::from(SUPPORTED_SCHEMA_VERSION);
@@ -311,7 +321,7 @@ impl Loader {
                 single => vec![single],
             };
             ConfigError::Validation {
-                errors: errors.into_iter().map(|error| (origins.name_of(&error.key()), error)).collect(),
+                errors: errors.into_iter().map(|error| (origins.name_of_any(&error.keys()), error)).collect(),
             }
         })?;
         if let Some(start) = &file_start {
@@ -579,13 +589,14 @@ mod test {
                 duplicates: [file, directory]
 
             entry:
-                paths:
-                    directory: canonical
-                    file: canonical
-                fields:
-                    arguments:
-                        write_as: arguments
-                    output: true
+                directory:
+                    path: canonical
+                file:
+                    path: canonical
+                arguments:
+                    write_as: arguments
+                output:
+                    include: true
             "#;
 
         let result = load(content);
@@ -605,12 +616,9 @@ mod test {
                 missing_sources: MissingSources::Drop,
             },
             entry: Entry {
-                paths: Paths {
-                    directory: PathResolver::Canonical,
-                    file: PathResolver::Canonical,
-                    remap: vec![],
-                },
-                fields: Fields { arguments: ArgumentsFields::default(), output: true },
+                directory: PathField { path: PathResolver::Canonical },
+                file: PathField { path: PathResolver::Canonical },
+                ..Entry::default()
             },
             headers: None,
         };
@@ -626,9 +634,10 @@ mod test {
             intercept:
               mode: preload
             entry:
-              paths:
-                directory: absolute
-                file: absolute
+              directory:
+                path: absolute
+              file:
+                path: absolute
             "#;
 
         let result = load(content);
@@ -636,12 +645,9 @@ mod test {
         let expected = Main {
             intercept: Intercept { mode: InterceptMode::Preload, socket: None },
             entry: Entry {
-                paths: Paths {
-                    directory: PathResolver::Absolute,
-                    file: PathResolver::Absolute,
-                    remap: vec![],
-                },
-                fields: Fields::default(),
+                directory: PathField { path: PathResolver::Absolute },
+                file: PathField { path: PathResolver::Absolute },
+                ..Entry::default()
             },
             ..Main::default()
         };
@@ -680,19 +686,30 @@ mod test {
     }
 
     #[test]
+    fn a_section_with_nothing_under_it_is_as_if_left_out() {
+        for section in
+            ["filter:", "filter:\n  sources:", "intercept:\n  socket:", "entry:", "entry:\n  file:"]
+        {
+            let result = load(&format!("schema: 5\n{section}\n"));
+
+            assert_eq!(result, Main::default(), "section: {section}");
+        }
+    }
+
+    #[test]
     fn test_response_file_inlining_parses_unset_false_and_true() {
         let cases = [
             ("schema: 5\n", None),
-            ("schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: false\n", Some(false)),
-            ("schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: true\n", Some(true)),
+            ("schema: 5\nentry:\n  arguments:\n    from_response_files: false\n", Some(false)),
+            ("schema: 5\nentry:\n  arguments:\n    from_response_files: true\n", Some(true)),
         ];
 
         for (yaml, expected) in cases {
             let result = load(yaml);
 
-            assert_eq!(result.entry.fields.arguments.from_response_files, expected, "yaml: {yaml:?}");
+            assert_eq!(result.entry.arguments.from_response_files, expected, "yaml: {yaml:?}");
         }
-        assert_eq!(Main::default().entry.fields.arguments.from_response_files, None);
+        assert_eq!(Main::default().entry.arguments.from_response_files, None);
     }
 
     #[test]
@@ -814,10 +831,7 @@ mod schema5_tests {
         let cases = [
             ("schema: 5\nfoo: 1\n", "foo"),
             ("schema: 5\nfilter:\n  sources:\n    includes: [./src]\n", "filter.sources.includes"),
-            (
-                "schema: 5\nentry:\n  fields:\n    arguments:\n      bogus: true\n",
-                "entry.fields.arguments.bogus",
-            ),
+            ("schema: 5\nentry:\n  arguments:\n    bogus: true\n", "entry.arguments.bogus"),
             (
                 "schema: 5\nrecognize:\n  - match: a\n    as: gcc\n  - match: b\n    as: gcc\n    mach: c\n",
                 "recognize[1].mach",
@@ -835,7 +849,7 @@ mod schema5_tests {
         let cases = [
             ("schema: 5\nfilter:\n  source:\n    exclude: [a]\n", "filter.source", "sources"),
             ("schema: 5\nrecognize:\n  - mach: a\n    as: gcc\n", "recognize[0].mach", "match"),
-            ("schema: 5\nentry:\n  path:\n    file: as-is\n", "entry.path", "paths"),
+            ("schema: 5\nentry:\n  path:\n    remap: []\n", "entry.path", "paths"),
         ];
         for (text, key, hint) in cases {
             let message = rejected(text, true);
@@ -891,12 +905,12 @@ mod schema5_tests {
         let cases = [
             ("schema: 5\nintercept:\n  mode: magic\n", "intercept.mode", vec!["preload", "wrapper"]),
             (
-                "schema: 5\nentry:\n  paths:\n    file: nowhere\n",
-                "entry.paths.file",
+                "schema: 5\nentry:\n  file:\n    path: nowhere\n",
+                "entry.file.path",
                 vec!["as-is", "absolute", "canonical", "relative"],
             ),
             (
-                "schema: 5\nentry:\n  fields:\n    arguments:\n      write_as: text\n",
+                "schema: 5\nentry:\n  arguments:\n    write_as: text\n",
                 "write_as",
                 vec!["arguments", "command"],
             ),
@@ -1041,8 +1055,8 @@ mod schema5_tests {
         let cases = [
             ("schema: 5\nfilter:\n  tools:\n    exclude: nvcc\n", "filter.tools.exclude", "list of strings"),
             (
-                "schema: 5\nentry:\n  fields:\n    output: yes please\n",
-                "entry.fields.output",
+                "schema: 5\nentry:\n  output:\n    include: yes please\n",
+                "entry.output.include",
                 "true or false",
             ),
             ("schema: 5\nintercept:\n  mode:\n", "intercept.mode", "preload"),
@@ -1052,6 +1066,26 @@ mod schema5_tests {
             let message = rejected(text, true);
 
             assert!(message.contains(key) && message.contains(expected), "{text}: {message}");
+        }
+    }
+
+    // Requirements: cli-configuration-file
+    #[test]
+    fn path_format_error_names_the_override_of_either_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            ("schema: 5\nentry:\n  file:\n    path: absolute\n", "entry.directory.path", "canonical"),
+            ("schema: 5\nentry:\n  directory:\n    path: canonical\n", "entry.file.path", "absolute"),
+        ];
+        for (file, key, value) in cases {
+            std::fs::write(dir.path().join("bear.yml"), file).unwrap();
+            let path = dir.path().join("bear.yml").display().to_string();
+            let context = intercept_supervisor::context::Context::capture().unwrap();
+
+            let result = Loader::load(&context, &Some(path), &[(key.to_string(), value.to_string())], true);
+
+            let message = result.unwrap_err().to_string();
+            assert!(message.contains(&format!("--set {key}")), "{message}");
         }
     }
 
@@ -1080,13 +1114,10 @@ mod schema5_tests {
     #[test]
     fn settings_that_read_this_machine_are_rejected_without_local_lookups() {
         let cases = [
-            ("schema: 5\nentry:\n  paths:\n    directory: canonical\n", "entry.paths.directory"),
-            ("schema: 5\nentry:\n  paths:\n    file: canonical\n", "entry.paths.file"),
+            ("schema: 5\nentry:\n  directory:\n    path: canonical\n", "entry.directory.path"),
+            ("schema: 5\nentry:\n  file:\n    path: canonical\n", "entry.file.path"),
             ("schema: 5\nheaders:\n  from: siblings\n", "headers"),
-            (
-                "schema: 5\nentry:\n  fields:\n    arguments:\n      from_response_files: true\n",
-                "from_response_files",
-            ),
+            ("schema: 5\nentry:\n  arguments:\n    from_response_files: true\n", "from_response_files"),
         ];
         for (text, key) in cases {
             let message = rejected(text, false);
@@ -1139,15 +1170,16 @@ filter:
   missing_sources: drop
 
 entry:
-  paths:
-    directory: canonical
-    file: relative
-  fields:
-    arguments:
-      write_as: arguments
-      from_response_files: true
-      from_environment: true
-    output: true
+  directory:
+    path: canonical
+  file:
+    path: relative
+  arguments:
+    write_as: arguments
+    from_response_files: true
+    from_environment: true
+  output:
+    include: true
 
 headers:
   from: dependency-files
@@ -1468,9 +1500,9 @@ mod override_tests {
             (
                 "the value is YAML",
                 "schema: 5\n",
-                "entry.fields.output",
+                "entry.output.include",
                 "true",
-                "{schema: 5, entry: {fields: {output: true}}}",
+                "{schema: 5, entry: {output: {include: true}}}",
             ),
         ];
 
@@ -1838,13 +1870,13 @@ mod override_tests {
     fn test_mark_tells_default_override_and_file_apart() {
         let dir = tempfile::tempdir().unwrap();
         let file = "schema: 5\nfilter:\n  missing_sources: keep\n  duplicates: [file]\n";
-        let overrides = [pair("filter.duplicates", "[directory]"), pair("entry.fields.output", "false")];
+        let overrides = [pair("filter.duplicates", "[directory]"), pair("entry.output.include", "false")];
         let (_, sut) = assemble_file(file, &overrides, dir.path(), dir.path()).unwrap();
         let cases = [
             ("filter.missing_sources", Mark::File),
             ("filter.duplicates", Mark::Override),
-            ("entry.fields.output", Mark::Override),
-            ("entry.fields.arguments.write_as", Mark::Default),
+            ("entry.output.include", Mark::Override),
+            ("entry.arguments.write_as", Mark::Default),
             ("intercept.mode", Mark::Default),
         ];
 

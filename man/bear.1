@@ -276,11 +276,11 @@ its file name when the build invoked the compiler by that bare name.
 Bear resolves no path on this machine.
 The settings that read this machine\(cqs files are rejected at startup,
 and the error names the setting and the configuration file:
-\f[CR]entry.paths.directory: canonical\f[R],
-\f[CR]entry.paths.file: canonical\f[R], a \f[CR]headers\f[R] section,
-and \f[CR]entry.fields.arguments.from_response_files: true\f[R].
-Leaving \f[CR]entry.fields.arguments.from_response_files\f[R] unset is
-fine: it runs with inlining off under this option.
+\f[CR]entry.directory.path: canonical\f[R],
+\f[CR]entry.file.path: canonical\f[R], a \f[CR]headers\f[R] section, and
+\f[CR]entry.arguments.from_response_files: true\f[R].
+Leaving \f[CR]entry.arguments.from_response_files\f[R] unset is fine: it
+runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
 .SS bear check
@@ -691,7 +691,7 @@ avoids shell\-escaping issues.
 \f[B]command\f[R]
 The compilation command as a single string, quoted with POSIX shell
 rules, or the Windows command\-line rules on Windows (written instead of
-\f[CR]arguments\f[R] when \f[CR]entry.fields.arguments.write_as\f[R] is
+\f[CR]arguments\f[R] when \f[CR]entry.arguments.write_as\f[R] is
 \f[CR]command\f[R]).
 .TP
 \f[B]output\f[R]
@@ -700,7 +700,8 @@ The file produced by the compilation (optional).
 By default Bear does not transform paths: each entry records them as
 they appeared in the intercepted invocation, so \f[CR]file\f[R] and
 \f[CR]output\f[R] are often relative to \f[CR]directory\f[R].
-Use \f[CR]entry.paths\f[R] in the configuration to normalize them.
+Use \f[CR]entry.directory.path\f[R] and \f[CR]entry.file.path\f[R] in
+the configuration to normalize them.
 .PP
 Two compilers produce an entry shape worth knowing about:
 .IP \(bu 2
@@ -755,18 +756,20 @@ filter\f[B]:\f[R]
   duplicates\f[B]:\f[R] \f[B][\f[R]directory\f[B],\f[R] file\f[B]]\f[R]\f[I]   # default\f[R]
   missing_sources\f[B]:\f[R] drop\f[I]           # default\f[R]
 entry\f[B]:\f[R]
+  directory\f[B]:\f[R]
+    path\f[B]:\f[R] canonical\f[I]             # default: as\-is\f[R]
+  file\f[B]:\f[R]
+    path\f[B]:\f[R] canonical\f[I]             # default: as\-is\f[R]
+  arguments\f[B]:\f[R]
+    write_as\f[B]:\f[R] arguments\f[I]         # default\f[R]
+    from_response_files\f[B]:\f[R] true\f[I]   # default: true, false with \-\-no\-local\-lookups\f[R]
+    from_environment\f[B]:\f[R] true\f[I]      # default\f[R]
+  output\f[B]:\f[R]
+    include\f[B]:\f[R] true\f[I]               # default\f[R]
   paths\f[B]:\f[R]
-    directory\f[B]:\f[R] canonical\f[I]          # default: as\-is\f[R]
-    file\f[B]:\f[R] canonical\f[I]               # default: as\-is\f[R]
-    remap\f[B]:\f[R]\f[I]                        # default: none\f[R]
+    remap\f[B]:\f[R]\f[I]                      # default: none\f[R]
       \f[B]\-\f[R] from\f[B]:\f[R] /src
         to\f[B]:\f[R] .
-  fields\f[B]:\f[R]
-    arguments\f[B]:\f[R]
-      write_as\f[B]:\f[R] arguments\f[I]         # default\f[R]
-      from_response_files\f[B]:\f[R] true\f[I]   # default: true, false with \-\-no\-local\-lookups\f[R]
-      from_environment\f[B]:\f[R] true\f[I]      # default\f[R]
-    output\f[B]:\f[R] true\f[I]                  # default\f[R]
 headers\f[B]:\f[R]
   from\f[B]:\f[R] siblings
 .EE
@@ -968,8 +971,8 @@ They run after the paths, drop a file the paths kept, and no include
 rule brings it back.
 Matching is case\-sensitive on every platform and does not touch the
 file system: symlinks are not resolved.
-Paths are compared after \f[CR]entry.paths\f[R] formatting and before
-remapping.
+Paths are compared after \f[CR]entry.directory.path\f[R] and
+\f[CR]entry.file.path\f[R] formatting and before remapping.
 An empty item, a malformed pattern, a pattern or a name in the include
 list, or the same path in both lists is an error.
 A relative path, and a relative pattern with a \f[CR]/\f[R], starts from
@@ -1008,13 +1011,44 @@ says.
 .SS entry
 The shape of each entry.
 .IP \(bu 2
-\f[B]paths.directory\f[R], \f[B]paths.file\f[R]: How to format these
-fields\(cq paths: \f[CR]as\-is\f[R] (default, no transformation),
+\f[B]directory.path\f[R], \f[B]file.path\f[R]: How to format the path in
+these fields: \f[CR]as\-is\f[R] (default, no transformation),
 \f[CR]canonical\f[R] (resolve symlinks; requires the path to exist),
-\f[CR]absolute\f[R], or \f[CR]relative\f[R] (\f[CR]paths.file\f[R] only,
+\f[CR]absolute\f[R], or \f[CR]relative\f[R] (\f[CR]file.path\f[R] only,
 relative to the \f[CR]directory\f[R] field).
 The \f[CR]canonical\f[R] format is rejected with
 \f[CR]\-\-no\-local\-lookups\f[R].
+.IP \(bu 2
+\f[B]arguments.write_as\f[R]: \f[CR]arguments\f[R] (default) writes the
+\f[CR]arguments\f[R] array.
+\f[CR]command\f[R] writes the \f[CR]command\f[R] string, for consumers
+that read only that field.
+.IP \(bu 2
+\f[B]arguments.from_response_files\f[R]: Replace \f[CR]\(atfile\f[R]
+response\-file references with the file\(cqs tokenized contents
+(resolved relative to the compilation\(cqs working directory, expanded
+recursively, using the compiler\(cqs quoting convention).
+Enabled by default.
+With \f[CR]\-\-no\-local\-lookups\f[R] it is always off, and an explicit
+\f[CR]true\f[R] is an error.
+When off, an \f[CR]\(atfile\f[R] argument is recorded verbatim.
+A missing or unreadable file is left literal with a warning.
+Some build tools delete the file once the compile is done (Ninja does),
+so a later \f[CR]bear rewrite\f[R] run may find it gone.
+.IP \(bu 2
+\f[B]arguments.from_environment\f[R]: Fold compiler environment
+variables that act as implicit flags into the arguments.
+GCC/Clang header\-search paths (\f[CR]CPATH\f[R],
+\f[CR]C_INCLUDE_PATH\f[R], \f[CR]CPLUS_INCLUDE_PATH\f[R],
+\f[CR]OBJC_INCLUDE_PATH\f[R]) become include flags, and MSVC\(cqs
+\f[CR]CL\f[R] / \f[CR]_CL_\f[R] become leading / trailing options.
+Enabled by default; set to \f[CR]false\f[R] to record only the
+command\-line flags.
+(Unrelated to the \f[CR]CC=\(dqgcc \-std=c11\(dq\f[R] convention handled
+during interception; see TROUBLESHOOTING.)
+.IP \(bu 2
+\f[B]output.include\f[R]: Write the \f[CR]output\f[R] field.
+Enabled by default.
 .IP \(bu 2
 \f[B]paths.remap\f[R]: A list of rules, each with \f[CR]from\f[R] and
 \f[CR]to\f[R], both required.
@@ -1045,38 +1079,6 @@ paths from the other side, and the checks would drop them.
 Use \f[CR]\-\-overwrite\f[R], or capture without rules and run
 \f[CR]bear rewrite \-\-no\-local\-lookups\f[R] on the host (see
 EXAMPLES).
-.IP \(bu 2
-\f[B]fields.arguments.write_as\f[R]: \f[CR]arguments\f[R] (default)
-writes the \f[CR]arguments\f[R] array.
-\f[CR]command\f[R] writes the \f[CR]command\f[R] string, for consumers
-that read only that field.
-.IP \(bu 2
-\f[B]fields.arguments.from_response_files\f[R]: Replace
-\f[CR]\(atfile\f[R] response\-file references with the file\(cqs
-tokenized contents (resolved relative to the compilation\(cqs working
-directory, expanded recursively, using the compiler\(cqs quoting
-convention).
-Enabled by default.
-With \f[CR]\-\-no\-local\-lookups\f[R] it is always off, and an explicit
-\f[CR]true\f[R] is an error.
-When off, an \f[CR]\(atfile\f[R] argument is recorded verbatim.
-A missing or unreadable file is left literal with a warning.
-Some build tools delete the file once the compile is done (Ninja does),
-so a later \f[CR]bear rewrite\f[R] run may find it gone.
-.IP \(bu 2
-\f[B]fields.arguments.from_environment\f[R]: Fold compiler environment
-variables that act as implicit flags into the arguments.
-GCC/Clang header\-search paths (\f[CR]CPATH\f[R],
-\f[CR]C_INCLUDE_PATH\f[R], \f[CR]CPLUS_INCLUDE_PATH\f[R],
-\f[CR]OBJC_INCLUDE_PATH\f[R]) become include flags, and MSVC\(cqs
-\f[CR]CL\f[R] / \f[CR]_CL_\f[R] become leading / trailing options.
-Enabled by default; set to \f[CR]false\f[R] to record only the
-command\-line flags.
-(Unrelated to the \f[CR]CC=\(dqgcc \-std=c11\(dq\f[R] convention handled
-during interception; see TROUBLESHOOTING.)
-.IP \(bu 2
-\f[B]fields.output\f[R]: Write the \f[CR]output\f[R] field.
-Enabled by default.
 .SS headers
 Editors and linters often need compile flags for header files, not only
 for the translation units that were compiled.
@@ -1491,7 +1493,7 @@ The project wiki\(cqs Troubleshooting page lists diagnostic commands.
 .SS Language servers on Vala projects
 vala\-language\-server reads the \f[CR]command\f[R] field and ignores
 the \f[CR]arguments\f[R] array; build the database with
-\f[CR]entry.fields.arguments.write_as: command\f[R].
+\f[CR]entry.arguments.write_as: command\f[R].
 In a mixed C/Vala project, clangd also indexes the \f[CR]valac\f[R]
 entries and emits unknown\-argument noise on them; suppress it with a
 \f[CR].clangd\f[R] file:

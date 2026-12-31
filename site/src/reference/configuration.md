@@ -199,27 +199,53 @@ missing and duplicate entries.
 
 ```yaml
 entry:
+  directory:
+    path: canonical
+  file:
+    path: canonical
+  arguments:
+    write_as: arguments
+    from_response_files: true
+    from_environment: true
+  output:
+    include: true
   paths:
-    directory: canonical
-    file: canonical
     remap:
       - from: /src
         to: .
-  fields:
-    arguments:
-      write_as: arguments
-      from_response_files: true
-      from_environment: true
-    output: true
 ```
+
+### entry.directory and entry.file
+
+- **`entry.directory.path`**: `as-is`, `absolute`, or `canonical`.
+  Default: `as-is`. `canonical` is rejected with `--no-local-lookups`.
+- **`entry.file.path`**: `as-is`, `absolute`, `canonical`, or
+  `relative` (relative to the `directory` field). Default: `as-is`.
+  `canonical` is rejected with `--no-local-lookups`.
+
+### entry.arguments
+
+- **`entry.arguments.write_as`**: `arguments` writes the
+  `arguments` array, `command` writes the `command` string. Default:
+  `arguments`.
+- **`entry.arguments.from_response_files`**: expand `@file`
+  response-file references into their tokenized contents. Default:
+  `true`. With `--no-local-lookups` it is always off, and an explicit
+  `true` is an error. A missing file stays as the `@file` argument, with
+  a warning. Some build tools delete the file once the compile is done
+  (Ninja does), so a later `bear rewrite` run may find it gone.
+- **`entry.arguments.from_environment`**: fold compiler
+  environment variables (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
+  `OBJC_INCLUDE_PATH`, MSVC's `CL` / `_CL_`) into the recorded arguments.
+  Default: `true`.
+
+### entry.output
+
+- **`entry.output.include`**: include the `output` field. Default:
+  `true`.
 
 ### entry.paths
 
-- **`entry.paths.directory`**: `as-is`, `absolute`, or `canonical`.
-  Default: `as-is`. `canonical` is rejected with `--no-local-lookups`.
-- **`entry.paths.file`**: `as-is`, `absolute`, `canonical`, or
-  `relative` (relative to the `directory` field). Default: `as-is`.
-  `canonical` is rejected with `--no-local-lookups`.
 - **`entry.paths.remap`**: a list of `{from, to}` rules, both required.
   A path under `from` moves under `to`, so a database recorded in a
   container resolves on the host. Default: no rules, no change.
@@ -239,24 +265,6 @@ entry:
     Without that option, a run that appends to a database that has
     entries is an error: use `--overwrite`, or capture without rules and
     run `bear rewrite --no-local-lookups` on the host.
-
-### entry.fields
-
-- **`entry.fields.arguments.write_as`**: `arguments` writes the
-  `arguments` array, `command` writes the `command` string. Default:
-  `arguments`.
-- **`entry.fields.arguments.from_response_files`**: expand `@file`
-  response-file references into their tokenized contents. Default:
-  `true`. With `--no-local-lookups` it is always off, and an explicit
-  `true` is an error. A missing file stays as the `@file` argument, with
-  a warning. Some build tools delete the file once the compile is done
-  (Ninja does), so a later `bear rewrite` run may find it gone.
-- **`entry.fields.arguments.from_environment`**: fold compiler
-  environment variables (`CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
-  `OBJC_INCLUDE_PATH`, MSVC's `CL` / `_CL_`) into the recorded arguments.
-  Default: `true`.
-- **`entry.fields.output`**: include the `output` field. Default:
-  `true`.
 
 ## headers
 
@@ -308,7 +316,7 @@ bear --set 'filter.duplicates=[file]' config show
 The first line names the file and how Bear found it. A trailing `# default`
 marks a setting the file leaves out, and `# --set` marks one that an
 override changed. A list of rules that is off shows as one comment line,
-such as `# tools: none` or `# remap: none`. Relative source rules and
+such as `# tools: none` or `# paths: none`. Relative source rules and
 remap replacements show as absolute paths, and
 a comment names the directory they start from.
 

@@ -94,8 +94,7 @@ impl Mode {
         log::info!("{config}");
 
         // Unset inlines response files, unless their files are on another machine.
-        let inline_response_files =
-            config.entry.fields.arguments.from_response_files.unwrap_or(local_lookups);
+        let inline_response_files = config.entry.arguments.from_response_files.unwrap_or(local_lookups);
         // The config dump above omits the key when it is unset; say what applies.
         log::info!("response-file inlining: {}", if inline_response_files { "on" } else { "off" });
 
@@ -184,7 +183,7 @@ impl Mode {
                 let interpreter = semantic::interpreters::create(
                     hints,
                     inline_response_files,
-                    config.entry.fields.arguments.from_environment,
+                    config.entry.arguments.from_environment,
                 );
                 let check = output::DatabaseCheck::new(&config, tools)
                     .map_err(ConfigurationError::ConsumerCreation)?;
@@ -216,7 +215,7 @@ impl Mode {
                 let interpreter = semantic::interpreters::create(
                     hints,
                     inline_response_files,
-                    config.entry.fields.arguments.from_environment,
+                    config.entry.arguments.from_environment,
                 );
                 let judge =
                     output::EntryJudge::new(&config, tools).map_err(ConfigurationError::ConsumerCreation)?;
@@ -1594,7 +1593,7 @@ mod impls {
             let interpreter = semantic::interpreters::create(
                 hints,
                 inline_response_files,
-                config.entry.fields.arguments.from_environment,
+                config.entry.arguments.from_environment,
             );
             let writer = output::OutputWriter::new(&output, config, tools)?
                 .suggesting_no_local_lookups(suggest_no_local_lookups)
@@ -1738,10 +1737,7 @@ mod tests {
     fn remapping() -> config::Main {
         let rule = config::Remap { from: "/src".into(), to: "/host".into() };
         config::Main {
-            entry: config::Entry {
-                paths: config::Paths { remap: vec![rule], ..Default::default() },
-                ..Default::default()
-            },
+            entry: config::Entry { paths: config::Paths { remap: vec![rule] }, ..Default::default() },
             ..config::Main::default()
         }
     }

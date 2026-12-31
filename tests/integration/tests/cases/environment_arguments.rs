@@ -19,7 +19,7 @@ const SRC: &str = "int main() { return 0; }";
 /// its default (`true`) when `enabled` is `None`.
 fn config(enabled: Option<bool>) -> String {
     let arguments = match enabled {
-        Some(value) => format!("  fields:\n    arguments:\n      from_environment: {value}\n"),
+        Some(value) => format!("  arguments:\n    from_environment: {value}\n"),
         None => String::new(),
     };
     format!(
@@ -28,9 +28,10 @@ schema: 5
 intercept:
   mode: preload
 entry:
-  paths:
-    directory: as-is
-    file: as-is
+  directory:
+    path: as-is
+  file:
+    path: as-is
 {}"#,
         arguments
     )

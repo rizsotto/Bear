@@ -38,13 +38,14 @@
 //!   missing_sources: drop
 //!
 //! entry:
-//!   paths:
-//!     directory: canonical
-//!     file: canonical
-//!   fields:
-//!     arguments:
-//!       write_as: arguments
-//!     output: true
+//!   directory:
+//!     path: canonical
+//!   file:
+//!     path: canonical
+//!   arguments:
+//!     write_as: arguments
+//!   output:
+//!     include: true
 //! ```
 //!
 //! ```yaml
