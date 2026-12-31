@@ -782,7 +782,10 @@ source is missing and duplicate entries, because
 \f[CR]filter.missing_sources\f[R] and \f[CR]filter.duplicates\f[R] have
 defaults.
 A schema 4 file is rejected with a message that points to the migration
-guide.
+guide, \c
+.UR https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html
+.UE \c
+\&.
 .SS base
 An absolute path.
 Relative paths and relative patterns in the file
@@ -964,8 +967,13 @@ To mean one directory, write its path, such as \f[CR]./build\f[R].
 Paths decide first: of the path rules that contain the file, the deepest
 one decides, an include rule keeps it and an exclude rule drops it,
 whatever the order of the lists.
-A non\-empty include list drops every file outside it: a file no path
-rule contains is dropped, and kept otherwise.
+A file no path rule contains is dropped when the include list is not
+empty, and kept otherwise.
+So \f[CR]exclude: [./tests]\f[R] with
+\f[CR]include: [./tests/integration]\f[R] keeps only the integration
+tests; write \f[CR]include: [., ./tests/integration]\f[R] to keep the
+rest of the project too, or \f[CR]/\f[R] in place of \f[CR].\f[R] to
+keep files outside the project as well.
 Patterns and bare names are allowed in the exclude list only.
 They run after the paths, drop a file the paths kept, and no include
 rule brings it back.

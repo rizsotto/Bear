@@ -35,7 +35,8 @@ Names the configuration format version this file is written for. It is
 the one key with no default: a file that omits it, or names a version
 this Bear release does not read, is rejected rather than partially
 applied. A file with a schema 4 version (`"4.2"`) is rejected with a
-message that points to the migration guide. A key Bear does not know is
+message that points to the [migration
+guide](../guides/migrate-to-schema-5.md). A key Bear does not know is
 an error too: the message names the file and the full key, and suggests
 the closest known key when one is close.
 
@@ -184,6 +185,20 @@ missing and duplicate entries.
   resolved. A relative path, or a relative pattern with a `/`, starts from
   the directory of the file, or from `base`; `src/test` and `./src/test`
   mean the same. Default: none.
+
+  A non-empty include list drops every file outside it. To drop the tests
+  but keep the integration tests and the rest of the project, list the
+  project directory, `.`, too. Files outside the project are still
+  dropped. Write `/` instead of `.` to keep them:
+
+  ```yaml
+  schema: 5
+  filter:
+    sources:
+      include: [., ./tests/integration]
+      exclude: [./tests]
+  ```
+
 - **`filter.duplicates`**: list of entry fields to compare: `file`,
   `arguments`, `directory`, `command`, `output`. Two entries are
   duplicates when all configured fields match; the first occurrence is

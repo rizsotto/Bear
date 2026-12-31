@@ -20,7 +20,7 @@ explanation), and the rules below apply it.
 | `src/index.md`, `src/installation.md` | The only pages at the root: the home page, and installing, which sits above the sections. |
 | `src/404.md` | The not-found page. Deliberately NOT in `SUMMARY.md` (listing it would put it in the navigation). Its links are absolute (`/Bear/...`), because GitHub Pages serves it for any missing path. Keep them in step with `site-url` and the directories below. |
 | `src/tutorials/` | The tutorial pages. |
-| `src/guides/` | `troubleshooting.md`, plus `recipes/` below it. |
+| `src/guides/` | `troubleshooting.md` and `migrate-to-schema-5.md`, plus `recipes/` below them. |
 | `src/guides/recipes/` | Task pages plus `index.md`, the recipe index. |
 | `src/reference/` | `command-line.md`, `configuration.md`, `exit-status.md` and `supported-compilers.md`. `command-line.md` and `supported-compilers.md` are partly generated: only the block between the `BEGIN GENERATED` and `END GENERATED` markers comes from the script; the prose outside it is edited here. |
 | `src/understanding/` | The explanation pages. |

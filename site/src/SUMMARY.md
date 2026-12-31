@@ -36,6 +36,7 @@
   - [Use Bear with Cray and NVIDIA HPC compilers](guides/recipes/cray-hpc.md)
   - [Generate compile_commands.json for an MPI project](guides/recipes/mpi.md)
 - [Troubleshooting](guides/troubleshooting.md)
+- [Migrate a Bear 4 bear.yml to schema 5](guides/migrate-to-schema-5.md)
 
 # Reference
 

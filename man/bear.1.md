@@ -686,7 +686,8 @@ inline. Each section below states its actual defaults. A file with no
 `filter` section still drops entries whose source is missing and
 duplicate entries, because `filter.missing_sources` and
 `filter.duplicates` have defaults. A schema 4 file is rejected with a
-message that points to the migration guide.
+message that points to the migration guide,
+<https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html>.
 
 ## base
 
@@ -826,10 +827,13 @@ depth, also in the directories above the project: `build` drops every
 file of a project checked out under `/build`. To mean one directory,
 write its path, such as `./build`. Paths decide first: of the path rules
 that contain the file, the deepest one decides, an include rule keeps it
-and an exclude rule drops it, whatever the order of the lists. A non-empty include list drops
-every file outside it: a file no path rule contains is dropped, and kept
-otherwise. Patterns
-and bare names are allowed in the exclude list only. They run after the
+and an exclude rule drops it, whatever the order of the lists. A file no path rule
+contains is dropped when the include list is not empty, and kept
+otherwise. So `exclude: [./tests]` with `include: [./tests/integration]`
+keeps only the integration tests; write
+`include: [., ./tests/integration]` to keep the rest of the project too, or
+`/` in place of `.` to keep files outside the project as well.
+Patterns and bare names are allowed in the exclude list only. They run after the
 paths, drop a file the paths kept, and no include rule brings it back.
 Matching is case-sensitive on every platform and does not touch the file
 system: symlinks are not resolved. Paths are compared after
