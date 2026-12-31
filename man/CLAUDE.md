@@ -16,3 +16,7 @@ pandoc -s -t man bear.1.md -o bear.1
 - Format follows pandoc man page conventions (% title, % author, % date header)
 - CLI flags and options must match what `crates/bear/src/args.rs` defines via `clap`
 - If CLI behavior changes, update `bear.1.md` first, then regenerate
+- Say each fact once. Leave out history and rejected options. Give a reason
+  only if it changes what the user does.
+- Link the documentation site once, at its root, not single pages of it. The
+  JSON Schema address is a file, so it stays.

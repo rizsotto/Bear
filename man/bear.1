@@ -28,127 +28,91 @@ Bear produces a JSON compilation database
 Clang\-based tools such as clangd and clang\-tidy read this file to
 learn how each source file of a project is compiled: with which
 compiler, which flags, from which directory.
-Build systems know this, but most do not export it; Bear recovers it
-from the build itself.
+Bear recovers this from the build itself.
 .PP
 Bear works in two stages.
-First it captures the commands a build executes, and writes them as a
-stream of execution events.
-The capture either observes a real build run, or parses the text of a
-dry run.
-Then semantic analysis recognizes the compiler invocations among those
-events, parses their command lines, and writes the compilation database.
+First it captures the commands as a stream of execution events, from a
+real build run or from the log of one.
+Then it recognizes the compiler invocations among those events, parses
+their command lines, and writes the compilation database.
 .SS Modes
 .TP
 \f[B]Combined mode\f[R] (default)
-\f[CR]bear \-\- <build command>\f[R] runs the build, captures and
-analyzes in one step, and writes the database.
-This is the recommended way to use Bear: it observes the commands the
-build actually executes, so the result is exact.
-Use it whenever you can run the build.
+\f[CR]bear \-\- <build command>\f[R] runs the build and writes the
+database.
+The result is exact, so use this mode whenever you can run the build.
 .TP
 \f[B]Intercept mode\f[R]
-\f[CR]bear intercept\f[R] runs the build but only captures, writing the
-raw event stream to a file.
-Useful when the build is expensive and you want to run it once and
-process the events several times, for example to try different output
-configurations.
+\f[CR]bear intercept\f[R] runs the build and writes the captured events
+to a file, without analyzing them.
 .TP
 \f[B]Rewrite mode\f[R]
-\f[CR]bear rewrite\f[R] runs no build: it is a filter that reads an
-event stream (from \f[CR]bear intercept\f[R], or any producer of the
-documented event format), or a compilation database (from CMake, Ninja,
-Meson, or Bear itself), and writes the compilation database.
-Combine it with intercept mode to re\-generate the database without
-rebuilding.
+\f[CR]bear rewrite\f[R] runs no build.
+It reads an event stream or an existing compilation database, from any
+tool, and writes a compilation database.
 .TP
 \f[B]Check mode\f[R]
 \f[CR]bear check\f[R] runs no build and writes nothing.
-It asks one question of one or several compilation databases: would
-\f[CR]bear rewrite\f[R] change them?
-It exits 0 when a rewrite would leave them alone and 3 when it would
-not, so it works as a gate in CI.
+It reports whether \f[CR]bear rewrite\f[R] would change a compilation
+database, so it works as a gate in CI.
 .TP
 \f[B]Explain mode\f[R]
 \f[CR]bear explain\f[R] runs no build and writes no database.
-It reads the same input as rewrite mode and shows, for each execution,
-how Bear read it and what happened to it.
-Use it to find out why a file is missing from the database, or why an
-entry has the flags it has.
+It shows how Bear reads each execution of an input, so you can find out
+why a file is missing from the database, or why an entry has its flags.
 .TP
 \f[B]Parse mode\f[R]
-\f[CR]bear parse\f[R] produces the compilation database from a log of
-the commands a build ran, without executing anything.
-The log format is a required word after \f[CR]parse\f[R]; Bear never
-guesses it.
-The formats are \f[CR]sh\f[R], shell command text, and
-\f[CR]strace\f[R], the log of a traced build.
-Typical input for \f[CR]sh\f[R] is a build system\(cqs dry run
-(\f[CR]make \-n\f[R]) or a saved build log.
-It is a text parser and inherently lower fidelity than interception;
-reach for it when the build cannot be run, for example to recover a
-database from a CI log.
-See its limitations under COMMANDS.
+\f[CR]bear parse\f[R] runs no build.
+It writes the database from a log of the commands a build ran.
+It is less exact than interception, so use it when the build cannot be
+run.
 .SS Interception methods
-Interception itself has two methods, selectable in the configuration
-file.
-\f[B]Preload\f[R] (the default on Linux and the BSDs) injects a small
-library into every process the build starts and observes its
-\f[CR]exec()\f[R] calls.
-\f[B]Wrapper\f[R] (the default on macOS and Windows) substitutes the
-known compilers with Bear\(cqs wrapper executable.
-Preload is transparent to the build but cannot observe statically linked
-executables, and it is unavailable on Windows and on macOS while System
-Integrity Protection is enabled; forcing it there is a startup error
-that names wrapper mode, not a silent fallback.
-Wrapper mode works on every platform, but the build has to pick the
-wrapper up: a \(lqconfigure\(rq step that discovers compilers must
-itself run under Bear (see TROUBLESHOOTING).
-.SS OPTIONS
+The \f[CR]intercept.mode\f[R] configuration key selects one of two
+methods (see CONFIGURATION for the default on each platform).
+\f[B]Preload\f[R] injects a small library into every process the build
+starts and observes its \f[CR]exec()\f[R] calls.
+It is transparent to the build, but it cannot observe statically linked
+executables.
+It is unavailable on Windows, and on macOS while System Integrity
+Protection is enabled; forcing it there is an error.
+\f[B]Wrapper\f[R] substitutes the known compilers with Bear\(cqs wrapper
+executable.
+It works on every platform, but the build has to pick the wrapper up: a
+\(lqconfigure\(rq step that discovers compilers must itself run under
+Bear (see TROUBLESHOOTING).
+.SH OPTIONS
 .TP
 \f[B]\-c, \-\-config\f[R] \f[I]FILE\f[R]
-Path of the configuration file.
-It controls the interception method, compiler recognition, source
-filtering, duplicate handling, and output formatting (see
-CONFIGURATION).
+Path of the configuration file (see CONFIGURATION).
 May be given before or after a subcommand, once.
-Not accepted with \f[CR]\-\-compilers\f[R].
 .TP
 \f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]
-Override one configuration key for this run, on top of the file (see
-One\-off overrides under CONFIGURATION).
+Override one configuration key for this run (see One\-off overrides
+under CONFIGURATION).
 May be repeated, and may be given before or after a subcommand.
-Not accepted with \f[CR]\-\-compilers\f[R].
 .TP
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:
 \f[CR]compile_commands.json\f[R]).
-\f[CR]\-\f[R] is not accepted here, because in combined mode standard
-output belongs to the build.
-To stream the database, use \f[CR]bear rewrite \-\-output \-\f[R] (see
-COMMANDS).
+\f[CR]\-\f[R] is not accepted here, because standard output belongs to
+the build.
+To stream the database, use \f[CR]bear rewrite \-\-output \-\f[R].
 .TP
 \f[B]\-a, \-\-append\f[R]
 Merge into an existing output file.
-This is the default, so the flag changes nothing; it names the behaviour
-for a script that wants to say what it depends on.
-New entries are placed before the existing ones, so a rebuilt file\(cqs
-newest invocation survives duplicate filtering and replaces the stale
-entry (see \f[CR]duplicates\f[R] under CONFIGURATION).
-The merge drops an existing entry only when its source file is missing
-(see \f[CR]missing_sources\f[R]).
-An entry whose file still exists stays until a run overwrites.
-A file removed from the build keeps its entry, and a second build
-directory gives two entries per file under the default
-\f[CR]duplicates\f[R].
-A run that adds nothing logs one info line, visible with
-\f[CR]RUST_LOG=info\f[R].
+This is the default.
+New entries go first, so with the default \f[CR]filter.duplicates\f[R] a
+rebuilt file replaces its old entry.
+Old entries stay until their source file is gone (see
+\f[CR]filter.missing_sources\f[R]), a filter drops them, or a run uses
+\f[CR]\-\-overwrite\f[R].
+So a file removed from the build but not from disk keeps its entry, and
+a second build directory gives two entries per file.
 .TP
 \f[B]\-\-overwrite\f[R]
-Replace the output file with only this run\(cqs entries, and read
-nothing from it.
-Use it to start a database from scratch.
-Giving it together with \f[CR]\-\-append\f[R] is an error.
+Replace the output file with only this run\(cqs entries.
+The old file is not read.
+Not accepted together with \f[CR]\-\-append\f[R].
 .TP
 \f[B]\-h, \-\-help\f[R]
 Print help.
@@ -157,8 +121,8 @@ Print help.
 Print version.
 .SH COMMANDS
 .SS bear intercept
-Runs the build and captures execution events to a file, without
-analyzing them.
+Use it to run an expensive build once and process its events several
+times, for example with different configurations.
 .PP
 \f[B]bear intercept\f[R] [\f[I]OPTIONS\f[R]] \-\-output \f[I]FILE\f[R]
 \-\- \f[I]BUILD_COMMAND\f[R]\&...
@@ -166,31 +130,26 @@ analyzing them.
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the event file to write.
 Required, and \f[CR]\-\f[R] is not accepted: the build owns standard
-output, and there is no default event\-file name.
+output.
 .SS bear rewrite
-Reads an event stream or a compilation database and writes the
-compilation database.
-It runs no build, so it behaves as a plain filter: diagnostics go to
-standard error, and both ends can be standard streams.
+\f[CR]bear rewrite\f[R] is a plain filter: diagnostics go to standard
+error, and both ends can be standard streams.
 .PP
 \f[B]bear rewrite\f[R] [\f[I]OPTIONS\f[R]]
 .TP
 \f[B]\-i, \-\-input\f[R] \f[I]FILE\f[R]
 Path of the event file or compilation database to read (default:
 \f[CR]\-\f[R], standard input).
-Bear tells the two apart by the content, never by the file name: an
+Bear tells the kinds apart by the content, never by the file name: an
 input whose first non\-blank character is \f[CR][\f[R] is a compilation
 database, an input that is a run of JSON objects each followed by a
 comma is a run of \f[CR]\-MJ\f[R] fragments, and any other input is an
 event stream.
-Any producer of a conforming event stream can pipe into it.
-When standard input is a terminal, or the input turns out to be empty, a
-warning is printed on standard error.
 Bear reads each entry of a database as the compiler call it records, run
 in its \f[CR]directory\f[R], with no environment, and treats it like an
 intercepted call: a launcher is dropped, the \f[CR]recognize\f[R] hints
-apply, the flags are parsed, and the entries are rebuilt in the
-configured form.
+apply, the flags are parsed, and the entry is rebuilt in the configured
+form.
 A \f[CR]command\f[R] is split as POSIX shell words, or with the Windows
 command\-line rules when Bear runs on Windows.
 A relative \f[CR]directory\f[R] is taken against the folder that holds
@@ -198,20 +157,16 @@ the input file, or the current directory for standard input, and the
 resolved directory is written.
 Flags the producer\(cqs compiler took from the environment do not show
 up.
-An entry whose compiler Bear does not recognize gives nothing, as an
-unrecognized call gives nothing in a build.
-To keep it, name the compiler in a \f[CR]recognize\f[R] hint: the entry
-is then parsed as that family.
-A run that dropped such entries prints one warning at the end with the
-count and this hint, and \f[CR]RUST_LOG=info\f[R] lists each one.
-A run that dropped none prints no such warning.
+An entry whose compiler Bear does not recognize is dropped.
+Bear prints one warning with the count, and \f[CR]RUST_LOG=info\f[R]
+lists each one.
+To keep such an entry, name the compiler in a \f[CR]recognize\f[R] item:
+the entry is then parsed as that family.
 An entry with both \f[CR]arguments\f[R] and \f[CR]command\f[R], or with
 neither, is invalid.
-A database with some invalid entries is read without them, and the
-end\-of\-run warning counts them.
+A database with some invalid entries is read without them, with a
+warning that counts them.
 A database that is not valid JSON is read up to the break, with a
-warning.
-A database that is an empty JSON array gives an empty database and a
 warning.
 Fragments are what Clang\(cqs \f[CR]\-MJ\f[R] option writes, one file
 per compiled source.
@@ -224,15 +179,12 @@ A run in which an object has no comma after it, or in which fragments
 mix with event lines, is an input error.
 Give \f[CR]\-i\f[R] more than once to merge several inputs into one
 database.
-Each is told apart on its own, so databases and event files mix.
-Bear reads them in the order given, so the entries of an earlier input
-come before those of a later one.
+Databases and event files mix, and \f[CR]\-\f[R] may be given once.
+Bear reads the inputs in the order given.
 When two inputs hold the same file, \f[CR]filter.duplicates\f[R] decides
 which entry survives: with the default match, the earlier input\(cqs.
-Standard input may be one of them, but naming \f[CR]\-\f[R] twice is a
-usage error.
-When any input cannot be read, Bear reports it and writes nothing, and
-the previous output is unchanged.
+When any input cannot be read, Bear writes nothing, and the previous
+output is unchanged.
 When the output file is also an input
 (\f[CR]\-i compile_commands.json\f[R] with the default output), Bear
 rewrites it in place and does not merge the existing output: an entry
@@ -241,28 +193,21 @@ the rewrite drops is gone.
 \f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
 Path of the compilation database to write (default:
 \f[CR]compile_commands.json\f[R]).
-Pass \f[CR]\-\f[R] to write to standard output; that write is neither
-atomic nor appendable, so \f[CR]\-\-output \-\f[R] together with
-\f[CR]\-\-append\f[R] is rejected.
-Without \f[CR]\-\-append\f[R], the default never merges into standard
-output.
+\f[CR]\-\f[R] writes to standard output.
+That write is not atomic, and \f[CR]\-\-append\f[R] is rejected with it.
 .TP
 \f[B]\-a, \-\-append\f[R]
-Same as in combined mode: merge into the output file, new entries first.
-This is the default for a file.
-It is not the default for \f[CR]\-\-output \-\f[R].
+As in combined mode.
+It is the default for a file, not for \f[CR]\-\-output \-\f[R].
 .TP
 \f[B]\-\-overwrite\f[R]
-Same as in combined mode: replace the output file instead of merging
-into it.
-Not accepted together with \f[CR]\-\-append\f[R].
+As in combined mode.
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
 The input comes from another machine.
 Bear does not check that sources exist: the missing\-source filter is
-off, whatever \f[CR]filter.missing_sources\f[R] says, and no diagnostic
-names it.
-Entries already in the output file, when appending, are kept.
+off, whatever \f[CR]filter.missing_sources\f[R] says, also for entries
+already in the output file.
 Bear does not run a compiler to identify it.
 A \f[CR]cc\f[R], \f[CR]c++\f[R], or \f[CR]CC\f[R] with no configured
 family is parsed as Clang.
@@ -274,28 +219,22 @@ this.
 A configured compiler path matches only by the path as written, or by
 its file name when the build invoked the compiler by that bare name.
 Bear resolves no path on this machine.
-The settings that read this machine\(cqs files are rejected at startup,
-and the error names the setting and the configuration file:
+The settings that read this machine\(cqs files are errors:
 \f[CR]entry.directory.path: canonical\f[R],
 \f[CR]entry.file.path: canonical\f[R], a \f[CR]headers\f[R] section, and
 \f[CR]entry.arguments.from_response_files: true\f[R].
-Leaving \f[CR]entry.arguments.from_response_files\f[R] unset is fine: it
-runs with inlining off under this option.
 A configuration file found automatically applies as usual, so if it has
 one of these settings, pass \f[CR]\-\-config\f[R] with another file.
 .SS bear check
-Reports what \f[CR]bear rewrite\f[R] would change in compilation
-databases, under the same configuration, and writes nothing.
+Uses the configuration as \f[CR]bear rewrite\f[R] does.
 .PP
 \f[B]bear check\f[R] [\f[I]OPTIONS\f[R]]
 .TP
 \f[B]\-i\f[R], \f[B]\-\-input\f[R] \f[I]FILE\f[R]
-A compilation database to check.
+A compilation database to check (default:
+\f[CR]compile_commands.json\f[R] in the current directory).
 Repeat it to check several.
-The default is \f[CR]compile_commands.json\f[R] in the current
-directory.
-An events file is a malformed command line, from a file or from standard
-input.
+An event file is a usage error (exit status 2).
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
 The input comes from another machine, as in rewrite mode.
@@ -319,7 +258,7 @@ bear: warning: src/f.c: dropped (the call compiles nothing)
 bear: 7 problems in 1288 entries; fix with: bear rewrite \-i compile_commands.json
 .EE
 .PP
-The last line is a plain summary with the command that fixes them.
+The last line gives the command that fixes them.
 For one database it rewrites that database in place.
 For several databases it reads the same ones.
 It carries the options that change the result (\f[B]\-c\f[R],
@@ -329,42 +268,27 @@ A change of shape only is not a finding: a \f[CR]command\f[R] that would
 be written as \f[CR]arguments\f[R], an \f[CR]output\f[R] field that
 would be added, or flags that would come from response files.
 .PP
-Entries of a compiler Bear does not recognize are findings too, since a
-rewrite drops them.
-They share one warning.
-A \f[CR]recognize\f[R] item for the compiler keeps them; when there is
-no other finding, the last line says that and gives no command:
+Entries of unrecognized compilers are findings too, and share one
+warning:
 .IP
 .EX
 bear: warning: 2 entries of unrecognized compilers would be dropped; name one in recognize to keep it
 bear: 2 problems in 2 entries; fix with: a recognize item for the compiler
 .EE
 .PP
-Inputs that hold no entry at all are an error, because there is nothing
-to check:
-.IP
-.EX
-bear: error: nothing to check: compile_commands.json has no entries
-.EE
-.PP
 A run without findings does not mean that the database is complete.
 Bear checks the entries that are there, not the compiler calls that
 never became one.
 .SS bear explain
-Shows how Bear reads each execution of its input, and what the output
-stage does with it.
-It runs no build and writes no database.
-The input is an event stream or a compilation database, told apart by
-content, as in rewrite mode.
+The input is read as in rewrite mode.
 Each execution is read in the context the input recorded: its working
 directory, its environment, and its \f[CR]PATH\f[R].
-That context changes the answer: which compiler \f[CR]cc\f[R] is, the
-flags that come from the environment, relative sources and response
-files.
+That context decides which compiler \f[CR]cc\f[R] is, the flags that
+come from the environment, relative sources and response files.
 .PP
 \f[B]bear explain\f[R] [\f[I]OPTIONS\f[R]] [\-\- \f[I]COMMAND\f[R]\&...]
 .PP
-A bug report recipe is to intercept the build, pick the executions with
+For a bug report, intercept the build, pick the executions with
 \f[CR]jq\f[R], and explain them:
 .IP
 .EX
@@ -378,23 +302,20 @@ Path of an event file or compilation database to read (default:
 Not accepted together with a command.
 .TP
 \f[B]\-\-json\f[R]
-Print JSON instead of text.
-The JSON is one array with an object per execution.
-Its shape is not stable yet: field names and nesting may change before
-it is settled with users.
+Print JSON: one array with an object per execution.
+Its shape is not stable yet: field names and nesting may change.
 The text form is for people and may change between releases.
 .TP
 \f[B]\-\-compilers\f[R]
 Print the compilers and launchers Bear recognizes, with a description
 and, for each compiler, the family name (\f[CR]as\f[R]) a configuration
 uses to select it, then exit.
-It reads no configuration, so it is not accepted with
-\f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R], an input,
+Not accepted with \f[CR]\-\-config\f[R], \f[CR]\-\-set\f[R], an input,
 \f[CR]\-\-json\f[R], \f[CR]\-\-no\-local\-lookups\f[R] or a command.
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
-Same as in rewrite mode: no program runs to identify a compiler (an
-ambiguous name such as \f[CR]cc\f[R] is read as Clang unless a
+As in rewrite mode: no program runs to identify a compiler (an ambiguous
+name such as \f[CR]cc\f[R] is read as Clang unless a
 \f[CR]recognize\f[R] item names its family).
 A command given after \f[CR]\(rs\-\(rs\-\f[R] still uses Bear\(cqs own
 environment.
@@ -402,8 +323,7 @@ environment.
 \f[B]\-\- \f[BI]COMMAND\f[B]\&...\f[R]
 Explain one command, in the current directory and with Bear\(cqs own
 environment, instead of reading an input.
-It is a shorthand to try a command line.
-Its context is not the build\(cqs, so for a bug report use recorded
+That is not the build\(cqs context, so for a bug report use recorded
 events.
 .PP
 Each execution gets one block, in input order.
@@ -433,20 +353,11 @@ the stages that did not run.
 Only the stages that judge one execution on its own take part in the
 outcome: \f[CR]filter.tools.exclude\f[R], \f[CR]filter.sources\f[R] and
 the check that an entry is valid.
-Duplicate detection and the missing\-source check do not run, and the
-block says so.
-Merging into an existing database does not apply, since explain mode
-writes none.
-A block for a database entry says that the environment is not recorded.
-.PP
-The configuration is read as in the other modes, so \f[CR]recognize\f[R]
-and \f[CR]filter\f[R] shape the explanation as they shape a rewrite.
-Bear exits 0 when it could read the input, whatever the outcome of each
-execution.
+Duplicate detection, the missing\-source check and merging into an
+existing database do not apply.
+The configuration applies as in rewrite mode.
 .SS bear parse
-Produces the compilation database from a log of the commands a build ran
-or would run, without running anything.
-The format of the log is a required word, and the formats are:
+The log format is a required word, and Bear never guesses it:
 .TP
 \f[CR]sh\f[R]
 Shell command text, such as the output of \f[CR]make \-n\f[R].
@@ -455,14 +366,14 @@ Shell command text, such as the output of \f[CR]make \-n\f[R].
 The log of \f[CR]strace \-f\f[R], recorded on Linux.
 .PP
 A missing or unknown format is a usage error (exit status 2).
-The input is never sniffed: a log read under the wrong format gives skip
-warnings or an empty database.
+A log read under the wrong format gives skip warnings or an empty
+database.
 .PP
 \f[B]bear parse\f[R] \f[I]FORMAT\f[R] [\f[I]OPTIONS\f[R]]
 .SS bear parse sh
 Parses shell command text.
-Typical input is a build system\(cqs dry\-run output, such as
-\f[CR]make \-n\f[R], or a saved build log:
+Typical input is a build system\(cqs dry\-run output, or a saved build
+log:
 .IP
 .EX
 make \-n | bear parse sh
@@ -474,46 +385,25 @@ make \-n | bear parse sh
 Path of the shell text to parse (default: \f[CR]\-\f[R], standard
 input).
 .TP
-\f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R]
-Path of the compilation database to write (default:
-\f[CR]compile_commands.json\f[R]).
-Pass \f[CR]\-\f[R] to write to standard output; that write is neither
-atomic nor appendable, so \f[CR]\-\-output \-\f[R] together with
-\f[CR]\-\-append\f[R] is rejected.
-Without \f[CR]\-\-append\f[R], the default never merges into standard
-output.
-.TP
-\f[B]\-a, \-\-append\f[R]
-Same as in combined mode: merge into the output file, new entries first.
-This is the default for a file.
-It is not the default for \f[CR]\-\-output \-\f[R].
-.TP
-\f[B]\-\-overwrite\f[R]
-Same as in combined mode: replace the output file instead of merging
-into it.
-Not accepted together with \f[CR]\-\-append\f[R].
+\f[B]\-o, \-\-output\f[R] \f[I]FILE\f[R], \f[B]\-a, \-\-append\f[R], \f[B]\-\-overwrite\f[R]
+As in rewrite mode.
 .TP
 \f[B]\-C, \-\-directory\f[R] \f[I]DIR\f[R]
-Initial working directory for the parsed commands.
+Initial working directory for the parsed commands (default: the
+directory Bear runs in).
 Use it for input captured elsewhere (a CI log, a dry run from another
 checkout).
 Give an absolute path.
-For a log from another machine, pass the directory as it was on the
-other machine (see \f[CR]\-\-no\-local\-lookups\f[R]).
 .TP
 \f[B]\-\-no\-local\-lookups\f[R]
-Same as in rewrite mode.
+As in rewrite mode.
 In addition, Bear\(cqs own environment is not used: only a
 \f[CR]VAR=value\f[R] word in front of a command applies to that command.
 .PP
-The commands recognized in the text go through the same semantic
-analysis and output stage as an intercepted build, so the configuration
-applies exactly as in combined mode.
-Parsed commands that are not compiler invocations (\f[CR]ar\f[R],
-\f[CR]mv\f[R], \f[CR]mkdir\f[R]) simply produce no entries.
+The configuration applies as in combined mode.
 .PP
-It understands a documented subset of POSIX shell syntax: word splitting
-and quoting; the \f[CR];\f[R], \f[CR]&&\f[R], \f[CR]||\f[R],
+\f[CR]parse sh\f[R] understands a subset of POSIX shell syntax: word
+splitting and quoting; the \f[CR];\f[R], \f[CR]&&\f[R], \f[CR]||\f[R],
 \f[CR]&\f[R], and \f[CR]|\f[R] separators; comments; redirections;
 \f[CR]cd\f[R], \f[CR]pushd\f[R] and \f[CR]popd\f[R]; brace groups
 (\f[CR]{ ...; }\f[R], whose \f[CR]cd\f[R] persists past the closing
@@ -524,6 +414,7 @@ which track the working directory across a recursive build.
 Sub\-makes print these markers by default; run \f[CR]make \-nw\f[R] to
 have the top\-level make print them too, so the log itself names the
 build root.
+.PP
 Anything outside that subset is skipped and reported on standard error
 with its line number and reason.
 This covers subshells, command substitution, a \f[CR]$NAME\f[R] with no
@@ -536,25 +427,33 @@ A command before the skip on the same line still counts.
 When a \f[CR]cd\f[R] cannot be followed (\f[CR]cd $X\f[R], a bare
 \f[CR]cd\f[R]), the working directory is unknown, and commands are
 skipped until an absolute \f[CR]cd\f[R] or a make marker sets it again.
-The run succeeds as long as at least one line parsed as a command.
 .PP
-Interception remains the higher\-fidelity default: it observes the
-\f[CR]exec()\f[R] calls a build really makes, while
-\f[CR]bear parse sh\f[R] reconstructs approximate events from text the
-build system chose to print.
-A dry run can omit commands (recursive make does not always propagate
-\f[CR]\-n\f[R], and commands behind not\-yet\-generated sources never
-print); the environment and \f[CR]PATH\f[R] used to resolve bare
-executable names are the parse\-time ones, not the real build\(cqs; and
-only POSIX \f[CR]sh\f[R] text is supported.
-Prefer \f[CR]bear \-\- <build command>\f[R] whenever the build can
-actually be run.
+The result is approximate:
+.IP \(bu 2
+A dry run can omit commands.
+A sub\-make called as \f[CR]make\f[R], not \f[CR]$(MAKE)\f[R], does not
+run, so its commands never print.
+Compiles whose source list comes from \f[CR]$(shell ...)\f[R] or
+\f[CR]$(wildcard ...)\f[R] over files not built yet never print.
+.IP \(bu 2
+Silent rules, custom launchers and response files hide details.
+.IP \(bu 2
+A \f[CR]cd\f[R] or \f[CR]pushd\f[R] inside a skipped line is not seen,
+so later entries can have the wrong directory.
+.IP \(bu 2
+\f[CR]popd\f[R] with nothing saved goes to the start directory.
+.IP \(bu 2
+Variables hold for the whole input, up to 1024 names.
+A later name counts as unknown.
+.IP \(bu 2
+Bare executable names are resolved with the environment and
+\f[CR]PATH\f[R] of the parse run, not of the build.
+.IP \(bu 2
+Only POSIX \f[CR]sh\f[R] text is supported.
 .PP
-Entries are reconstructed from the text alone, but the output filters
-still see this machine\(cqs file system.
+The output filters still see this machine\(cqs file system.
 With the default \f[CR]filter.missing_sources: drop\f[R], a log whose
-sources are absent gives an empty database, and Bear prints a warning
-saying so.
+sources are absent gives an empty database.
 .PP
 For a log from a CI runner, a container, or a colleague\(cqs machine,
 pass \f[CR]\-\-no\-local\-lookups\f[R].
@@ -567,8 +466,6 @@ or those entries carry the directory Bear runs in.
 Write source filter rules and compiler paths in the configuration as the
 paths appear in the log.
 .SS bear parse strace
-Produces the compilation database from the log of \f[CR]strace \-f\f[R],
-the way \f[CR]bear parse sh\f[R] does from shell text.
 Use it for the builds that interception cannot see: statically linked
 tools, setuid programs, and builds that scrub the environment.
 The log is recorded on Linux, and Bear reads it on every host.
@@ -587,54 +484,39 @@ The options are those of \f[CR]bear parse sh\f[R]: \f[CR]\-i\f[R],
 \f[CR]\-o\f[R], \f[CR]\-a\f[R], \f[CR]\-\-overwrite\f[R],
 \f[CR]\-C\f[R], \f[CR]\-\-no\-local\-lookups\f[R], \f[CR]\-c\f[R] and
 \f[CR]\-\-set\f[R].
-\f[CR]\-C\f[R] is the directory of the first process of the log, which
-the log does not hold.
+Here \f[CR]\-C\f[R] is the directory of the first process, which the log
+does not hold.
 .PP
-Every \f[CR]execve\f[R] and \f[CR]execveat\f[R] call that succeeded is
-an execution, as strace printed it, with its escapes decoded.
-A call that failed (\f[CR]make\f[R] searching \f[CR]PATH\f[R]) is not a
-command that ran, and gives nothing.
-A call that strace split into an unfinished and a resumed line is
-joined.
-Lines of other system calls, signals and exits give nothing and no
+Each successful \f[CR]execve\f[R] or \f[CR]execveat\f[R] call is one
+execution, with strace\(cqs escapes decoded.
+A failed call (\f[CR]make\f[R] searching \f[CR]PATH\f[R]) and the lines
+of other system calls, signals and exits give nothing, without a
 warning.
 .PP
-Each process has a working directory.
-The first process starts in \f[CR]\-C\f[R], or in the directory Bear
-runs in.
-A child starts in the directory of its parent at the fork, which Bear
-reads from the \f[CR]clone\f[R], \f[CR]clone3\f[R], \f[CR]fork\f[R] and
-\f[CR]vfork\f[R] lines.
-A \f[CR]chdir\f[R] that succeeded moves the process, and so does a
-\f[CR]fchdir\f[R], when \f[CR]\-y\f[R] made strace print the path of the
-descriptor.
+Bear follows the working directory of each process through the
+\f[CR]clone\f[R], \f[CR]clone3\f[R], \f[CR]fork\f[R], \f[CR]vfork\f[R],
+\f[CR]chdir\f[R] and \f[CR]fchdir\f[R] lines.
 Record with \f[CR]\-y\f[R], or a \f[CR]fchdir\f[R] leaves the directory
 unknown.
 .PP
-The log holds the environment of each exec when it is recorded with
-\f[CR]\-v\f[R], and then environment\-derived flags such as
-\f[CR]CPATH\f[R] work as in every mode.
+Record with \f[CR]\-v\f[R], so the log holds the environment of each
+exec, and environment\-derived flags such as \f[CR]CPATH\f[R] work as in
+every mode.
 Without \f[CR]\-v\f[R] each exec has an empty environment, and Bear
 prints one warning.
 Bear\(cqs own environment is never used.
 .PP
 strace shortens long strings and lists unless \f[CR]\-s\f[R] is large.
 An exec whose program path or arguments strace shortened (shown with
-\f[CR]...\f[R]) is skipped with a warning that names the line, because
-an entry with a cut path would be wrong.
-After the warnings, Bear prints one warning that counts those execs and
-shows how to record the build in full.
-An environment variable that strace shortened is not used, but its exec
-stays.
-Bear warns about it when the variable matters to the build, such as
-\f[CR]CPATH\f[R].
+\f[CR]...\f[R]) is skipped with a warning.
+A shortened environment variable is not used, but its exec stays; Bear
+warns when the variable matters to the build, such as \f[CR]CPATH\f[R].
 A line that is not strace output, an unfinished call that never resumed,
 and an exec in a process of unknown directory are skipped with a warning
 too.
-The run fails, as in \f[CR]bear parse sh\f[R], when the log is not empty
-and every exec record was skipped or none was present.
+The run fails when the log is not empty and every exec record was
+skipped or none was present.
 .PP
-Fidelity is bounded by what was recorded.
 An exec that strace did not follow, or a log cut short, gives no entry.
 .SS bear config init
 Prints a starter configuration file on standard output and exits.
@@ -646,50 +528,28 @@ bear config init > bear.yml
 .PP
 \f[B]bear config init\f[R]
 .PP
-Only \f[CR]schema: 5\f[R] is live.
-Every other key appears as a comment: the settings at their defaults,
-and the lists of rules as examples.
-Saved as is, the file means the built\-in defaults, so the user
-uncomments what to change.
-.PP
-Bear reads no configuration file and writes no file.
-\f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] do not apply: naming a file
-or giving an override is a usage error.
+Only \f[CR]schema: 5\f[R] is set.
+Every other key is a comment: the settings at their defaults, and the
+lists of rules as examples.
+Saved as is, the file means the built\-in defaults.
+\f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] are usage errors here.
 .SS bear config show
 Prints the configuration Bear would use for a run, as YAML, and exits.
 Bear reads the output back as the same configuration.
-It runs no build and writes no file.
 .PP
 \f[B]bear config show\f[R] [\f[B]\-\-config\f[R] \f[I]FILE\f[R]]
 [\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R]]\&...
 .PP
-The first line is a comment that names the file and how Bear found it:
-named with \f[CR]\-\-config\f[R], in the current directory, in a
-directory above it, or in the user configuration directory.
-With no file it says the built\-in defaults apply.
-When relative paths in the file have a start directory, a second comment
-names it.
+Comments in the output name the configuration file and how Bear found
+it, and the start directory of relative paths.
+\f[CR]# default\f[R] marks a setting the file leaves out, and
+\f[CR]# \-\-set\f[R] marks one that an override set.
+A list of rules or a section that is off shows as one comment line, such
+as \f[CR]# tools: none\f[R].
 Relative source rules print as Bear uses them, so they show as absolute
 paths.
 .PP
-A trailing comment says where a value came from.
-\f[CR]# default\f[R] marks a setting the file leaves out, and
-\f[CR]# \-\-set\f[R] marks one that an override set.
-A value from the file has no comment.
-Interception \f[CR]mode\f[R] shows the default of this platform.
-A list of rules that is off, and a section that is not written, show as
-one comment line, such as \f[CR]# tools: none\f[R],
-\f[CR]# sources: none\f[R], \f[CR]# recognize: none\f[R],
-\f[CR]# socket: default\f[R] and \f[CR]# headers: off\f[R].
-\f[CR]base\f[R] shows only when set.
-.PP
-\f[CR]\-\-config\f[R] and \f[CR]\-\-set\f[R] work before or after
-\f[CR]show\f[R].
-A file that cannot be used, or an override that is wrong, is the same
-error as in every other mode, the exit status is non\-zero, and standard
-output is empty.
-So \f[CR]bear config show > /dev/null\f[R] checks a file without a
-build.
+\f[CR]bear config show > /dev/null\f[R] checks a file without a build.
 Do not redirect the output onto the file Bear reads: the shell empties
 that file first.
 .SH OUTPUT
@@ -704,9 +564,7 @@ The working directory of the compilation.
 The main translation unit source file.
 .TP
 \f[B]arguments\f[R]
-The compilation command as an array of strings.
-This is the default; Bear prefers it over \f[CR]command\f[R] because it
-avoids shell\-escaping issues.
+The compilation command as an array of strings (the default).
 .TP
 \f[B]command\f[R]
 The compilation command as a single string, quoted with POSIX shell
@@ -726,15 +584,11 @@ the configuration to normalize them.
 Two compilers produce an entry shape worth knowing about:
 .IP \(bu 2
 \f[B]swiftc\f[R]: a whole\-module invocation naming several
-\f[CR].swift\f[R] sources produces one entry per source, each carrying
-the complete invocation\(cqs arguments (every source of the module, not
-just its own).
-This matches the shape CMake emits and SourceKit\-LSP consumes: in
-whole\-module compilation each file\(cqs semantics depend on every other
-source.
-The repeated argument data is expected, not a bug.
+\f[CR].swift\f[R] sources produces one entry per source, each with all
+the arguments of the invocation.
+The repetition is expected.
 The internal \f[CR]swift\-frontend\f[R] jobs that \f[CR]swiftc\f[R]
-spawns are filtered out automatically.
+spawns give no entries.
 .IP \(bu 2
 \f[B]valac\f[R]: one entry per \f[CR]valac\f[R] invocation (valac
 compiles all of a target\(cqs \f[CR].vala\f[R]/\f[CR].gs\f[R] sources
@@ -744,18 +598,12 @@ Since valac transpiles to C and compiles the result, the database also
 contains entries for the generated C files (see TROUBLESHOOTING for the
 clangd consequences).
 .SH CONFIGURATION
-Bear reads a YAML configuration file, found by search (see FILES) or
-named with \f[CR]\-\-config\f[R].
+Bear reads a YAML configuration file, found by search or named with
+\f[CR]\-\-config\f[R].
 Without one, built\-in defaults apply.
-A file that is written at all must say \f[CR]schema: 5\f[R]; every
-section below it is optional.
 A key Bear does not know is an error.
-The message names the file and the full key, and suggests the closest
-known key when one is close.
 The example below shows every section.
-\f[CR]bear config init\f[R] prints a starter file with every key in
-comments, and \f[CR]bear config show\f[R] prints what Bear would use for
-a run:
+See also \f[CR]bear config init\f[R] and \f[CR]bear config show\f[R].
 .IP
 .EX
 schema\f[B]:\f[R] 5
@@ -773,6 +621,9 @@ recognize\f[B]:\f[R]
 filter\f[B]:\f[R]
   tools\f[B]:\f[R]
     exclude\f[B]:\f[R] \f[B][\f[R]nvcc\f[B]]\f[R]
+  sources\f[B]:\f[R]
+    include\f[B]:\f[R] \f[B][\f[R].\f[B],\f[R] ./tests/integration\f[B]]\f[R]\f[I]   # default: none\f[R]
+    exclude\f[B]:\f[R] \f[B][\f[R]./tests\f[B]]\f[R]\f[I]                  # default: none\f[R]
   duplicates\f[B]:\f[R] \f[B][\f[R]directory\f[B],\f[R] file\f[B]]\f[R]\f[I]   # default\f[R]
   missing_sources\f[B]:\f[R] drop\f[I]           # default\f[R]
 entry\f[B]:\f[R]
@@ -794,60 +645,48 @@ headers\f[B]:\f[R]
   from\f[B]:\f[R] siblings
 .EE
 .PP
-Every value above is illustrative; the non\-default ones are annotated
-inline.
-Each section below states its actual defaults.
-A file with no \f[CR]filter\f[R] section still drops entries whose
-source is missing and duplicate entries, because
-\f[CR]filter.missing_sources\f[R] and \f[CR]filter.duplicates\f[R] have
-defaults.
-A schema 4 file is rejected with a message that points to the migration
-guide, \c
-.UR https://rizsotto.github.io/Bear/guides/migrate-to-schema-5.html
-.UE \c
-\&.
+The values are examples; the comments give the defaults.
 A JSON Schema for editors is at \c
 .UR https://rizsotto.github.io/Bear/reference/bear-schema-5.json
 .UE \c
 \&.
+.SS schema
+A file that is written at all must say \f[CR]schema: 5\f[R].
+Every other key is optional.
 .SS base
 An absolute path.
 Relative paths and relative patterns in the file
 (\f[CR]filter.sources\f[R]) start from it.
-Without it they start from the directory that holds the file, for a file
-named with \f[CR]\-\-config\f[R] and for a found file alike.
-A file found in the user configuration directory belongs to no project
-and has no such directory, so it needs \f[CR]base\f[R] when it holds a
-relative path or pattern; without it Bear stops before any work and
-names the file and the setting.
+Default: the directory that holds the file.
+A file found in the user configuration directory has no such start
+directory, so it needs \f[CR]base\f[R] when it holds a relative path or
+pattern; else Bear stops with an error.
 Absolute paths, and patterns that start with \f[CR]**\f[R], ignore it.
 \f[CR]recognize\f[R] and \f[CR]filter.tools.exclude\f[R] are not joined:
 they match as the build wrote them.
 .SS intercept
-Controls the interception method (see DESCRIPTION for the trade\-offs):
+The interception method and its report socket.
 .IP \(bu 2
-\f[B]mode\f[R]: \f[CR]preload\f[R] (default on Linux and the BSDs) or
-\f[CR]wrapper\f[R] (default on macOS and Windows; works everywhere).
+\f[B]mode\f[R]: \f[CR]preload\f[R] or \f[CR]wrapper\f[R].
+Default: \f[CR]preload\f[R] on Linux and the BSDs, \f[CR]wrapper\f[R] on
+macOS and Windows.
 .IP \(bu 2
 \f[B]socket\f[R]: Where the report socket lives and who may use it.
 Both methods report each execution to Bear over a UNIX domain socket,
-except on Windows, where Bear listens on the loopback interface and this
-section is a configuration error.
+except on Windows, where Bear uses the loopback interface and this
+section is an error.
 Bear makes a directory named \f[CR]bear\-\f[R] followed by eight hex
 digits inside a base directory, puts the socket there, and removes both
 when it ends.
-Without this section, the base is the first of
-\f[CR]XDG_RUNTIME_DIR\f[R], \f[CR]TMPDIR\f[R] and \f[CR]/tmp\f[R] that
-is set and works.
+.IP \(bu 2
+\f[B]socket.dir\f[R]: The base directory.
+It must be an absolute path to a directory that exists.
+Default: the first of \f[CR]XDG_RUNTIME_DIR\f[R], \f[CR]TMPDIR\f[R] and
+\f[CR]/tmp\f[R] that is set and works.
 If none works, Bear reports over the loopback interface.
 A \f[CR]socket.dir\f[R] turns that fallback off: when the socket cannot
 be made there, Bear does not run the build and exits with an error.
 \f[CR]socket.access\f[R] alone keeps it.
-.RS 2
-.IP \(bu 2
-\f[B]socket.dir\f[R]: The base directory.
-It must be an absolute path to a directory that exists.
-Bear tries no other base.
 .IP \(bu 2
 \f[B]socket.access\f[R]: \f[CR]owner\f[R] or \f[CR]all\f[R].
 With \f[CR]owner\f[R], only the user who runs Bear can connect (the
@@ -859,53 +698,11 @@ other users enter.
 A default base that does not is skipped, and a \f[CR]socket.dir\f[R]
 that does not is an error.
 Default: \f[CR]owner\f[R], or \f[CR]all\f[R] when Bear runs as root.
-.RE
 .SS recognize
-Hints for compiler recognition.
-Bear recognizes GCC\- and Clang\-compatible drivers (including
-cross\-compiler prefixed names), the common vendor compiler drivers and
-standalone assemblers, \f[CR]swiftc\f[R] and \f[CR]valac\f[R], compiler
-launchers, and MPI compiler wrappers.
-Run \f[CR]bear explain \-\-compilers\f[R] for the full list of
-recognized compiler names, each with the \f[CR]as\f[R] value it maps to.
-.PP
-A few recognition behaviors are worth knowing.
-Compiler launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R],
-\f[CR]sccache\f[R], \f[CR]icecc\f[R]) are dropped from the recorded
-command: \f[CR]ccache gcc \-c main.c\f[R] produces an entry for
-\f[CR]gcc \-c main.c\f[R].
-MPI compiler wrappers are recorded as invoked, not expanded to the
-compiler they wrap; Clang tooling that needs the wrapper\(cqs baked\-in
-include paths can point at it directly, for example with clangd\(cqs
-\f[CR]\-\-query\-driver\f[R].
-C++20 module\-interface units (\f[CR].cppm\f[R], \f[CR].ixx\f[R], and
-similar) are recognized as sources, while precompiled \f[CR].pcm\f[R]
-artifacts never appear as an entry\(cqs \f[CR]file\f[R].
-Sources are known by extension, unless the call names their language
-with the compiler\(cqs own flag (\f[CR]\-x c\f[R], \f[CR]/Tc\f[R],
-\f[CR]/TC\f[R]): then the files it covers are sources whatever their
-extension, so \f[CR]cc \-x c \-c gen.inc\f[R] gets an entry.
-.PP
-In wrapper mode Bear wraps a set of programs, and this section can only
-add to it.
-The set is every compiler Bear recognizes by its built\-in names on PATH
-at startup, the programs named in the compiler environment variables
-(\f[CR]CC\f[R], \f[CR]CXX\f[R], and similar), and the items of this
-section that are paths (wrapped under their file name) or names (the
-first program with that name on PATH).
-A name pattern adds nothing, so a pattern that matches every name does
-not wrap the shell.
-An item that does not exist is skipped.
-When two programs have the same file name, the one named in a compiler
-environment variable wins, then a path item, then a name item, then the
-PATH scan; Bear warns when an item you listed loses.
-No item removes a program from the set.
-Preload mode is unaffected: it intercepts every executed program
-regardless of this section.
-.PP
 Use this section when a compiler is not recognized, or is recognized
 wrongly.
-The value is a list of items:
+The value is a list of items.
+Default: none.
 .IP \(bu 2
 \f[B]match\f[R]: A path (has a \f[CR]/\f[R]), a name (no \f[CR]/\f[R]),
 or a name pattern (a name with a glob character: \f[CR]*\f[R],
@@ -930,16 +727,57 @@ Within one of these, the first item in the file wins.
 Required.
 The accepted values are the \f[CR]as\f[R] names shown by
 \f[CR]bear explain \-\-compilers\f[R].
-A launcher is not a valid value, and Bear refuses the item.
-Launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R], \f[CR]sccache\f[R],
-\f[CR]icecc\f[R]) are recognized by their own name only.
+A launcher is not a valid value: launchers are recognized by their own
+name only.
+.PP
+Bear recognizes GCC\- and Clang\-compatible drivers (including
+cross\-compiler prefixed names), the common vendor compiler drivers and
+standalone assemblers, \f[CR]swiftc\f[R] and \f[CR]valac\f[R], compiler
+launchers, and MPI compiler wrappers.
+\f[CR]bear explain \-\-compilers\f[R] lists every recognized name with
+its \f[CR]as\f[R] value.
+.PP
+Compiler launchers (\f[CR]ccache\f[R], \f[CR]distcc\f[R],
+\f[CR]sccache\f[R], \f[CR]icecc\f[R]) are dropped from the recorded
+command: \f[CR]ccache gcc \-c main.c\f[R] produces an entry for
+\f[CR]gcc \-c main.c\f[R].
+.PP
+MPI compiler wrappers are recorded as invoked, not expanded to the
+compiler they wrap.
+Tooling that needs the wrapper\(cqs built\-in include paths can point at
+it directly, for example with clangd\(cqs \f[CR]\-\-query\-driver\f[R].
+.PP
+C++20 module\-interface units (\f[CR].cppm\f[R], \f[CR].ixx\f[R], and
+similar) are recognized as sources.
+Precompiled \f[CR].pcm\f[R] files never appear as an entry\(cqs
+\f[CR]file\f[R].
+.PP
+Sources are known by extension, unless the call names their language
+with the compiler\(cqs own flag (\f[CR]\-x c\f[R], \f[CR]/Tc\f[R],
+\f[CR]/TC\f[R]): then the files it covers are sources whatever their
+extension, so \f[CR]cc \-x c \-c gen.inc\f[R] gets an entry.
+.PP
+In wrapper mode Bear wraps a set of programs, and this section can only
+add to it.
+The set is every compiler Bear recognizes by its built\-in names on
+\f[CR]PATH\f[R] at startup, the programs named in the compiler
+environment variables (\f[CR]CC\f[R], \f[CR]CXX\f[R], and similar), and
+the items of this section that are paths (wrapped under their file name)
+or names (the first program with that name on \f[CR]PATH\f[R]).
+A name pattern adds nothing, so a pattern that matches every name does
+not wrap the shell.
+An item that does not exist is skipped.
+When two programs have the same file name, the one named in a compiler
+environment variable wins, then a path item, then a name item, then the
+\f[CR]PATH\f[R] scan; Bear warns when an item you listed loses.
+No item removes a program from the set.
+Preload mode intercepts every executed program, whatever this section
+says.
 .PP
 The generic names \f[CR]cc\f[R], \f[CR]c++\f[R], and the HPE Cray PrgEnv
-wrapper \f[CR]CC\f[R] are classified by probing the executable\(cqs
-\f[CR]\-\-version\f[R] output, since the same basename can be a
-different compiler depending on the platform or the loaded environment
-module.
-When the probe cannot classify the executable, override it:
+wrapper \f[CR]CC\f[R] are classified by running the executable with
+\f[CR]\-\-version\f[R].
+When that cannot classify it, override it:
 .IP
 .EX
 recognize\f[B]:\f[R]
@@ -947,24 +785,24 @@ recognize\f[B]:\f[R]
     as\f[B]:\f[R] clang
 .EE
 .SS filter
-Every way an entry can be dropped.
-A list a filter does not name drops nothing.
-\f[CR]duplicates\f[R] and \f[CR]missing_sources\f[R] are not lists of
-patterns, so they carry defaults.
+The rules that drop entries.
+A list that is not written drops nothing.
+\f[CR]duplicates\f[R] and \f[CR]missing_sources\f[R] apply even without
+this section.
 .IP \(bu 2
 \f[B]tools.exclude\f[R]: A list of names, name patterns or paths.
 An entry whose tool matches one of them is dropped.
 The tool is the compiler as recorded, or the compiler after a launcher
 (\f[CR]ccache nvcc \-c k.cu\f[R] is \f[CR]nvcc\f[R]).
-The syntax is the one of \f[CR]recognize.match\f[R], with one
-difference: a path matches only that path, never another call of the
-same file name, and not the bare name.
-A name or a name pattern matches the file name in any directory.
+The syntax is that of \f[CR]recognize.match\f[R], with one difference: a
+path matches only that path, never another call of the same file name,
+and not the bare name.
+Default: none.
 The list also applies to entries read from an existing database when
 appending.
-An item that is a launcher (\f[CR]ccache\f[R], \f[CR]distcc\f[R],
-\f[CR]sccache\f[R], \f[CR]icecc\f[R]), bare or as a path, is an error:
-list the compiler it runs instead.
+A launcher (\f[CR]ccache\f[R], \f[CR]distcc\f[R], \f[CR]sccache\f[R],
+\f[CR]icecc\f[R]), bare or as a path, is an error: list the compiler it
+runs instead.
 A masquerade path such as \f[CR]/usr/lib/ccache/gcc\f[R] is valid,
 because its file name is a compiler, and it matches entries recorded
 with that path.
@@ -975,19 +813,25 @@ that keep or drop an entry by the path of its source file.
 A relative \f[CR]file\f[R] is joined to the entry\(cqs
 \f[CR]directory\f[R] first, and \f[CR].\f[R] and \f[CR]..\f[R] are
 folded by text.
-A rule is one of three forms.
+Default: none.
+A rule is one of three forms:
+.RS 2
+.IP \(bu 2
 A path (it has a \f[CR]/\f[R]) names a file or a directory and matches
 it and everything below it, by whole components.
+.IP \(bu 2
 A pattern holds \f[CR]*\f[R], \f[CR]?\f[R] or \f[CR][\f[R]; without a
 \f[CR]/\f[R] it matches the base name, with a \f[CR]/\f[R] it matches
 the full path or a parent directory.
 A \f[CR]*\f[R] or \f[CR]?\f[R] does not cross a \f[CR]/\f[R]; a
 \f[CR]**\f[R] component does.
+.IP \(bu 2
 A bare name (no \f[CR]/\f[R], no pattern character) matches a file or
 directory of that name at any depth, also in the directories above the
 project: \f[CR]build\f[R] drops every file of a project checked out
 under \f[CR]/build\f[R].
 To mean one directory, write its path, such as \f[CR]./build\f[R].
+.PP
 Paths decide first: of the path rules that contain the file, the deepest
 one decides, an include rule keeps it and an exclude rule drops it,
 whatever the order of the lists.
@@ -998,34 +842,38 @@ So \f[CR]exclude: [./tests]\f[R] with
 tests; write \f[CR]include: [., ./tests/integration]\f[R] to keep the
 rest of the project too, or \f[CR]/\f[R] in place of \f[CR].\f[R] to
 keep files outside the project as well.
+.PP
 Patterns and bare names are allowed in the exclude list only.
 They run after the paths, drop a file the paths kept, and no include
 rule brings it back.
+.PP
 Matching is case\-sensitive on every platform and does not touch the
 file system: symlinks are not resolved.
 Paths are compared after \f[CR]entry.directory.path\f[R] and
 \f[CR]entry.file.path\f[R] formatting and before remapping.
-An empty item, a malformed pattern, a pattern or a name in the include
-list, or the same path in both lists is an error.
+.PP
 A relative path, and a relative pattern with a \f[CR]/\f[R], starts from
 the directory of the file, or from \f[CR]base\f[R] (see base).
 \f[CR]src/test\f[R] and \f[CR]./src/test\f[R] mean the same.
+.PP
+An empty item, a malformed pattern, a pattern or a name in the include
+list, or the same path in both lists is an error.
+.RE
 .IP \(bu 2
 \f[B]duplicates\f[R]: A list of entry fields to compare
 (\f[CR]file\f[R], \f[CR]arguments\f[R], \f[CR]directory\f[R],
 \f[CR]command\f[R], \f[CR]output\f[R]).
 Two entries are duplicates when all of the configured fields match; the
 first occurrence is kept.
-The default is \f[CR]directory\f[R] and \f[CR]file\f[R], so one entry is
-kept per source file per directory, regardless of arguments; when a
-build compiles the same file with different flags, add
+Default: \f[CR][directory, file]\f[R].
+So one entry is kept per source file per directory, regardless of
+arguments; when a build compiles the same file with different flags, add
 \f[CR]arguments\f[R] to keep an entry per configuration.
-Combined with appending (new entries first), the default means a rebuilt
-file\(cqs newest invocation replaces its stale entry.
 \f[CR]command\f[R] and \f[CR]arguments\f[R] cannot both be listed, and
 the list cannot be empty.
 .IP \(bu 2
-\f[B]missing_sources\f[R]: \f[CR]drop\f[R] (default) or \f[CR]keep\f[R].
+\f[B]missing_sources\f[R]: \f[CR]drop\f[R] or \f[CR]keep\f[R].
+Default: \f[CR]drop\f[R].
 With \f[CR]drop\f[R], an entry whose source file is missing from the
 file system is dropped.
 A relative \f[CR]file\f[R] is checked against the entry\(cqs
@@ -1037,30 +885,31 @@ the build deletes after compiling it is usually kept, while in rewrite
 and parse mode it is dropped.
 Entries read when appending are checked the same way, so
 \f[CR]bear \-\- true\f[R] trims entries for files that are gone.
-The \f[CR]\-\-no\-local\-lookups\f[R] option of \f[CR]bear rewrite\f[R]
-and \f[CR]bear parse sh\f[R] turns the check off, whatever this key
+\f[CR]\-\-no\-local\-lookups\f[R] turns the check off, whatever this key
 says.
 .SS entry
 The shape of each entry.
 .IP \(bu 2
 \f[B]directory.path\f[R], \f[B]file.path\f[R]: How to format the path in
-these fields: \f[CR]as\-is\f[R] (default, no transformation),
+these fields: \f[CR]as\-is\f[R] (no transformation),
 \f[CR]canonical\f[R] (resolve symlinks; requires the path to exist),
 \f[CR]absolute\f[R], or \f[CR]relative\f[R] (\f[CR]file.path\f[R] only,
 relative to the \f[CR]directory\f[R] field).
+Default: \f[CR]as\-is\f[R].
 The \f[CR]canonical\f[R] format is rejected with
 \f[CR]\-\-no\-local\-lookups\f[R].
 .IP \(bu 2
-\f[B]arguments.write_as\f[R]: \f[CR]arguments\f[R] (default) writes the
+\f[B]arguments.write_as\f[R]: \f[CR]arguments\f[R] writes the
 \f[CR]arguments\f[R] array.
 \f[CR]command\f[R] writes the \f[CR]command\f[R] string, for consumers
 that read only that field.
+Default: \f[CR]arguments\f[R].
 .IP \(bu 2
 \f[B]arguments.from_response_files\f[R]: Replace \f[CR]\(atfile\f[R]
 response\-file references with the file\(cqs tokenized contents
 (resolved relative to the compilation\(cqs working directory, expanded
 recursively, using the compiler\(cqs quoting convention).
-Enabled by default.
+Default: \f[CR]true\f[R].
 With \f[CR]\-\-no\-local\-lookups\f[R] it is always off, and an explicit
 \f[CR]true\f[R] is an error.
 When off, an \f[CR]\(atfile\f[R] argument is recorded verbatim.
@@ -1074,56 +923,52 @@ GCC/Clang header\-search paths (\f[CR]CPATH\f[R],
 \f[CR]C_INCLUDE_PATH\f[R], \f[CR]CPLUS_INCLUDE_PATH\f[R],
 \f[CR]OBJC_INCLUDE_PATH\f[R]) become include flags, and MSVC\(cqs
 \f[CR]CL\f[R] / \f[CR]_CL_\f[R] become leading / trailing options.
-Enabled by default; set to \f[CR]false\f[R] to record only the
-command\-line flags.
-(Unrelated to the \f[CR]CC=\(dqgcc \-std=c11\(dq\f[R] convention handled
-during interception; see TROUBLESHOOTING.)
+Default: \f[CR]true\f[R].
+Set to \f[CR]false\f[R] to record only the command\-line flags.
 .IP \(bu 2
 \f[B]output.include\f[R]: Write the \f[CR]output\f[R] field.
-Enabled by default.
+Default: \f[CR]true\f[R].
 .IP \(bu 2
 \f[B]paths.remap\f[R]: A list of rules, each with \f[CR]from\f[R] and
 \f[CR]to\f[R], both required.
+Default: none.
 A path under \f[CR]from\f[R] moves under \f[CR]to\f[R], so a database
 recorded in a container resolves on the host.
-Without rules, no path changes.
+.RS 2
+.IP \(bu 2
 The rule applies to \f[CR]directory\f[R], \f[CR]file\f[R] and
 \f[CR]output\f[R], and to the source and output paths in the arguments.
+Paths in other flags, such as \f[CR]\-I\f[R], \f[CR]\-isystem\f[R] and
+\f[CR]\-\-sysroot\f[R], are not changed.
+.IP \(bu 2
 It matches whole path components (\f[CR]/src\f[R] does not match
 \f[CR]/srcx\f[R]), and when two rules match, the longer \f[CR]from\f[R]
 wins, whatever their order.
+.IP \(bu 2
 \f[CR]from\f[R] must be an absolute path.
 A relative \f[CR]to\f[R] starts from the directory of the file, or from
 \f[CR]base\f[R] (see base), so a committed rule from \f[CR]/src\f[R] to
 \f[CR].\f[R] means the project directory on every machine.
-A rule in \f[CR]\-\-set\f[R] starts from the directory Bear runs in.
-Paths in other flags, such as \f[CR]\-I\f[R], \f[CR]\-isystem\f[R] and
-\f[CR]\-\-sysroot\f[R], are not changed.
+.IP \(bu 2
 Remapping runs after the filters, the \f[CR]missing_sources\f[R] check
 and \f[CR]headers\f[R], which see the paths as the build wrote them, and
 before \f[CR]duplicates\f[R], so an entry for \f[CR]/src/a.c\f[R] and an
 existing one for the remapped path count as one file.
-Remapping needs no file on this machine, so
-\f[CR]\-\-no\-local\-lookups\f[R] accepts it.
-A run that appends to a database that has entries, and reads this
-machine\(cqs files, is an error with rules set: the old entries carry
-paths from the other side, and the checks would drop them.
+.IP \(bu 2
+With rules set, appending to a database that has entries is an error,
+unless \f[CR]\-\-no\-local\-lookups\f[R] is given.
 Use \f[CR]\-\-overwrite\f[R], or capture without rules and run
-\f[CR]bear rewrite \-\-no\-local\-lookups\f[R] on the host (see
-EXAMPLES).
+\f[CR]bear rewrite \-\-no\-local\-lookups\f[R] on the host.
+.RE
 .SS headers
-Editors and linters often need compile flags for header files, not only
-for the translation units that were compiled.
-When the section is written, Bear synthesizes an entry for a header by
-cloning the arguments of a compiled C/C++/Objective\-C translation unit,
-with the source path replaced by the header path and the output flag
-removed.
-Without the section there are no header entries.
+When this section is written, Bear adds an entry for a header by cloning
+the arguments of a compiled C/C++/Objective\-C translation unit, with
+the source path replaced by the header path and the output flag removed.
+Default: no header entries.
 Rejected with \f[CR]\-\-no\-local\-lookups\f[R].
 .IP \(bu 2
 \f[B]from\f[R]: Required.
 How headers are discovered and which translation unit donates the flags.
-An empty \f[CR]headers\f[R] section is an error that lists both choices:
 .RS 2
 .IP \(bu 2
 \f[CR]siblings\f[R]: headers receive an entry cloned from a compiled
@@ -1135,24 +980,27 @@ directories without compiled sources (the split \f[CR]include/\f[R] +
 .IP \(bu 2
 \f[CR]dependency\-files\f[R]: reads the make\-style \f[CR].d\f[R]
 dependency files the build already emitted (for example via
-\f[CR]\-MMD\f[R]) and synthesizes an entry for each header prerequisite
-that resolves inside the compilation\(cqs working directory.
+\f[CR]\-MMD\f[R]) and adds an entry for each header prerequisite that
+resolves inside the compilation\(cqs working directory.
 Accurate, and reaches headers in other directories, but requires the
 build to have left dependency files on disk.
 .RE
 .PP
 The header extension set is fixed (the built\-in C\-family headers).
-Synthesized entries pass through duplicate detection like any other
-entry, so a header with a real compilation entry is not duplicated.
+Header entries pass \f[CR]filter.duplicates\f[R] too, so by default a
+header with a real entry gets no second one.
 .SS One\-off overrides
-\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R] changes one key for one run, for a
-CI line or an experiment, without editing the file.
+\f[B]\-\-set\f[R] \f[I]KEY=VALUE\f[R] changes one key for one run,
+without editing the file.
+Repeat it for more keys.
 \f[I]KEY\f[R] is the dotted path of the key, as in
 \f[CR]filter.sources.exclude\f[R].
 It names a setting or a section, never a position in a list.
 \f[I]VALUE\f[R] is YAML, so a list is written
 \f[CR]\-\-set \(aqfilter.duplicates=[file]\(aq\f[R] and a mapping
 \f[CR]\-\-set \(aqfilter={missing_sources: keep}\(aq\f[R].
+A \f[CR]\-\-set\f[R] with no \f[CR]=\f[R] or with an empty key is a
+usage error.
 .PP
 The override applies on top of the one file Bear found, or the file
 named with \f[CR]\-\-config\f[R], or the built\-in defaults when there
@@ -1173,16 +1021,7 @@ runs in, never from the directory of the file and never from
 \f[CR]base\f[R].
 To move the start for the file\(cqs own relative rules, set the base:
 \f[CR]\-\-set base=$PWD\f[R].
-.IP \(bu 2
-\f[CR]base\f[R] must be absolute, so \f[CR]\-\-set base=.\f[R] is an
-error.
-.IP \(bu 2
-An error about an override names it, as in
-\f[CR]\-\-set filter.sourcez\f[R], where an error about the file names
-the file.
-A key Bear does not know gets the same suggestion as in a file.
-A command line with no \f[CR]=\f[R], or with an empty key, is a usage
-error.
+\f[CR]base\f[R] must be absolute.
 .SH EXIT STATUS
 In combined and intercept mode, Bear ends the way the build ended.
 When the build exits on its own, Bear exits with the same code: 0 when
@@ -1221,7 +1060,6 @@ In check mode, Bear exits 0 when a rewrite would leave the inputs alone
 and 3 when it would change or drop at least one entry.
 An error of Bear\(cqs own exits 1, and so do inputs that hold no entry.
 A malformed command line exits 2.
-So a caller tells a stale database from a failed run.
 .PP
 In explain mode, Bear exits 0 when it could read the input, whatever the
 outcome of each execution, and non\-zero when it cannot read it.
@@ -1230,20 +1068,10 @@ In parse mode, Bear exits 0 when the input could be parsed \- even when
 the database comes out empty because the text named no compiler
 invocations \- and also on empty input (with a warning on standard
 error).
-It exits non\-zero when every non\-empty input line was skipped, so a
-run that understood nothing cannot pass for a successful one.
+It exits non\-zero when every non\-empty input line was skipped.
 .PP
 If Bear itself encounters an internal error, it exits non\-zero
 regardless of the build command\(cqs status.
-.PP
-Bear 5.0 removed two run modes: \f[CR]bear semantic\f[R] is now
-\f[CR]bear rewrite\f[R], and \f[CR]bear parse\-sh\f[R] is now
-\f[CR]bear parse sh\f[R].
-The compiler list that \f[CR]bear semantic \-\-print\-compilers\f[R]
-printed is \f[CR]bear explain \-\-compilers\f[R].
-A command line that still uses an old name exits 2, and the error names
-the replacement.
-This message goes away after 2027.
 .SH SIGNALS
 Bear stands in for the build.
 The build runs in Bear\(cqs process group and session, so the terminal
@@ -1269,45 +1097,27 @@ for the build.
 While no build runs, a signal aborts Bear.
 This covers rewrite mode, explain mode, parse mode, and the time Bear
 writes the output.
-Bear removes its temporary files, leaves an output file as it was, and
-ends by the signal.
+Bear prints a warning, removes its temporary files, leaves an output
+file as it was, and ends by the signal.
 Entries already written to standard output stay written.
-Before it ends, Bear prints one line on standard error:
-\f[CR]bear: warning: interrupted by <SIG>; stopped before finishing\f[R].
-On Windows the name is \f[CR]Ctrl\-C\f[R] or \f[CR]SIGTERM\f[R].
 .PP
 If a signal reaches Bear while the build runs, the build was
 interrupted.
-When appending, which is the default, the existing output stays as it
-was.
-With \f[CR]\-\-overwrite\f[R], the captured entries replace it.
-When the interrupted build does not exit 0, Bear prints one warning on
-standard error.
-The text depends on the case:
-.IP \(bu 2
-Appending, and the output existed: \f[CR]<output> is unchanged\f[R].
-.IP \(bu 2
-Appending, and the output did not exist:
-\f[CR]<output> was not written\f[R].
-.IP \(bu 2
-Overwriting: \f[CR]<output> was replaced with a partial result\f[R].
-.IP \(bu 2
-Intercept mode: \f[CR]<output> holds the events captured so far\f[R].
-.PP
-Each line starts with
-\f[CR]bear: warning: the build was interrupted;\f[R].
+When appending, which is the default, and the build does not exit 0,
+nothing is written: an existing output stays as it was, and a missing
+one is not created.
+With \f[CR]\-\-overwrite\f[R], the captured entries replace the output.
+In intercept mode, the event file holds the events captured so far.
+When the interrupted build does not exit 0, Bear prints one warning that
+says what happened to the output.
 A build that exits 0 always publishes and prints no warning.
 A build killed by a signal that did not go through Bear is a failed
 build, and a failed build publishes.
-.PP
-See EXIT STATUS for how Bear ends.
 .SH ENVIRONMENT
 .TP
 \f[B]XDG_RUNTIME_DIR\f[R], \f[B]TMPDIR\f[R]
-Bear makes the directory for its report socket under the first of these
-that is set and works, else under \f[CR]/tmp\f[R].
-The \f[CR]intercept.socket.dir\f[R] key overrides them.
-See CONFIGURATION.
+Where Bear puts its report socket: see \f[CR]intercept.socket\f[R] under
+CONFIGURATION.
 .TP
 \f[B]RUST_LOG\f[R]
 Selects the diagnostic format and verbosity on standard error.
@@ -1318,7 +1128,6 @@ When set to a level (\f[CR]error\f[R], \f[CR]warn\f[R], \f[CR]info\f[R],
 or \f[CR]debug\f[R], in increasing verbosity), Bear switches to a
 developer format that tags every line with a timestamp, the level, the
 emitting process and its pid, and the source location.
-Debug output is essential for troubleshooting; see TROUBLESHOOTING.
 .SH FILES
 The configuration file \f[CR]bear.yml\f[R] is searched in the following
 locations, in order; the first file found is loaded:
@@ -1328,8 +1137,6 @@ The current working directory.
 .TP
 \f[B]\f[CB]../bear.yml\f[B]\f[R], and so on up to the file system root
 Each parent directory, nearest first.
-Run from a subdirectory of the project, Bear finds the file at the
-project root.
 .TP
 \f[B]\f[CB]$XDG_CONFIG_HOME/bear.yml\f[B]\f[R], \f[B]\f[CB]$XDG_CONFIG_HOME/Bear/bear.yml\f[B]\f[R] (Unix)
 When \f[CR]$XDG_CONFIG_HOME\f[R] is set.
@@ -1361,27 +1168,21 @@ bear \-\- cmake \-\-build build
 .EE
 .PP
 In wrapper mode the configure step must also run under Bear, so it
-discovers the wrapper as the compiler; discard that run\(cqs output:
+discovers the wrapper as the compiler.
+\f[CR]\-\-overwrite\f[R] on the build drops the entries of the configure
+run:
 .IP
 .EX
 bear \-\- cmake \-B build
-bear \-\- cmake \-\-build build
+bear \-\-overwrite \-\- cmake \-\-build build
 .EE
 .PP
-Capture once, analyze many times.
-This allows trying output configurations without rebuilding:
+Capture once, analyze many times:
 .IP
 .EX
 bear intercept \-\-output events.json \-\- make
 bear rewrite \-\-input events.json
 bear \-\-config strict.yml rewrite \-\-input events.json \-\-output strict.json
-.EE
-.PP
-Find out why a source file is missing from the database.
-Pick its execution from the captured events and explain it:
-.IP
-.EX
-jq \-c \(aqselect(.arguments | index(\(dqsrc/a.c\(dq))\(aq events.json | bear explain
 .EE
 .PP
 Move a database captured in a container to the host.
@@ -1423,9 +1224,7 @@ The existing output is not merged in:
 bear rewrite \-i compile_commands.json
 .EE
 .PP
-Merge the databases of several build directories.
-The earlier input wins when two hold the same file in the same
-directory:
+Merge the databases of several build directories:
 .IP
 .EX
 bear rewrite \-i core/build/compile_commands.json \(rs
@@ -1452,9 +1251,8 @@ Recover a database from a dry run, without building:
 make \-n | bear parse sh
 .EE
 .PP
-For a recursive Make build, add \f[CR]\-w\f[R].
-The top\-level make then prints \f[CR]Entering directory\f[R] markers
-too, and parse sh resolves every command against the right directory:
+For a recursive Make build, add \f[CR]\-w\f[R], so the log names the top
+directory too:
 .IP
 .EX
 make \-nw | bear parse sh
@@ -1500,25 +1298,22 @@ Bear ends the run with one warning that says why:
 bear: warning: Compilation database is empty: the build ran no compiler that Bear recognizes
 .EE
 .PP
-The most common cause is that the build executed no compiler: an
-incremental build with everything up to date runs nothing.
-Bear intercepts executed commands only; it does not read the build
-files.
+The most common cause is an incremental build with everything up to
+date: it runs no compiler.
 Run a clean build.
 .PP
-In wrapper mode, a \(lqconfigure\(rq step that detects compilers
-captures the real compiler path before Bear can substitute the wrapper.
-Run the configure step under Bear too (discarding that output), then run
-the build under Bear.
+In wrapper mode, a \(lqconfigure\(rq step that detects compilers records
+the real compiler path before Bear can substitute the wrapper.
+Run the configure step under Bear too, then run the build with
+\f[CR]\-\-overwrite\f[R] (see EXAMPLES).
 .SS Compiler variables with flags
 In wrapper mode Bear accepts the GNU Make convention of a compiler
 variable carrying a trailing flag or two
 (\f[CR]CC=\(dqgcc \-std=c11\(dq make\f[R]): it splits the value on
 whitespace, resolves the first token as the compiler, and rewrites the
 variable so the build still sees the flags.
-This is a Unix / GNU Make convention; native Windows build systems
-(MSBuild, \f[CR]nmake\f[R]) do not consume \f[CR]CC\f[R]/\f[CR]CXX\f[R]
-from the environment.
+Native Windows build systems (MSBuild, \f[CR]nmake\f[R]) do not read
+\f[CR]CC\f[R]/\f[CR]CXX\f[R] from the environment.
 For anything beyond simple whitespace\-separated tokens (quoting,
 metacharacters, substitutions), use \f[CR]CFLAGS\f[R] /
 \f[CR]CXXFLAGS\f[R] / \f[CR]LDFLAGS\f[R] instead; Bear passes those
@@ -1530,7 +1325,7 @@ means Bear\(cqs preload library was built against a newer glibc than the
 one the SDK\(cqs compilers load: the library must be ABI\-compatible
 with the libc of the intercepted process, not only with the host\(cqs.
 Use a Bear build linked against a glibc no newer than the SDK\(cqs.
-The project wiki\(cqs Troubleshooting page lists diagnostic commands.
+The documentation site has commands to compare the two versions.
 .SS Language servers on Vala projects
 vala\-language\-server reads the \f[CR]command\f[R] field and ignores
 the \f[CR]arguments\f[R] array; build the database with
