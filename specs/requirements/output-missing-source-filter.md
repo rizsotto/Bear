@@ -47,7 +47,7 @@ writes the database. This is on by default.
   in every mode; turning the option off gives a full database. When the
   input is declared to come from another machine, the check is not
   applied (`cli-input-from-another-machine`).
-- The error when every candidate entry is dropped is owned by
+- The warning when every candidate entry is dropped is owned by
   [`output-json-compilation-database`](output-json-compilation-database.md).
 
 ## Non-functional constraints

@@ -1,6 +1,6 @@
 ---
 title: JSON compilation database output
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -69,13 +69,24 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 - **Given** a build whose entries are all valid but one with an empty
   `directory`, **when** Bear writes the output, **then** the valid
   entries appear unchanged. The exit code is owned by `cli-exit-codes`.
-- **Given** a build where every candidate entry is dropped, whatever
-  dropped it (failed validation, a missing source file, a working
-  directory that no longer exists), **when** Bear writes the output,
-  **then** the database is written as an empty JSON array `[]`, and a
-  single error reports that every entry was dropped. When missing
-  source files caused drops, the error also says that the check can be
-  turned off.
+- **Given** a run that writes a database with no entry, **when** Bear
+  ends, **then** the database is an empty JSON array `[]`, and one
+  warning at the end says that it is empty and why. The run does not fail
+  for it (`cli-exit-codes`). The reasons are:
+  - the build ran no compiler that Bear recognizes;
+  - the input was empty, or held no compiler call;
+  - every candidate entry was dropped. The warning gives the count per
+    cause: failed validation, a missing source file, a missing working
+    directory, a filter rule, an unrecognized compiler. For missing
+    source files it also says that the check can be turned off, and for
+    unrecognized compilers that a recognition hint keeps them.
+- That warning is the only one about the empty result. A warning another
+  requirement asks for about the same cause (an empty input, a count of
+  dropped entries) is this line, not a second one.
+- **Given** an interrupted build or a run that fails with an error of
+  Bear's own, **when** Bear ends, **then** it does not print that
+  warning. The message for an interrupted build is owned by
+  `output-append`.
 - **Given** a run that writes at least one entry and drops at least one
   invalid entry, new, read from a database input, or read from the
   existing database, **when** Bear
@@ -111,5 +122,6 @@ keep is owned by `output-duplicate-detection`, and how the `file`,
 
 ## Rationale
 
+- [Exit status is not a verdict on the content](../rationale/exit-status-is-not-a-content-verdict.md)
 - [Only invalid drops are reported at the end](../rationale/invalid-drops-reported-at-the-end.md)
 - [Appending by default, and why the flag came first](../rationale/append-default-migration.md)

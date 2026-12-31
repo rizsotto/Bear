@@ -1,6 +1,6 @@
 ---
 title: Exit codes by mode
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -8,9 +8,11 @@ status: implemented
 Shells, CI runners, and parent `make` rules read Bear's exit code to
 decide whether a run worked. When Bear runs a build, the exit code
 reports the build's result. When Bear runs without a build, it reports
-whether Bear could do its own job. This file owns the whole exit-code
-contract, so a caller never has to piece it together from the mode
-requirements.
+whether Bear could do its own job. It never says whether the database is
+good: an empty database does not make a build, a rewrite or a parse
+fail. Check mode is the one exception, because a verdict on a database
+is its job. This file owns the whole exit-code contract, so a caller
+never has to piece it together from the mode requirements.
 
 ## Acceptance criteria
 
@@ -28,7 +30,8 @@ requirements.
 | combined, intercept | entries are dropped by output validation | the build's code |
 | rewrite, parse | the input is empty, or is understood even when the output is empty | `0` |
 | rewrite, parse | non-empty input in which nothing is understood | non-zero |
-| check | the inputs are read and give no finding | `0` |
+| check | the inputs hold at least one entry and give no finding | `0` |
+| check | the inputs are read and hold no entry at all | `1` |
 | check | the inputs are read and give at least one finding | `3` |
 | rewrite, parse, check, explain, config | an error of Bear's own | `1` |
 | rewrite, parse, check, explain, config | the command line is malformed | `2` |
@@ -40,8 +43,8 @@ requirements.
 
 In every mode that runs no build the error codes are exact: `1` for an
 error of Bear's own, `2` for a malformed command line. So in check mode
-a caller can tell a stale database (`3`) from a run that failed (`1`,
-`2`). Where the build runs, "non-zero" is all the contract says.
+a caller can tell a stale database (`3`) from a run that failed or had
+nothing to check (`1`, `2`). Where the build runs, "non-zero" is all the contract says.
 
 Which command lines are malformed is owned by the mode requirements, for
 example [`input-events-format`](input-events-format.md)
@@ -107,6 +110,11 @@ for the event-file usage errors.
 - **Given** check mode with no input named and no
   `compile_commands.json` in the current directory, **when** it runs,
   **then** Bear exits `1`.
+- **Given** check mode on a database that is an empty JSON array,
+  **when** it runs, **then** Bear exits `1`. Rewrite mode on the same
+  database exits `0`.
+- **Given** a build that exits `0` and runs no compiler, **when** Bear
+  finishes, **then** the database is an empty array and Bear exits `0`.
 - **Given** rewrite mode or parse mode with a named input file that
   does not exist, **when** it runs, **then** Bear exits non-zero.
 - **Given** a command line with no build command or with an unknown
@@ -135,6 +143,7 @@ The skip-and-continue rule for input lines is owned by
 
 ## Rationale
 
+- [Exit status is not a verdict on the content](../rationale/exit-status-is-not-a-content-verdict.md)
 - [End like the build](../rationale/end-like-the-build.md)
 - [An interrupted build and the output mode](../rationale/interrupted-build-and-output-mode.md)
 - [The old run mode names are removed in 5.0](../rationale/removed-run-mode-names.md)

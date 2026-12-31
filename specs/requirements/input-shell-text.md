@@ -1,6 +1,6 @@
 ---
 title: Compilation database from shell command text
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -347,8 +347,9 @@ environment: that may belong to another machine than the build.
   warning and a summary of one command parsed and one line skipped. The
   `for` line counts once, not once per command inside it.
 - **Given** input with nothing skipped, **when** the mode runs, **then**
-  it prints no warning. Its summary is at info level, shown only when
-  the user opts in.
+  it prints no warning about the input. Its summary is at info level,
+  shown only when the user opts in. The warning for a database with no
+  entry is owned by `output-json-compilation-database`.
 - **Given** empty input, **when** the mode runs, **then** it prints a
   warning that no commands were found.
 - **Given** real `make -n` output from the zlib fixture, **when** the

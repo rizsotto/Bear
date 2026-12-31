@@ -23,7 +23,7 @@ chosen, since the same key would mean different things per run.
 Such users declare the input as coming from another machine, which
 turns the check off
 ([input-from-another-machine-switch](input-from-another-machine-switch.md)),
-or turn the option off. The run reports an error when every entry is
+or turn the option off. The run prints a warning when every entry is
 dropped, so the empty output is never silent.
 
 In combined mode Bear writes entries while the build runs, so each

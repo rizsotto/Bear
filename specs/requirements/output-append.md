@@ -1,6 +1,6 @@
 ---
 title: Appending to an existing compilation database
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -44,7 +44,8 @@ events, and it does not apply to standard output.
   that says nothing was added and how many entries were kept in which
   file. It says why: the build ran no compiler (combined mode), or the
   input held no compiler call (rewrite mode and parse mode). At the
-  default log level Bear prints nothing.
+  default log level Bear prints nothing, unless the database is left with
+  no entry (`output-json-compilation-database`).
 - **Given** a run that is appending, **when** an existing entry names a
   source file that is missing, **then** the merge drops it
   (`output-missing-source-filter`). Every other existing entry stays,

@@ -37,9 +37,13 @@ rewrite command that fixes them.
   the check until it is rewritten.
 - Every new rewrite stage is a new finding kind for free, and must
   report what it drops and why.
-- Entries of unrecognized compilers are counted on one line and are no
-  finding, though the rewrite drops them: a database from a toolchain Bear
-  does not know would otherwise fail every check.
+- Entries of unrecognized compilers are findings, because the rewrite
+  drops them. A database from a toolchain Bear does not know fails the
+  check until a hint names the compiler. They share one warning line.
+- A database with no entries is not a finding, since no rewrite changes
+  it. The check fails with `1`: it had nothing to check, as for a missing
+  file. See
+  [exit-status-is-not-a-content-verdict](exit-status-is-not-a-content-verdict.md).
 
 ## References
 

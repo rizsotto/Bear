@@ -1,6 +1,6 @@
 ---
 title: Diagnostic message format
-status: implemented
+status: proposed
 ---
 
 ## Intent
@@ -48,9 +48,9 @@ does it.
   no opt-in to logging, **when** the user runs it, **then** the skip is
   reported on standard error as `bear: warning: <message>`, and standard
   output carries only the database.
-- **Given** a build that gives no warnings or errors and no opt-in to
-  logging, **when** the user runs it under Bear, **then** Bear writes
-  nothing to standard error.
+- **Given** a build that gives no warnings or errors, a database with at
+  least one entry, and no opt-in to logging, **when** the user runs the
+  build under Bear, **then** Bear writes nothing to standard error.
 - **Given** the wrapper mechanism and a wrapper that fails to report an
   execution, **when** the failure is logged without opt-in, **then** the
   line starts with `wrapper: error:`.
