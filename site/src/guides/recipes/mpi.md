@@ -8,26 +8,16 @@ Run the build under Bear exactly as you would without MPI:
 bear -- make
 ```
 
-A build that compiles through `mpicc`, `mpicxx`, `mpifort`, or one of the
-Intel MPI wrappers needs no special configuration: Bear recognizes all of
-them and records the wrapper invocation itself. See [MPI compiler
-wrappers](../../reference/supported-compilers.md#mpi-compiler-wrappers)
-and [Supported compilers](../../reference/supported-compilers.md) for the
-full name table and the wrapper-is-recorded-as-invoked contract in
-general. This page covers what that contract means in practice: what
-actually lands in the recorded entry, and the one place the database can
-differ from what a reader expects.
+Bear recognizes `mpicc`, `mpicxx`, `mpifort` and the Intel MPI wrappers,
+and records the wrapper call itself, with no configuration. See [MPI
+compiler wrappers](../../reference/supported-compilers.md#mpi-compiler-wrappers).
 
 ## Open MPI/MPICH vs. Intel
 
-Open MPI's and MPICH's wrappers share one family id, `mpi`, and parse
-with the GCC flag table. Intel's wrappers (`mpiicc`, `mpiifort`, and the
-rest) are recognized too, but as extra names on the `intel_cc` and
-`intel_fortran` families instead of the generic `mpi` id: `mpiicc` is
-`icc`/`icx` with MPI's paths baked in, and Intel's flag table has arity
-rules (for example `-debug` takes a following argument) that the GCC
-table would mis-parse. See [Use Bear with Intel oneAPI
-compilers](intel-oneapi.md) for those two families in general.
+Open MPI's and MPICH's wrappers are the `mpi` family and use the GCC flag
+table. Intel's wrappers (`mpiicc`, `mpiifort` and the rest) belong to
+`intel_cc` and `intel_fortran` instead, so Intel's own flags parse
+correctly. See [Use Bear with Intel oneAPI compilers](intel-oneapi.md).
 
 ## What actually lands in the entry
 
@@ -51,38 +41,24 @@ where `mpicc` is a script that execs `gcc` with `-I/opt/mpi/include
 ]
 ```
 
-`arguments` holds the command exactly as the build wrote it: no `gcc`,
-and none of the wrapper's baked-in `-I`/`-L` flags, since Bear does not
-run the wrapper to learn them. Clang tooling that needs those flags to
-resolve MPI headers should point at the wrapper directly; clangd does
-this with `--query-driver`. See [Set up clangd for a project without
-CMake](clangd-setup.md) for pointing an editor at the database once it
-exists.
+`arguments` holds the command as the build wrote it: no `gcc`, and none
+of the wrapper's own `-I`/`-L` flags. A tool that needs those flags to find
+MPI headers should ask the wrapper; clangd does this with
+`--query-driver=/path/to/mpicc`.
 
 ## The compiler the wrapper execs is usually not a second entry
 
-In preload mode Bear does intercept the compiler the wrapper execs
-internally, not just the wrapper itself, but that rarely shows up as a
-second entry in `compile_commands.json`: the default duplicate filter
-(`directory` and `file`) treats the two invocations as the same
-compilation and keeps whichever comes first, the wrapper's. That
-lower-level invocation surfaces as its own entry only if you widen
-`filter.duplicates` to include `arguments` (see [Configure
-Bear](../../reference/configuration.md#filter)); ordinarily that is
-not useful, since it names an intermediate compiler call rather than the
-one your build system actually asked for.
+In preload mode Bear also sees the compiler that the wrapper runs. The
+default duplicate filter (`directory` and `file`) keeps only the first of
+the two, the wrapper's call. The inner call gets its own entry only if you
+add `arguments` to `filter.duplicates` (see [Configure
+Bear](../../reference/configuration.md#filter)).
 
-MPICH's compiler-override options, `-cc=`, `-cxx=`, and `-fc=`, are also
-accepted without the `=` (`-cc gcc`); either form is recognized as a
-driver option that takes a value, so it never gets misread as compiling a
-source file named `gcc`.
+MPICH's compiler-override options `-cc=`, `-cxx=` and `-fc=` also work
+without the `=` (`-cc gcc`).
 
 ## Related pages
 
-- [Use Bear with Intel oneAPI compilers](intel-oneapi.md) for the
-  `intel_cc`/`intel_fortran` families the Intel MPI wrappers reuse.
 - [Use Bear with ccache, distcc, or icecc](ccache-distcc-icecc.md) for
-  the launcher case, where Bear records the wrapped compiler instead.
-- [Supported compilers](../../reference/supported-compilers.md) for the full
-  recognized-name table.
+  launchers, where Bear records the wrapped compiler instead.
 - [Recipes](index.md) for the other tasks.

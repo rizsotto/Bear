@@ -10,43 +10,34 @@ module load PrgEnv-cray
 bear -- make
 ```
 
-On an HPE Cray system the toolchain is selected by which module is
-loaded, not by which package is installed: `module load` rewrites `PATH`
-(and other environment variables) for the shell that runs it. Once the
-right compiler is on `PATH`, Bear needs nothing else; it watches
-whatever the build executes, the same as anywhere else. The same applies
-to an NVIDIA HPC SDK module (`module load nvhpc`) on a cluster that
-provides one.
+On an HPE Cray system the loaded module selects the toolchain:
+`module load` rewrites `PATH` for the shell that runs it. Bear needs
+nothing else. The same applies to an NVIDIA HPC SDK module
+(`module load nvhpc`).
 
 ## Recognized drivers
 
-Cray's own compiler drivers - `craycc`, `crayCC`, `craycxx` (`cray_cc`,
-built on Clang, with a few Cray-specific extensions such as `-fcray-*`)
-and `crayftn`/`ftn` (`cray_fortran`) - and the NVIDIA HPC SDK's `nvc`,
-`nvc++`, `nvfortran` (`nvidia_hpc`) are all recognized directly. The
-legacy PGI names, `pgcc`, `pgc++`, `pgfortran`, map to the same
-`nvidia_hpc` family and its flag table (`-Mvect`, `-acc`, `-gpu`, and the
-rest), since the PGI compiler became the NVIDIA HPC SDK. See [Supported
-compilers](../../reference/supported-compilers.md) for the full name
-table.
+Bear recognizes these directly:
+
+- Cray C and C++: `craycc`, `crayCC`, `craycxx` (family `cray_cc`);
+- Cray Fortran: `crayftn`, `ftn` (`cray_fortran`);
+- NVIDIA HPC SDK: `nvc`, `nvc++`, `nvfortran`, and the old PGI names
+  `pgcc`, `pgc++`, `pgfortran` (`nvidia_hpc`).
+
+See [Supported compilers](../../reference/supported-compilers.md) for the
+full table.
 
 ## `cc`, `CC`, and `ftn`: the PrgEnv wrapper names
 
-`cc` and `CC` are ambiguous on a Cray system - either can front CCE, GCC,
-or another vendor's compiler depending on the loaded programming
-environment module - so neither is in Bear's static table; Bear
-classifies them by probing `--version` once and caching the result, the
-mechanism [Supported
-compilers](../../reference/supported-compilers.md#ambiguous-names)
-documents in general. The probe answers `gcc` or `clang` only, never
-`cray_cc`, so add a `recognize:` item when you need the family pinned
-exactly, or when the probe cannot identify the compiler at all.
+On a Cray system `cc` and `CC` can be CCE, GCC or another compiler,
+depending on the loaded module. So Bear runs `--version` once to classify
+them (see [Ambiguous
+names](../../reference/supported-compilers.md#ambiguous-names)). The probe
+answers `gcc` or `clang` only, never `cray_cc`. Add a `recognize:` item
+when you need the exact family, or when the probe fails.
 
-`ftn`, by contrast, is recognized directly as Cray Fortran (`as:
-cray_fortran`) regardless of which programming environment module is
-loaded. If a loaded module makes `ftn` front a different Fortran
-compiler on your system, override it the same way you would any
-misclassified compiler:
+`ftn` is always recognized as Cray Fortran (`cray_fortran`). If a module
+on your system makes `ftn` front another Fortran compiler, override it:
 
 ```yaml
 schema: 5
@@ -57,10 +48,7 @@ recognize:
 
 ## Related pages
 
-- [Supported compilers](../../reference/supported-compilers.md) for the full
-  recognized-name table and the ambiguous-name probe.
 - [Generate compile_commands.json for an MPI project](mpi.md) if the
-  build also calls `mpicc`/`mpifort`-style wrappers directly instead of
-  the `cc`/`CC`/`ftn` drivers.
+  build also calls `mpicc`/`mpifort` directly.
 - [Configure Bear](../../reference/configuration.md) for the `recognize:` section.
 - [Recipes](index.md) for the other tasks.

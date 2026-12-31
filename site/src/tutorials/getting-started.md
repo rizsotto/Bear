@@ -42,11 +42,10 @@ $ sha256sum lua-5.4.8.tar.gz
 bear -- make
 ```
 
-Bear runs the build exactly as `make` would on its own, forwarding its
-output, and adds one thing: a `compile_commands.json` file in the
-current directory, one entry per compiled source file. Lua's Makefile
-recurses into `src`, so this produces 34 entries, one for each `.c` file
-that went into `lua` and `luac`.
+Bear runs the build as `make` alone would, and adds a
+`compile_commands.json` file in the current directory, one entry per
+compiled source file. Lua's Makefile recurses into `src`, so this produces
+34 entries, one for each `.c` file that went into `lua` and `luac`.
 
 ## Look at the result
 
@@ -119,10 +118,8 @@ lfunc.c:196:42: warning: Although the value stored to 'upl' is used in the enclo
       |                                          ^
 ```
 
-That is a real finding in Lua's own source, produced by clang-tidy, not
-by Bear: Bear's job ends at writing `compile_commands.json`, and every
-tool built on Clang's tooling API, from editors to linters to
-refactoring tools, takes it from there.
+That is a real finding in Lua's own source. Any tool built on Clang's
+tooling API can use the database the same way.
 
 ## Next steps
 

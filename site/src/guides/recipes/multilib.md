@@ -2,18 +2,12 @@
 
 # Intercept a 32-bit build on a 64-bit host
 
-A build that runs 32-bit compilers or 32-bit build tools on a 64-bit
-host records nothing from them: the build still exits `0`, no error
-appears, and `compile_commands.json` just comes out short or empty. The
-preload library a normal Bear install ships is built for the host's
-64-bit ELF class, and the dynamic linker cannot inject a 64-bit shared
-library into a 32-bit process (see [How Bear
-works](../../understanding/how-it-works.md#two-ways-to-capture-a-real-build)
-for what preload does and why the ELF class has to match). [Exit
-status](../../reference/exit-status.md#notes) covers why a missing
-preload library never turns into a non-zero exit: the dynamic linker
-treats it as something to warn about and skip, not to fail on, so
-nothing about the run tells you a source file went unrecorded.
+A build that runs 32-bit compilers or 32-bit build tools on a 64-bit host
+records nothing from them. It still exits `0`, no error stops it, and
+`compile_commands.json` comes out short or empty. The preload library is
+64-bit, and the dynamic linker cannot inject it into a 32-bit process. It
+warns and skips it (see [Exit
+status](../../reference/exit-status.md#notes)).
 
 On glibc Linux this is fixable: build a second, 32-bit preload library,
 install it alongside the normal 64-bit one, and point `bear-driver` at
@@ -99,7 +93,7 @@ install scripts do it for you:
 ```sh
 cd <prefix>/libexec/bear
 mkdir -p lib lib64
-mv 'target/i686-unknown-linux-gnu/debug/libexec.so' lib/libexec.so
+mv <bear-source>/target/i686-unknown-linux-gnu/debug/libexec.so lib/libexec.so
 mv '$LIB/libexec.so' lib64/libexec.so
 rmdir '$LIB'
 ```
@@ -133,24 +127,19 @@ libexec/bear/lib/libexec.so:   ELF 32-bit LSB shared object
 libexec/bear/lib64/libexec.so: ELF 64-bit LSB shared object
 ```
 
-Swapping them produces the same silent, short database as having no
-32-bit library at all: a 32-bit process looks only in `lib`, finds an
-object of the wrong class, and skips it. That output is worth including
-in any report about a multilib install. The rest of the tree, and what
-`PREFIX` and `DESTDIR` mean, is in [Install Bear](../../installation.md).
+Swapping them gives the same silent, short database as having no 32-bit
+library: a 32-bit process looks only in `lib`, finds the wrong class and
+skips it. Include the `file` output when you report a problem with a
+multilib install.
 
 ## Confirm it worked
 
-Run the build under `bear -- <build>` as usual. If it drives any 32-bit
-compiler or a 32-bit build tool that execs a compiler on its own behalf,
-compare the entry count in `compile_commands.json` with and without
-`lib/libexec.so` in place: removing the 32-bit library drops exactly the
-entries that 32-bit process would have contributed, while the build
-itself still exits `0`. With the library missing, the dynamic linker also
-prints the warning covered in [Troubleshooting: LD_PRELOAD
-errors](../troubleshooting.md#ld_preload-errors) - `cannot be preloaded
-(cannot open shared object file): ignored.` - which is the tell that this
-is the missing-32-bit-library case rather than some other silent gap.
+Run the build under `bear -- <build>`. If it uses a 32-bit compiler or
+build tool, the entry count drops when you take `lib/libexec.so` away, and
+the build still exits `0`. With the library missing, the dynamic linker
+prints `cannot be preloaded (cannot open shared object file): ignored.`
+(see [Troubleshooting: LD_PRELOAD
+errors](../troubleshooting.md#ld_preload-errors)).
 
 ## Limitations
 
@@ -170,12 +159,6 @@ cross-compiling](cross-compilation.md#when-preload-cannot-reach-the-compiler).
 
 ## Related pages
 
-- [Generate compile_commands.json when cross-compiling](cross-compilation.md)
-  for the general cross-prefix and wrong-ELF-class story.
 - [Install Bear](../../installation.md) for `PREFIX`, `DESTDIR`, and
   `INTERCEPT_LIBDIR`.
-- [Exit status](../../reference/exit-status.md) for why Bear exits `0`
-  even when a preload library never loaded.
-- [Troubleshooting](../troubleshooting.md) for `LD_PRELOAD` errors and
-  other silent interception failures.
 - [Recipes](index.md) for the other tasks.

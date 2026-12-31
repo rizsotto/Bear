@@ -6,9 +6,8 @@ Every run that writes a database to a file merges into the file that is
 already there: `bear -- make`, `bear rewrite` and `bear parse sh` alike.
 New entries go first, the old entries follow, and an old entry is
 dropped only when its source file is gone (by default) or a new entry
-replaces it. Nothing a build did not touch is lost, so an incremental
-build adds to the database and a build that compiles nothing leaves it
-as it was.
+replaces it. So an incremental build adds to the database, and a build
+that compiles nothing leaves it as it was.
 
 ## The order decides who wins
 
@@ -32,22 +31,19 @@ The merge removes an old entry in two cases:
   (`filter.missing_sources`).
 
 It cannot tell a file that was dropped from the build from a file that a
-partial build did not touch, so it keeps every old entry whose source
-still exists. A file removed from the Makefile keeps its entry. A switch
-from one build directory to another leaves both sets. Replacing the
-database instead of merging is the way to get rid of them: `--overwrite`
-replaces the file with what this run produced.
+partial build did not touch. A file removed from the Makefile keeps its
+entry, and a switch to another build directory leaves both sets. To get
+rid of them, replace the database with `--overwrite`.
 
 ## What does not merge
 
 Standard output has nothing to merge into. An interrupted build leaves the
 existing database as it was. `bear intercept` writes events and replaces
-them. The man page has the details of each.
+them.
 
 A rewrite in place does not merge either. When the output file is also an
 input, as in `bear rewrite -i compile_commands.json`, the database is that
-input rewritten, so an entry the rewrite drops is gone. Tools such as
-compiledb merge in place by default; Bear does not.
+input rewritten, so an entry the rewrite drops is gone.
 
 ## Silence
 
@@ -59,8 +55,8 @@ number of entries kept.
 
 The flags are in [Command-line options](../reference/command-line.md),
 and the keys `filter.duplicates` and `filter.missing_sources` are in
-[Configure Bear](../reference/configuration.md#filter). To work with
-existing databases, see [Rewrite, clean up or merge an existing
-compile_commands.json](../guides/recipes/rewrite-a-compilation-database.md).
-For rebuilding and starting over, see
-[Generate compile_commands.json for a Makefile project](../guides/recipes/compile-commands-for-makefile.md#incremental-builds).
+[Configure Bear](../reference/configuration.md#filter). See also [Rewrite,
+clean up or merge an existing
+compile_commands.json](../guides/recipes/rewrite-a-compilation-database.md)
+and [incremental
+builds](../guides/recipes/compile-commands-for-makefile.md#incremental-builds).

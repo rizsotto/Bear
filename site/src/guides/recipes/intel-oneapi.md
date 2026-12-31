@@ -10,28 +10,21 @@ source /opt/intel/oneapi/setvars.sh
 bear -- make
 ```
 
-`setvars.sh` is what puts `icx`, `icpx`, `ifx`, and the rest of the oneAPI
-drivers on `PATH`. Bear itself does nothing toolchain-specific at that
-point: it watches whatever executable the build actually runs, the same
-as for GCC or Clang. Skipping the `source` step is the most common
-reason a build "under Bear" still records the system compiler: the shell
-running `make` never had the oneAPI drivers on `PATH` to begin with, so
-`bear -- make` and a plain `make` invoke exactly the same programs.
+`setvars.sh` puts `icx`, `icpx`, `ifx` and the other oneAPI drivers on
+`PATH`. Without it, `bear -- make` runs the same programs as plain `make`,
+and the database names the system compiler.
 
 ## Which family each driver is recognized as
 
-`icx`/`icpx` (current oneAPI) and `icc`/`icpc` (the older Classic
-drivers) share one family id, `intel_cc`, and one Intel-specific flag
-table (`-qopenmp`, `-ipo`, `-fp-model`, and the rest). The Fortran
-drivers, `ifort` and `ifx`, are a separate family, `intel_fortran`. See
-[Supported compilers](../../reference/supported-compilers.md) for the
-full recognized-name table; `bear explain --compilers` prints the
-same mapping for the version you have installed.
+`icx`/`icpx` (current oneAPI) and `icc`/`icpc` (Classic) are the
+`intel_cc` family. The Fortran drivers `ifort` and `ifx` are
+`intel_fortran`. See [Supported
+compilers](../../reference/supported-compilers.md), or run
+`bear explain --compilers` for your installed version.
 
-Intel's MPI wrappers (`mpiicc`, `mpiifx`, and the rest) reuse these same
-two families rather than a generic MPI wrapper id. See [Generate
-compile_commands.json for an MPI project](mpi.md) for that mapping and
-why the split exists.
+Intel's MPI wrappers (`mpiicc`, `mpiifx` and the rest) are in these two
+families too: see [Generate compile_commands.json for an MPI
+project](mpi.md).
 
 ## If a driver is not recognized
 
@@ -48,14 +41,6 @@ recognize:
 
 Use `as: intel_fortran` for a renamed Fortran driver. See [`recognize`
 hints](../../reference/supported-compilers.md#recognize-hints)
-for the accepted values, and the `recognize` section of [Configure
-Bear](../../reference/configuration.md) for the key itself.
+and [Configure Bear](../../reference/configuration.md).
 
-## Related pages
-
-- [Generate compile_commands.json for an MPI project](mpi.md) for the
-  Intel MPI wrappers specifically.
-- [Supported compilers](../../reference/supported-compilers.md) for the complete
-  recognized-name table and the ambiguous-name rules.
-- [Configure Bear](../../reference/configuration.md) for the `recognize:` section.
-- [Recipes](index.md) for the other tasks.
+Back to the [recipe index](index.md).

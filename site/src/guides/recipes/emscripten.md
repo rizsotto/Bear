@@ -8,74 +8,44 @@ Run the build under Bear, with Bear as the outermost command:
 bear -- emmake make
 ```
 
-Bear captures every process the build tree starts, however many wrapper
-scripts sit in between, so it does not matter that `emmake` itself sets
-`CC`/`CXX` to `emcc`/`em++` before handing off to `make`: those exec calls
-happen inside the tree Bear is already watching. Bear has to be the
-outermost command for that to hold, so `bear -- emmake make` is the order
-to use.
+`emmake` sets `CC`/`CXX` to `emcc`/`em++` and runs `make`. Bear sees
+those calls only if it is the outermost command, so use this order.
 
-`emcc`, `em++`, and their `.py`-suffixed spellings are recognized under
-the `clang` family, not a separate `emscripten` id, since Emscripten's
-driver is a Clang wrapper whose command line follows Clang's flag syntax
-closely enough for Bear's Clang rules to parse it correctly. There is no
-`emscripten` `as` value to write in a `recognize:` hint; use `clang`
-if a nonstandard `emcc` path needs a hint. See [Supported
-compilers](../../reference/supported-compilers.md) for the full
-recognized-name table.
+`emcc`, `em++` and their `.py` spellings are recognized as the `clang`
+family. There is no `emscripten` value for `as`: use `clang` if an `emcc`
+at a nonstandard path needs a `recognize:` hint. See [Supported
+compilers](../../reference/supported-compilers.md).
 
 ## CMake projects: emcmake
 
-For a CMake-based Emscripten project, `emcmake` only needs to run once, to
-generate a build tree configured for `emcc`/`em++`; the actual build is
-what Bear needs to watch:
+`emcmake` only generates a build tree set up for `emcc`/`em++`. Run the
+build step under Bear:
 
 ```sh
 emcmake cmake -B build
 bear -- cmake --build build
 ```
 
-This is the same two-step shape as the general CMake case in the
-[`bear(1)` man page][manpage]'s EXAMPLES: the generation step does not
-compile your project's sources, so it does not need to run under Bear.
-In wrapper mode (the default on macOS and Windows, or forced with
-`intercept.mode: wrapper`), a step that discovers the compiler on its own
-has to run under Bear too, so run the generation step under Bear as well
-and discard its output, the same way [Generate compile_commands.json for
-a Makefile project](compile-commands-for-makefile.md#autotools-configure-and-make)
-handles `./configure`:
+In wrapper mode (the default on macOS and Windows, or set with
+`intercept.mode: wrapper`), run the generation step under Bear as well,
+and discard its entries with `--overwrite` on the build:
 
 ```sh
 bear -- emcmake cmake -B build
-bear -- cmake --build build
+bear --overwrite -- cmake --build build
 ```
 
 ## clangd and an `emcc` entry
 
-clangd reads the recorded compiler as `emcc`, a binary it does not run
-and does not know the way it knows a plain `clang`. When it cannot infer
-a driver's built-in include paths and default target from the recorded
-command alone, point it at the real driver directly with
-`--query-driver`, the same mechanism the [`bear(1)` man
-page][manpage] documents for MPI compiler wrappers:
+clangd does not know `emcc` as it knows `clang`. If it cannot find the
+built-in include paths and default target, point it at the real driver
+with `--query-driver`:
 
 ```sh
 clangd --query-driver=/path/to/emcc
 ```
 
-See [Set up clangd for a project without CMake](clangd-setup.md) for
-getting the database itself into a place clangd finds it.
-
 ## Related pages
 
-- [Supported compilers](../../reference/supported-compilers.md) for the full
-  recognized-name table and the `recognize:` hints for a path Bear
-  gets wrong.
-- [Generate compile_commands.json for a Makefile
-  project](compile-commands-for-makefile.md) for the Autotools-style
-  two-step pattern `emcmake` needs.
-- [Set up clangd for a project without CMake](clangd-setup.md) for
-  pointing your editor at the database once it exists.
+- [Set up clangd for a project without CMake](clangd-setup.md).
 - [Recipes](index.md) for the other tasks.
-
-  [manpage]: https://github.com/rizsotto/Bear/blob/master/man/bear.1.md

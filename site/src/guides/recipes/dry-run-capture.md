@@ -14,9 +14,7 @@ recipes instead of running them. `-B` prints them even in a tree that is
 already built. `-k` carries on past an error rather than stopping at the
 first one. `-w` makes the top-level make announce its directory, which
 sub-makes already do. `LC_ALL=C` keeps those announcements in the
-English wording Bear matches. Three things no flag fixes: a recursion
-that never descends, a build tool whose dry run prints progress instead
-of commands, and a log that was already captured without them.
+English wording Bear matches.
 
 ## A recursive make that never descends
 
@@ -59,6 +57,26 @@ make -nw -C sub | bear parse sh
 `make -C` announces the directory it changed into, so the appended
 entries carry the right `directory` whichever directory you run the
 command from.
+
+## Sources the makefile works out as it goes
+
+A makefile can build a tool and then ask it what to compile, for example
+with `SRCS := $(shell ./tool)`. Under `-n` the tool is never built, so the
+compiles that depend on its output are missing from the text. The same
+happens with `$(wildcard)` over files that the build has not generated
+yet. Bear does not warn, and the run exits 0.
+
+A generated makefile that is `include`d is not affected: GNU make remakes
+it for real even under `-n`.
+
+Compare the entry count with what you expect for the project. If entries
+are missing, run the build under Bear (`bear -- make`).
+
+## Compiler names are looked up on this machine
+
+A bare name in the text, such as `gcc`, is resolved against the `PATH` and
+environment that `parse sh` runs in, not those of the build. If the build
+used another compiler, the database can point at yours.
 
 ## A recipe that leaves its wildcard to the shell
 
@@ -194,7 +212,7 @@ directory markers with them, so name the build directory with
 ninja -C build -t commands | bear parse sh -C "$PWD/build"
 ```
 
-Make needs no equivalent: `-n` prints a recipe line even when a leading
+Make needs no such step: `-n` prints a recipe line even when a leading
 `@` would have silenced it in a real build, so automake's silent rules
 and CMake's Makefile generator both put the full compiler command in the
 dry run without `V=1` or `VERBOSE=1`.
@@ -235,8 +253,17 @@ handed-over log end to end.
 
 ## Read the skip report
 
-A line using shell syntax outside the supported subset is skipped, and
-each skip is reported on standard error with its line number and reason,
+Bear reads word splitting and quoting, `;`, `&&`, `||`, `&` and `|`,
+comments, redirections, `cd`, `pushd`, `popd`, brace groups, variables set
+earlier in the text, and make's directory markers.
+
+It skips subshells, command substitution, variables with no known value,
+other parameter expansion, globs in the executable position,
+here-documents, unterminated quotes, functions, and keywords such as `if`
+or `for`. After a `cd` it cannot follow, such as `cd $X`, it skips commands
+until an absolute `cd` or a make marker.
+
+Each skip is reported on standard error with its line number and reason,
 followed by a summary:
 
 ```shell
@@ -258,14 +285,10 @@ make -nw > build.log
 bear parse sh -i build.log
 ```
 
-`bear parse sh` in the [`bear(1)` man page][manpage] lists the shell
-constructs the subset covers.
-
 ## When the text cannot be made complete
 
-Every limit above is the dry run's, not the parser's, and interception
-has none of them: it observes the `exec()` calls the build really makes,
-so recursion, shell loops, silenced recipes, and the locale all stop
+Interception has none of these limits. It observes the `exec()` calls the
+build really makes, so recursion, shell loops and the locale stop
 mattering.
 
 ```sh
@@ -277,17 +300,7 @@ Keep `parse sh` for the build that cannot be run again.
 ## Related pages
 
 - [Generate compile_commands.json for a Makefile
-  project](compile-commands-for-makefile.md) for running the build under
-  Bear instead.
-- [Recover compile_commands.json from a build
-  log](../../tutorials/compile-commands-from-a-build-log.md) for the
-  end-to-end walkthrough of parsing a saved log.
+  project](compile-commands-for-makefile.md).
 - [Bear produces an empty compile_commands.json](empty-compilation-database.md)
   when the build did run under Bear and still produced nothing.
-- [Command-line options](../../reference/command-line.md#bear-parse-sh)
-  for `--input`, `--output`, `--append`, and `--directory`.
-- [How Bear works](../../understanding/how-it-works.md) for what
-  interception observes that text cannot carry.
 - [Recipes](index.md) for the other tasks.
-
-  [manpage]: https://github.com/rizsotto/Bear/blob/master/man/bear.1.md

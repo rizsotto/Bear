@@ -49,12 +49,10 @@ warns when the variable matters to the build, as `CPATH` does.
 
 The run fails when the log holds no exec, or when every exec was skipped.
 
-A database that comes out empty with a log full of execs has one of two
-causes. The first is running `bear parse strace` from another directory
-than the build started in: pass the build's start directory with `-C`.
-The second is a log from another machine, whose sources are not on this
-one: pass the directory as it was there with `-C`, and add
-`--no-local-lookups`. See [Bear produces an empty
+A log full of execs can still give an empty database: the start directory
+is wrong (pass `-C`), or the log comes from another machine (pass the
+directory as it was there with `-C`, and add `--no-local-lookups`). See
+[Bear produces an empty
 compile_commands.json](empty-compilation-database.md) for other causes.
 
 Back to the [recipe index](index.md). For a build you can run under

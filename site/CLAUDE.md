@@ -102,6 +102,10 @@ Diataxis type. Moving a page between sections means moving its file too.
 
     The test is direction. A sentence that sends the reader somewhere
     stays; a sentence that describes where they already are goes.
+11. **Say each fact once per page, and only what the reader can use.** No
+    history and no rejected options. Give a reason only if it changes what
+    the reader does. A link description is one short
+    phrase that says what the page is for, not a list of its contents.
 
 ## Code-block tags
 

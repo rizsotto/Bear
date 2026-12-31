@@ -15,18 +15,14 @@ or against an already-running container:
 docker exec my-container sh -c "bear -- make -j4"
 ```
 
-This is the working answer for the common case: a normal, dynamically
-linked build toolchain, building for the container's own architecture.
-One problem is specific to containers: the paths Bear records belong to
-the container's filesystem, not the host's.
+This works for a dynamically linked toolchain that builds for the
+container's own architecture. The recorded paths are the container's, not
+the host's: see [The path-mapping problem](#the-path-mapping-problem).
 
 ## Installing Bear in the image
 
-Add Bear to the image the same way you would install it anywhere else:
-your distribution's package if it carries a current-enough one, or a
-source build otherwise. [Install Bear](../../installation.md) covers both;
-a source build inside a `Dockerfile` follows the same three commands as
-[`INSTALL.md`][install]:
+Use your distribution's package if it is current enough, or build from
+source (see [Install Bear](../../installation.md)):
 
 ```dockerfile
 # Install the Rust toolchain, a C compiler, and lld or mold first
@@ -36,37 +32,25 @@ WORKDIR /src
 RUN cargo build --release && ./scripts/install.sh
 ```
 
-Build Bear in the same image (or one with the same libc) it will run in.
-The preload library is a compiled shared object, so a copy built
-elsewhere only works if that build's libc is no newer than the image's,
-the same ABI constraint [Troubleshooting](../troubleshooting.md)
-describes for cross-compilation.
+Build Bear in the image it will run in, or one with the same libc. A
+preload library built elsewhere works only if that build's libc is no
+newer than the image's.
 
 ## Why the build has to run inside the container
 
-`bear -- docker exec ...` from the host does not work: `docker exec`
-hands the command to the Docker daemon, which runs it in the container's
-own process tree, one the host-side Bear process never sees, so it never
-observes the compiler invocations. [Bear on Linux, WSL2, and
-Docker](../../platforms/linux.md) explains this in full.
+`bear -- docker exec ...` from the host does not work. The Docker daemon
+runs the command in the container's process tree, which Bear on the host
+never sees.
 
 ## What the container needs for preload interception
 
-[Preload mode](../../reference/configuration.md#intercept) works inside
-a container with no extra privileges: `LD_PRELOAD` is a plain
-dynamic-linker feature, not a ptrace-based interception, so it needs no
+[Preload mode](../../reference/configuration.md#intercept) needs no
 `--privileged` flag and no added capabilities. It does need:
 
-- a dynamic linker in the image. A `scratch` or fully static final image
-  has none, so a build that runs in such an image cannot use preload
-  mode there; build in a normal base image instead, or use wrapper mode
-  (below).
-- the container's libc to match what Bear's preload library was built
-  against, per the ABI note above.
-- a build tool that is itself dynamically linked. A statically linked
-  build tool never loads the dynamic linker, so its own `exec()` calls
-  are invisible to preload the same way they are on a bare host; this is
-  not a Docker-specific limitation.
+- a dynamic linker in the image. A `scratch` or fully static image has
+  none: build in a normal base image, or use wrapper mode (below).
+- a dynamically linked build tool. Preload cannot see what a statically
+  linked tool runs.
 
 When Bear runs as root, as it does in most containers, it opens the
 report socket to all users, so a build that drops to a build user is
@@ -76,10 +60,9 @@ to `owner` to lock it down.
 
 ## When to fall back to wrapper mode
 
-If the build tool inside the container is statically linked (a Go build
-using cgo is the common case; see [How Bear
-works](../../understanding/how-it-works.md)), set wrapper mode in
-the configuration file the build reads:
+If the build tool in the container is statically linked (a Go build using
+cgo is the common case), set wrapper mode in the configuration file the
+build reads:
 
 ```yaml
 schema: 5
@@ -87,9 +70,8 @@ intercept:
   mode: wrapper
 ```
 
-As on any platform, a "configure" step that discovers compilers before
-the real build runs must itself run under Bear so it discovers the
-wrapper; see [Bear produces an empty
+A "configure" step that discovers compilers then has to run under Bear
+too; see [Bear produces an empty
 compile_commands.json](empty-compilation-database.md#wrapper-mode-the-build-never-picks-up-the-wrapper).
 
 ## The path-mapping problem
@@ -172,9 +154,6 @@ reads this machine's files, as it does in the container. A run with
 `--overwrite` replaces the file and reads nothing from it, so a rebuild
 is not merged with the earlier result.
 
-Related: [Bear on Linux, WSL2, and Docker](../../platforms/linux.md) for
-the platform-level notes, [Troubleshooting](../troubleshooting.md) for a
-database that comes out wrong, and the [Recipes](index.md) index for
-other tasks.
-
-  [install]: https://github.com/rizsotto/Bear/blob/master/INSTALL.md
+See also [Bear on Linux, WSL2, and Docker](../../platforms/linux.md),
+[Troubleshooting](../troubleshooting.md), and the [Recipes](index.md)
+index.

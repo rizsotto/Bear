@@ -18,10 +18,9 @@ file.
 
 ## Rerun the build after a few edits
 
-`bear -- make` merges into the `compile_commands.json` that is already
-there. Rebuilt files get their new entries, and nothing else is lost, so
-run it again after each edit, no `make clean` needed. How the merge
-decides is in [How Bear merges entries into
+`bear -- make` merges into the existing `compile_commands.json`, so run it
+again after each edit, with no `make clean`. See [How Bear merges entries
+into
 compile_commands.json](../../understanding/how-merging-works.md).
 
 ## Clean up a database CMake exported
@@ -108,12 +107,10 @@ container](docker.md#remap-the-container-path-to-the-host-path).
 
 ## Remove stale entries
 
-A merge drops an entry when its source file is gone. Delete a file and
-the next `bear -- make` or `bear rewrite` run removes its entry.
-
-Everything else stays until you replace the database. A file dropped
-from the Makefile, or a second build directory, keeps its entries. Rebuild
-from clean with `--overwrite`:
+A merge drops an entry when its source file is gone, on the next
+`bear -- make` or `bear rewrite`. Everything else stays: a file dropped
+from the Makefile, or a second build directory, keeps its entries. To get
+rid of them, rebuild from clean with `--overwrite`:
 
 ```sh
 make clean

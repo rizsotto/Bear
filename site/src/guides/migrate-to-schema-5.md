@@ -190,11 +190,10 @@ found](../reference/configuration.md#where-the-file-is-found).
 | every command that writes a database replaced it, unless given `--append` | every one appends to it, unless given `--overwrite` |
 | `bear --append -- make` | `bear -- make` (`--append` is still accepted) |
 
-Every command that writes a database now appends to one that exists:
-`bear -- make`, `bear rewrite` and `bear parse`. An old entry stays until
-a run with `--overwrite`, unless its source file is gone, a filter drops
-it, or a new entry takes its place. Two cases do not append: output to
-stdout, and `bear rewrite` when the output is also an input.
+An old entry stays until a run with `--overwrite`, unless its source file
+is gone, a filter drops it, or a new entry takes its place. Two cases do
+not append: output to stdout, and `bear rewrite` when the output is also
+an input.
 
 A script that needs a fresh database adds `--overwrite`:
 

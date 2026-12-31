@@ -6,9 +6,7 @@ How to generate `compile_commands.json` for a specific build system,
 toolchain, or environment, and what to do when the result is wrong.
 
 - [Generate compile_commands.json for a Makefile project](compile-commands-for-makefile.md)
-  - the main recipe: plain Make, autotools, incremental and parallel
-  builds, recursive Makefiles, and recovering a database without
-  running the build.
+  - any Make or autotools build.
 - [Generate compile_commands.json for a CMake project](cmake.md) - when
   CMake's own export is enough, and when it is not.
 - [Capture a complete dry run for bear parse sh](dry-run-capture.md) -
@@ -59,9 +57,8 @@ toolchain, or environment, and what to do when the result is wrong.
 - [Generate compile_commands.json for an MPI project](mpi.md) - the
   `mpicc`-style wrappers.
 
-Related pages: [Getting started with Bear](../../tutorials/getting-started.md) for
-the first run, [Troubleshooting](../troubleshooting.md) for a database
-that came out wrong, and [How Bear works](../../understanding/how-it-works.md) for the
-mechanism, and [How Bear merges entries into
-compile_commands.json](../../understanding/how-merging-works.md) for
-what a rerun keeps.
+See also [Getting started with Bear](../../tutorials/getting-started.md),
+[Troubleshooting](../troubleshooting.md),
+[How Bear works](../../understanding/how-it-works.md) and
+[How Bear merges entries into
+compile_commands.json](../../understanding/how-merging-works.md).

@@ -7,8 +7,7 @@ bear -- make
 ```
 
 Run your build under Bear once to produce `compile_commands.json`, and
-clangd picks it up automatically the next time you open a source file in
-your editor - no CMake, no manual flag lists.
+clangd picks it up the next time you open a source file in your editor.
 
 ## Where the file has to be
 
@@ -16,10 +15,8 @@ clangd searches for `compile_commands.json` starting from the file you
 are editing: the file's own directory, a `build/` subdirectory of it,
 then the parent directory, that parent's `build/` subdirectory, and so
 on up the tree (see clangd's [project setup
-documentation][clangd-install]). Running `bear -- make` from your
-project root places the file exactly where this search finds it for any
-source file under that root, which is why the plain invocation above is
-usually all you need.
+documentation][clangd-install]). So `bear -- make` run from your project
+root is usually all you need.
 
 Two situations fall outside that search:
 
@@ -50,14 +47,7 @@ CompileFlags:
 The `CompilationDatabase` key takes a directory (absolute, or relative
 to the `.clangd` file's own location) to search instead of walking
 upward from the edited file. See clangd's [configuration
-documentation][clangd-config] for the complete set of `.clangd` keys;
-this page only covers the one that matters for finding the database.
-
-With `compile_commands.json` in a `build/` directory
-and sources in a sibling `src/` directory, both `clangd
---compile-commands-dir=build` and a `.clangd` file with
-`CompilationDatabase: build` at the project root make clangd load the
-database for a file under `src/`.
+documentation][clangd-config] for the other `.clangd` keys.
 
 ## Confirming clangd actually loaded it
 
@@ -77,11 +67,11 @@ that exact file. There are two other outcomes worth telling apart.
 Compile command inferred from greet.c is: [...] -x c-header ... -- /path/to/greet.h
 ```
 
-clangd found no entry for this file but borrowed one from a neighbour in
-the same directory. This is the normal, working result for a header,
-since Bear records the sources a build compiles and headers are not
-compiled on their own. Take it as success unless the flags it inferred
-are wrong for that file.
+clangd found no entry for this file but borrowed one from a nearby source
+file. This is normal for a header, because Bear records the
+compiler calls of a build and headers are not compiled on their own. See
+[clangd has no compile command for a header](headers.md) if the flags are
+wrong for that file.
 
 ```
 Generic fallback command is: [...] clang ... -- /path/to/file.c
@@ -95,11 +85,9 @@ itself is empty). If it never mentions loading a database at all, it
 did not find one on its search path or at the configured location; see
 [Where the file has to be](#where-the-file-has-to-be) above.
 
-Related: [Bear produces an empty
-compile_commands.json](empty-compilation-database.md) if the file has
-no entries at all, [Generate compile_commands.json for a Makefile
-project](compile-commands-for-makefile.md), and the
-[Recipes](index.md) index.
+See also [Generate compile_commands.json for a Makefile
+project](compile-commands-for-makefile.md) and the [Recipes](index.md)
+index.
 
   [clangd-install]: https://clangd.llvm.org/installation.html
   [clangd-config]: https://clangd.llvm.org/config.html

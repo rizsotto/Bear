@@ -6,14 +6,9 @@ Bear decides whether an intercepted command is a compilation by
 matching the name of the executable the build ran against a table of
 known compiler names. A name it does not know is not a compiler, and
 Bear does not run the program to guess otherwise. The one exception is a
-short list of names that are genuinely ambiguous across platforms, and
-[Ambiguous names](#ambiguous-names) below says which and why. Once a
-name matches, the command line is
-parsed with that family's own flag rules, since GCC, MSVC, and Swift
-(to pick three) do not agree on how to spell an include path or an
-output file. The configuration keys that let you extend or correct that
-matching are in the [`bear(1)` man page][manpage] and explained in
-[Configure Bear](configuration.md).
+short list of [ambiguous names](#ambiguous-names). Once a name matches,
+the command line is parsed with that family's own flag rules. To extend or
+correct the matching, see [`recognize` hints](#recognize-hints).
 
 ## Cross-compiler prefixes and version suffixes
 
@@ -80,9 +75,7 @@ short, lower-case id given as each family's "Configuration `as:` value"
 below, spelled verbatim. There are no aliases, so `as: gcc` is accepted while
 `as: GCC` is not, and several families share one id (`icx` and `icc`
 are both `intel_cc`). The accepted ids are the ones in the family tables
-below, which are generated from the compiler definitions. A launcher is
-not a valid value. This page does not repeat them here as a list:
-the tables are the copy that cannot drift. An unaccepted value is
+below. A launcher is not a valid value. An unaccepted value is
 rejected when the configuration loads, with an error listing every value
 that would have worked, and `bear explain --compilers` prints the
 same mapping for the version you have installed.
@@ -95,8 +88,7 @@ and never produce a database entry. The tables below label each one as
 internal, separately from the family's real, user-facing names.
 
 The compiler launchers are not compiler families. Bear recognizes each by
-its own name from the launcher table below, and refuses a configuration
-entry that gives one as `as`.
+its own name from the launcher table below.
 
 <!-- BEGIN GENERATED: scripts/generate-supported-compilers.py -- DO NOT EDIT. Edits inside this block are lost the next time the script runs. -->
 
@@ -322,35 +314,22 @@ Configuration `as:` value: `vala`.
 
 <!-- END GENERATED -->
 
-This list is kept in step with Bear's own compiler definitions, and grows
-by request as users bring toolchains that are not covered yet; it is
-not a fixed set.
-
 ## What is not recognized
 
-A few names are excluded on purpose, not by oversight:
+- **`as`** (the GNU assembler): GCC and Clang run it on a temporary file
+  for every compile.
+- **`mpirun`, `mpiexec`**: they launch programs and compile nothing.
+- **`swift`**: the subcommand dispatcher (`swift build`, `swift run`). The
+  compiler is `swiftc`.
+- **`amdgpu-arch`**: reports GPU architectures; it is not a compiler
+  driver.
+- **`ml`, `ml64`** (MASM): not supported.
 
-- **`as`** (the GNU assembler): GCC and Clang already spawn it on a
-  temporary file for every ordinary compile, so recognizing it would
-  add a throwaway entry per compilation, keyed on a name that differs
-  every run.
-- **`mpirun`, `mpiexec`**: these launch programs, they do not compile
-  anything.
-- **`swift`**: this is the Swift subcommand dispatcher (`swift build`,
-  `swift run`); the actual compiler invocation is `swiftc`.
-- **`amdgpu-arch`**: reports target GPU architectures; despite the
-  shared prefix, it is not a compiler driver.
-- **`ml`, `ml64`** (MASM): not currently supported.
-
-None of these can be recovered with a `recognize:` hint, because
-`as` only redirects a path to one of the families already in the
-tables above; it cannot teach Bear a new one. If your build uses a
-toolchain that genuinely is not covered anywhere in this page, that is
-a gap in Bear's compiler definitions, not a configuration problem: it
-is worth filing as an issue against the project.
+A `recognize:` item cannot add any of these, because `as` only points a
+path at a family in the tables above. If your toolchain is not covered,
+[file an issue](https://github.com/rizsotto/Bear/issues).
 
 See also: [Configure Bear](configuration.md) for the `recognize:`
 section in full, and [How Bear works](../understanding/how-it-works.md) for where
 recognition fits between interception and writing the database.
 
-  [manpage]: https://github.com/rizsotto/Bear/blob/master/man/bear.1.md

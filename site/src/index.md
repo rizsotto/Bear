@@ -12,9 +12,8 @@ understand your code:
 bear -- make
 ```
 
-Bear captures the compiler invocations while your build runs and writes
-the [JSON compilation database][jsoncdb] for you. No changes to your
-build system are required.
+The file is a [JSON compilation database][jsoncdb]. Your build system
+needs no changes.
 
   [jsoncdb]: https://clang.llvm.org/docs/JSONCompilationDatabase.html
 
@@ -44,15 +43,13 @@ are not enough.
 
 - [Getting started with Bear](tutorials/getting-started.md) - the first successful
   run, start to finish.
-- [Install Bear](installation.md) - packages and building from source.
-- [Recipes](guides/recipes/index.md) - one page per task.
+- [Install Bear](installation.md) - distro packages and building from source.
+- [Recipes](guides/recipes/index.md) - instructions for specific platforms, tools.
 - [Troubleshooting](guides/troubleshooting.md) - when the database is empty or
   incomplete.
 - [How Bear works](understanding/how-it-works.md) - the mechanism behind the results.
 
-Looking something up rather than reading? [Command-line
-options](reference/command-line.md) and [Configure
-Bear](reference/configuration.md) are generated from Bear itself, so they
-match the version you have; [Supported
-compilers](reference/supported-compilers.md) lists every executable Bear
-recognizes.
+[Command-line options](reference/command-line.md) lists every flag,
+[Configure Bear](reference/configuration.md) every configuration key and
+default, and [Supported compilers](reference/supported-compilers.md)
+every executable Bear recognizes.

@@ -13,11 +13,9 @@ comma. Add the flag to the build's compile flags, with a path that is
 unique per object, for example `-MJ $@.json` in a Makefile rule. A fixed
 path in `CFLAGS` makes every compile overwrite one file, and only the
 last entry is kept. For a CMake project, use CMake's own export instead
-(see [CMake](cmake.md)). The
-`cat` joins the fragments, and `bear rewrite` reads the joined text as a
-compilation database. The comma after the last object is fine, and so is
-an empty fragment file. Bear does not walk directories or expand globs
-itself: `find` picks the files.
+(see [CMake](cmake.md)). The comma after the last
+object is fine, and so is an empty fragment file. Bear does not walk
+directories or expand globs itself: `find` picks the files.
 
 Fragments are entries, so they go through the same steps as any other
 input: Bear recognizes the compiler, applies the `recognize` hints and

@@ -30,19 +30,12 @@ Then confirm it is on your `PATH`:
 bear --version
 ```
 
-Compare that version against the [latest release][latest-release].
-Distribution packages often lag several releases behind, so a problem
-you hit may already be fixed upstream; build the current release from
-source before reporting a bug. `bear --help`, or [Command-line
-options](reference/command-line.md), lists every flag once you have it
-installed.
-
-For the full list of distributions that carry a Bear package, see the
-[Repology page][repology]. Repology tracks the version each distribution
-ships; if yours lags behind, or does not package Bear at all, build it
-from source instead. Bear is not published on crates.io, so `cargo
-install bear` will not find it; `cargo build --release` plus the
-install script below is the source-build path.
+Distribution packages often lag several releases behind. Compare that
+version with the [latest release][latest-release], and build the current
+release from source before reporting a bug. The [Repology
+page][repology] shows which distributions package Bear and at which
+version. Bear is not published on crates.io, so `cargo install bear`
+will not find it.
 
 ## Build from source
 
@@ -54,10 +47,9 @@ cargo build --release
 ./scripts/install.sh
 ```
 
-`scripts/install.sh` installs to `/usr/local` when run as root (for
-example under `sudo`), or `$HOME/.local` otherwise - a plain, unelevated
-run already gives you a working, no-`sudo` install. Override either
-default explicitly with `PREFIX`:
+`scripts/install.sh` installs to `/usr/local` when run as root, and to
+`$HOME/.local` otherwise, so no `sudo` is needed. Set `PREFIX` to change
+that:
 
 ```sh
 sudo PREFIX=/usr ./scripts/install.sh
@@ -65,15 +57,11 @@ sudo PREFIX=/usr ./scripts/install.sh
 
 ## `DESTDIR` for packaging, separately from `PREFIX`
 
-`scripts/install.sh` accepts two different path variables, and they are
-not interchangeable. `PREFIX` is the final, on-system path; the `bear`
-entry script it installs embeds the driver path under it literally, so
-`PREFIX` must match where the package actually runs, not where it is
-being built.
-`DESTDIR`, when set, is a staging root prepended to every install path
-on top of `PREFIX`, for building a package without touching the real
-system; it must be an absolute path. Building a distribution package
-sets both together:
+`PREFIX` is the final, on-system path. The installed `bear` script embeds
+the driver path under it, so `PREFIX` must match where the package runs,
+not where it is built. `DESTDIR` is a staging root put in front of every
+install path, for building a package without touching the real system.
+It must be an absolute path. A distribution package sets both:
 
 ```sh
 DESTDIR=/tmp/pkgroot PREFIX=/usr ./scripts/install.sh
@@ -83,10 +71,8 @@ DESTDIR=/tmp/pkgroot PREFIX=/usr ./scripts/install.sh
 
 By default the helper binaries and the preload library go into
 `$PREFIX/libexec/bear/`. Distributions without a `libexec` directory set
-`LIBEXECDIR` to the directory that should hold `bear/` instead. The
-entry script then embeds the driver path under `LIBEXECDIR` rather than
-`PREFIX`, so it is an on-system path too, and `DESTDIR` still goes on
-top:
+`LIBEXECDIR` to the directory that should hold `bear/` instead. It is an
+on-system path too, and `DESTDIR` still goes on top:
 
 ```sh
 DESTDIR=/tmp/pkgroot PREFIX=/usr LIBEXECDIR=/usr/lib ./scripts/install.sh
@@ -106,23 +92,16 @@ INTERCEPT_LIBDIR=lib64 cargo build --release
 INTERCEPT_LIBDIR=lib64 ./scripts/install.sh
 ```
 
-Let the two commands disagree and Bear still installs without
-complaint, but preload interception silently fails at runtime: the
-dynamic linker cannot find the library at the path `bear-driver`
-expects, so it skips loading it and lets the build run anyway. Nothing
-about that failure is loud - the build succeeds, Bear exits `0`, and
-the only symptom is a `compile_commands.json` that came out empty or
-suspiciously short, because a missing preload library is not one of the
-failures Bear itself reports (see [Exit
-status](reference/exit-status.md#notes)). [Bear on
+If the two differ, Bear still installs without complaint, but preload
+interception silently fails: the database comes out empty or short, and
+Bear exits `0` (see [Exit status](reference/exit-status.md#notes)).
+[Bear on
 Linux](platforms/linux.md#installing-the-preload-library-to-a-non-standard-lib-directory)
-has the matching commands for the common `lib64` case.
+has the commands for the common `lib64` case.
 
 ## Platform-specific notes
 
-A distribution package or a source build both give you a working
-`bear`, but a few platforms have their own constraints on how Bear
-intercepts a build:
+Some platforms limit how Bear intercepts a build:
 
 - [Bear on Linux, WSL2, and Docker](platforms/linux.md)
 - [Bear on macOS](platforms/macos.md)

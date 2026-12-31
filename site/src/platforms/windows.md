@@ -2,9 +2,9 @@
 
 # Bear on Windows
 
-Run Bear on Windows the same way as elsewhere, `bear -- <build>`. Three
-things differ: wrapper is the only interception method, two
-configuration settings are errors here, and Bear sees fewer signals.
+Run Bear on Windows as elsewhere, `bear -- <build>`. Windows has only the
+wrapper interception method, rejects the `intercept.socket` settings, and
+passes fewer signals to Bear.
 
 ## What is different on Windows
 
@@ -32,9 +32,9 @@ configuration settings are errors here, and Bear sees fewer signals.
 
 Every key outside `intercept.socket` works as on other systems, and
 `intercept.mode` takes only `wrapper`. The `recognize` section matters
-more here, because in wrapper mode its items add programs to what gets
-wrapped. Bear wraps every compiler it recognizes on `PATH`. Name an
-unusual compiler by path and Bear wraps it as well:
+more here: Bear wraps every compiler it recognizes on `PATH`, and a
+`recognize` item that names an unusual compiler by path makes Bear wrap it
+too:
 
 ```yaml
 schema: 5

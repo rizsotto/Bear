@@ -2,12 +2,11 @@
 
 # Build an autotools project under Bear
 
-By the end of this page you will have built libtasn1 4.20.0 twice: once
-the ordinary way, once under Bear, and compared what each run leaves
-behind. This page assumes Bear is already installed; see [Getting
-started with Bear](getting-started.md) for a first run against a plain
-Makefile project, or [Install Bear](../installation.md) for platform
-packages.
+By the end of this page you will have built libtasn1 4.20.0 the
+ordinary way and under Bear, and compared what each run leaves behind.
+[Install Bear](../installation.md) first. [Getting started with
+Bear](getting-started.md) is a shorter first run on a plain Makefile
+project.
 
 ## Get a real project
 
@@ -47,8 +46,7 @@ $ ls compile_commands.json
 ls: cannot access 'compile_commands.json': No such file or directory
 ```
 
-Nothing here was written to produce one; `configure` and `make` have no
-notion of a compilation database. That is the gap Bear fills.
+`configure` and `make` have no notion of a compilation database.
 
 ## Build it under Bear
 
@@ -61,15 +59,9 @@ make distclean
 bear -- make
 ```
 
-`./configure` is exactly the command from the previous section, run the
-same way, outside Bear. Only `make` runs under Bear. Preload
-interception, the default on Linux, watches every process the build
-spawns, so it does not matter that `configure` ran unsupervised earlier:
-Bear only needs to be watching for the commands it must record, and
-those are the compiler invocations `make` issues. "Build it again, in
-wrapper mode" below builds this same project a second time under the
-other interception method, where the configure step does need to run
-under Bear.
+Only `make` runs under Bear. Preload interception, the default on Linux,
+watches every process that `make` starts, so `configure` does not need to
+run under Bear.
 
 ## Look at the result
 
@@ -83,13 +75,9 @@ contributes its own entries: `lib` (9), `lib/gl` (3), `src` (4),
 `src/gl` (14), `examples` (3), `fuzz` (1). If you get fewer, check
 whether `make` stopped early: this release also builds its Texinfo
 manual, which needs `makeinfo` from the `texinfo` package, and a failure
-there ends the recursion before the last directories are reached. That
-is worth seeing once, because it is the general case with interception:
-Bear records what the build got to, so a build that stops early gives
-you a database that stops with it. A recursive automake build
-like this compiles in several directories at once, and gnulib's bundled
-replacement sources under the two `gl` directories are compiled with
-their own flags, separate from the library's.
+there ends the recursion before the last directories are reached. Bear
+records what the build got to, so a build that stops early gives a
+database that stops with it.
 
 Here is one entry from `lib`:
 
@@ -156,11 +144,8 @@ And one from `src/gl`:
 
 `lib` turns on a wall of analyzer and style warnings for libtasn1's own
 code; `src/gl` turns most of them back off, because that directory holds
-gnulib's imported replacement sources, not code the project wants held
-to its own warning level. One database, one `directory` per entry,
-describes the whole recursive build: a tool reading it gets the flags
-that actually compiled each file, instead of one guessed command applied
-everywhere.
+gnulib's imported replacement sources. Each entry has the flags that
+compiled its file.
 
 ## Use the database: clangd
 
@@ -175,19 +160,13 @@ CMake](../guides/recipes/clangd-setup.md) for the editor side of this hand-off.
 
 ## Build it again, in wrapper mode
 
-Preload interception, used above, watches every process the build
-spawns, so it never mattered that `./configure` ran outside Bear: the
-commands Bear needed to see were `make`'s. Wrapper mode works
-differently: it puts wrapper executables on `PATH` in place of the real
-compilers, so a step that discovers and records the compiler has to see
-the wrapper while it does so, or the build later invokes the real
-compiler directly and Bear observes nothing. For libtasn1, that step is
-`./configure`. See [How Bear works](../understanding/how-it-works.md) for the mechanism
-behind both interception methods.
+Wrapper mode puts wrapper executables on `PATH` in place of the real
+compilers. A step that looks up the compiler and records it has to see the
+wrapper, or the build later runs the real compiler and Bear sees nothing.
+For libtasn1 that step is `./configure`. See [How Bear
+works](../understanding/how-it-works.md) for both methods.
 
-That makes libtasn1's `configure` step a case where running under Bear
-is required, not just harmless. Write a `bear.yml` next to the source
-tree:
+Write a `bear.yml` next to the source tree:
 
 ```yaml
 schema: 5
@@ -214,20 +193,14 @@ bear --config bear.yml --overwrite -- make
 The first command writes a database of its own: six entries, all of them
 `configure`'s own throwaway compiler probes (`conftest.c` and similar,
 plus a libtool probe under a temporary directory), not libtasn1's
-sources. The second command writes the same 34 entries, across the same
-six directories, as the preload build above, with no `conftest` entry
-among them. Bear merges into the output file by default, so the second command
-carries `--overwrite`: its database replaces the first's, and the probes
-are not merged in and do not need to be filtered out. Without that flag,
-the new entries would sit beside the old ones and the probes would
-survive into the final database.
+sources. The second command writes the same 34 entries as the preload
+build above. `--overwrite` discards the probe entries.
 
 ## Next steps
 
 - [Generate compile_commands.json for a Makefile
-  project](../guides/recipes/compile-commands-for-makefile.md) for the autotools
-  variations this page skipped: the general `conftest.c` probe caveat,
-  incremental and parallel builds.
+  project](../guides/recipes/compile-commands-for-makefile.md) for
+  everyday Make and autotools builds.
 - [Recover compile_commands.json from a build
   log](compile-commands-from-a-build-log.md) if you cannot run the build
   yourself, only read its log.

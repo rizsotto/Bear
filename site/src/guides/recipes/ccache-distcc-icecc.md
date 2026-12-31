@@ -22,134 +22,57 @@ produces this entry in `compile_commands.json`:
 ]
 ```
 
-The `ccache` token is gone: `arguments` holds the real compiler's argv,
-taken verbatim from whatever followed the launcher's name, not a
-resolved or canonicalized path. distcc and icecc drop out the same way;
-the database never contains an entry whose command is the launcher
-itself:
-
-```sh
-bear -- ccache gcc -c main.c -o main.o           # -> "gcc", ...
-bear -- ccache cc -c main.c -o main.o            # -> "cc", ...
-bear -- ccache /usr/bin/gcc -c main.c -o main.o  # -> "/usr/bin/gcc", ...
-```
-
-In each case `arguments` starts with exactly the token shown in the
-comment. Bear does not chase the name further; if the build wrote a bare
-`cc`, that is what ends up in the database.
+The `ccache` token is gone, and the compiler name stays as the build
+wrote it: `gcc`, `cc` or `/usr/bin/gcc`. distcc, icecc and sccache are
+dropped the same way, in preload and in wrapper mode.
 
 ## The ccache masquerade case
 
-Some distributions (Fedora, Arch, Gentoo) put a directory of symlinks
-ahead of the real compilers on `PATH`, so a plain `cc` or `gcc` resolves
-to ccache without the build ever typing the word `ccache`. This is
-different from the case above: there is no launcher token for Bear to
-drop, because the build's command line never named one. On a host where
-`/usr/lib64/ccache/cc` is a symlink to `ccache`:
+Some distributions (Fedora, Arch, Gentoo) put a directory of symlinks to
+ccache ahead of the real compilers on `PATH`, so a plain `cc` or `gcc`
+runs ccache although the build never names it. You need to configure
+nothing for this. What Bear records depends on the interception mode
+([`intercept.mode`](../../reference/configuration.md#intercept)).
+
+With preload, on a host where `/usr/lib64/ccache/cc` is a symlink to
+`ccache`:
 
 ```sh
 bear -- cc -c main.c -o main.o
 ```
 
-records `"cc"` as the compiler, exactly as invoked, not resolved past the
-symlink and not rewritten to `gcc`. Bear classifies the ambiguous `cc`
-name by probing `--version` (ccache passes that probe through to the real
-compiler), so the entry parses with the right flag family, but the
-recorded name stays what the build actually ran. This matches the
-contract in [Supported compilers](../../reference/supported-compilers.md) for
-ambiguous names.
+records `"cc"` as the compiler, not resolved past the symlink. Bear probes
+`--version` to pick the flag rules for `cc` (see [Supported
+compilers](../../reference/supported-compilers.md#ambiguous-names)).
 
-## Preload mode versus wrapper mode
-
-Both interception modes handle an explicit launcher the same way: a
-build command of `ccache gcc -c main.c -o main.o` produces the identical
-single entry (compiler `gcc`, `ccache` dropped) whether
-[`intercept.mode`](../../reference/configuration.md#intercept) is
-`preload` or `wrapper`.
-
-Wrapper mode has one behavior preload mode does not need: when a build
-discovers its compiler through `PATH` or a `CC` variable and that lookup
-lands on a ccache masquerade directory (not an explicit `ccache` token),
-Bear resolves past the masquerade at discovery time and records the real
-compiler's absolute path. With `CC=gcc` and a masquerade directory first
-on `PATH`, Bear logs
-
-```
-resolve: masquerade link at /usr/lib64/ccache/gcc; re-resolving 'gcc' past /usr/lib64/ccache
-```
-
-and the entry records the real compiler the masquerade pointed at, never
-the masquerade symlink and never Bear's own `.bear/` wrapper. See
-"The recursion hazard" below for why this step exists.
-
-## distcc specifics
-
-distcc's own options that appear before the compiler name (`-j`,
-`--jobs`, `-v`, `--verbose`, `-i`, `--show-hosts`, `--scan-avail`,
-`--show-principal`) are recognized and skipped while Bear looks for the
-compiler, so they never get mistaken for it and never leak into the
-recorded arguments. `distcc -j4 clang -c main.c` therefore records
-`clang -c main.c`, not `-j4 clang -c main.c`.
-
-## icecc specifics
-
-icecc follows the same contract as ccache, distcc, and sccache: the
-`icecc` token is dropped and the real compiler's arguments are recorded
-as invoked. icecream's `icerun` is a different tool (it runs arbitrary
-commands on the cluster, not compilations) and is not recognized as a
-launcher.
-
-## The recursion hazard, and how Bear avoids it
-
-Wrapper mode works by prepending its own directory of compiler-named
-executables to `PATH`. A masquerade directory does the same thing for its
-own purpose. If Bear recorded the masquerade link's path as "the
-compiler" instead of resolving past it, the two directories would look
-each other up indefinitely: Bear's wrapper would call the masquerade
-symlink, which would search `PATH` for the real compiler, find Bear's
-own wrapper first, and call back into it. Bear avoids this by resolving
-its lookup `PATH` past any masquerade directory before recording what a
-bare compiler name points to, so the real compiler is what gets wrapped
-and recorded, never the masquerade link or Bear's own wrapper. Detection
-is a filesystem check (does the resolved path's target look like a known
-masquerade tool), not a subprocess probe, and it only changes what Bear
-resolves, not the build's own child environment: a build that actually
-wants ccache's caching behavior for other invocations still gets it.
-Setting `CCACHE_COMPILER` or `CCACHE_PATH`, or stripping the masquerade
-directory from the build's own `PATH`, were all considered and rejected,
-because each changes the build's behaviour rather than only Bear's
-lookup.
+With the wrapper mechanism, when `PATH` or `CC` leads to the masquerade
+directory, Bear records the absolute path of the real compiler behind it.
+ccache does not run for the wrapped compilers, so a build under Bear gets
+no caching from the masquerade.
 
 ## What does not work
 
 - **A launcher wrapping another launcher** (`ccache distcc gcc -c
-  main.c`) produces no entry. Bear does not chase a chain of launchers;
-  the first launcher's argument has to be a real compiler.
+  main.c`) produces no entry. The compiler may still be recorded when the
+  inner launcher runs it.
 - **A launcher whose argument is not a recognized compiler** (`ccache
-  make all`), or a bare launcher invocation with no argument at all,
-  produces no entry.
-- **A launcher under a name Bear does not recognize** is not treated as
-  a launcher at all: its own invocation produces no entry (it is not a
-  compiler), though a real compiler it execs directly may still be
-  recorded on its own. The configuration cannot change that (see
-  below).
+  make all`), or with no argument at all, produces no entry.
+- **`icerun`**, from icecream, runs arbitrary commands on the cluster and
+  is not treated as a launcher.
 
 ## A launcher under another name
 
 Bear recognizes a launcher by its own name only: `ccache`, `distcc`,
-`sccache`, or `icecc`. A renamed launcher is not supported,
-and the configuration cannot teach Bear its name. Bear refuses a
-`recognize` item that sets `as` to a launcher, and an item that gives
-the renamed launcher a compiler family records it as if it were the
-compiler.
+`sccache`, or `icecc`. A renamed launcher gets no entry of its own, and
+the configuration cannot teach Bear its name. Bear refuses a `recognize`
+item that sets `as` to a launcher, and an item that gives the renamed
+launcher a compiler family records it as if it were the compiler.
 
 With the preload mechanism, the compiler that the renamed launcher runs
 is still recorded, as an entry of its own. Do not list the renamed
 launcher in `recognize`. See [Configure
-Bear](../../reference/configuration.md#recognize) for the `recognize:`
-key in full.
+Bear](../../reference/configuration.md#recognize).
 
-Related: [Supported compilers](../../reference/supported-compilers.md) for the
-recognized launcher and compiler names, [Troubleshooting](../troubleshooting.md)
-for a database that comes out wrong, and the [Recipes](index.md) index
-for other tasks.
+See also [Supported compilers](../../reference/supported-compilers.md) for
+the recognized names, [Troubleshooting](../troubleshooting.md), and the
+[Recipes](index.md) index.

@@ -31,30 +31,19 @@ clangd --check=path/to/header.h
 ```
 
 - `Compile command from CDB is: ...` - the database already has a real
-  entry for this header. This is not the problem this page is about.
+  entry for this header. Nothing to fix.
 - `Compile command inferred from some_source.c is: ...` - clangd found no
-  entry but borrowed one from a neighboring source in the same directory.
-  This is often fine as it stands; look at whether the borrowed flags
-  actually apply to the header (same defines, same target) before
-  changing anything.
+  entry but borrowed one from a nearby source. This is often fine as it
+  stands; look at whether the borrowed flags actually apply to the header
+  (same defines, same target) before changing anything.
 - `Generic fallback command is: ...` - clangd found no entry and no
   neighbor to borrow from at all. This is the case synthesis exists for.
 
-[Set up clangd for a project without CMake](clangd-setup.md) documents
-these same three log lines with the fuller context of a working
-database; this page only adds the header-specific reading of them.
+## When to turn it on
 
-## Synthesis is not always the difference between broken and working
-
-In a split `include/` + `src/` project (`include/greet.h` used by
-`src/greet.c`, which lives in a different directory), running with header
-synthesis off still leaves clangd able to work on `include/greet.h`: it
-infers a command from `src/greet.c` and logs `Compile command inferred
-from src/greet.c is: ... -x c-header ...`. Turning on the
-`dependency-files` strategy replaces that with a real entry, and the log
-line changes to `Compile command from CDB is: ...` - but the header was
-already usable before that change. Reach for synthesis when one of these
-is actually true, not by default:
+clangd's guess often works, even across directories: for `include/greet.h`
+it can borrow from `src/greet.c`. Turn synthesis on only when one of these
+is true:
 
 - the flags a neighboring source would donate are wrong for this header
   (a different target, different defines, a header shared across parts
@@ -73,37 +62,21 @@ Two strategies are available, and they reach different headers:
 - **`siblings`** clones flags from a compiled source in the same
   directory as the header. It needs nothing from the build, but it
   reaches only headers that share a directory with a compiled source: in
-  a split `include/` + `src/` layout it picks up a header living beside
-  `.c` files in `src/`, but not one living alone in `include/`, because
-  that directory has no compiled source to clone from. The flags it
-  clones are approximate, borrowed from whichever compiled source
-  happens to sit next to the header, not necessarily the one that
-  actually includes it.
+  a split `include/` + `src/` layout it picks up a header beside `.c`
+  files in `src/`, but not one alone in `include/`. Its flags are
+  approximate: the source next to the header may not be the one that
+  includes it.
 - **`dependency-files`** reads the make-style `.d` files the build
   already left on disk (from `-MMD`, `-MD`, or an equivalent flag) and
   synthesizes an entry for every header named as a prerequisite,
-  wherever it lives. This is how it reaches a header in `include/` from a
-  `.d` file written while compiling a source in `src/`. It needs the
-  build to have actually emitted those files: look for `*.d` files next
-  to the object files after a build, or check the compiler flags for
-  `-MMD`/`-MD`, before choosing this strategy. A build that never passes
-  one of those flags leaves nothing for `dependency-files` to read, and
+  wherever it lives. Before choosing it, look for `*.d` files next to the
+  object files, or for `-MMD`/`-MD` in the compiler flags. Without them
   synthesis silently reaches no headers.
 
-Start with `siblings` when the project's headers all sit next to the
-sources that use them; reach for `dependency-files` when they do not, or
-when `siblings`'s approximate flags are visibly wrong, and the build
-already produces `.d` files.
+Start with `siblings` when the headers sit next to the sources that use
+them. Use `dependency-files` when they do not, or when the borrowed flags
+are wrong, and the build writes `.d` files.
 
-A third strategy is conceivable: post-process an existing compilation
-database and determine, for each translation unit, which header files it
-actually used. That would be more accurate than cloning a neighbor's
-flags, and would not require the build to have emitted dependency files.
-Bear does not implement this strategy yet; external tools exist that do
-this kind of post-processing.
-
-Related: [Bear produces an empty
+See also [Bear produces an empty
 compile_commands.json](empty-compilation-database.md) for a database
-missing more than just header entries, [Generate compile_commands.json
-for a Makefile project](compile-commands-for-makefile.md), and the
-[Recipes](index.md) index.
+missing more than header entries, and the [Recipes](index.md) index.
